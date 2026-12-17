@@ -466,8 +466,14 @@ export function RoomEnquiryForm({
               setAdults(Math.max(1, Number(e.target.value) || 1));
               clearError('adults');
             }}
+            aria-invalid={Boolean(fieldErrors.adults)}
             className="w-full min-w-0 h-11 px-3.5 bg-[#FCFAF6] border border-[#202D29]/20 text-base sm:text-sm text-[#242724] tabular-nums focus:border-[#A88A5C] focus:outline-none"
           />
+          {fieldErrors.adults && (
+            <p className="mt-1.5 text-xs text-red-700" role="alert">
+              {fieldErrors.adults}
+            </p>
+          )}
         </div>
 
         <div className="min-w-0">
@@ -506,8 +512,14 @@ export function RoomEnquiryForm({
               setNumberOfRooms(Math.max(1, Math.min(40, Number(e.target.value) || 1)));
               clearError('numberOfRooms');
             }}
+            aria-invalid={Boolean(fieldErrors.numberOfRooms)}
             className="w-full min-w-0 h-11 px-3.5 bg-[#FCFAF6] border border-[#202D29]/20 text-base sm:text-sm text-[#242724] tabular-nums focus:border-[#A88A5C] focus:outline-none"
           />
+          {fieldErrors.numberOfRooms && (
+            <p className="mt-1.5 text-xs text-red-700" role="alert">
+              {fieldErrors.numberOfRooms}
+            </p>
+          )}
         </div>
       </div>
 

@@ -145,7 +145,7 @@ export default function AboutPage() {
               <TiltCard maxTilt={3.5}>
                 <ParallaxFrame
                   offsetPx={20}
-                  className="aspect-[4/3] sm:aspect-[5/4] border border-[#202D29]/12"
+                  className="aspect-[7/8] max-h-[520px] sm:max-h-[560px] w-full border border-[#202D29]/12"
                 >
                   <HotelImage
                     src={HOTEL_IMAGES.gateEntrance.src}
@@ -153,6 +153,7 @@ export default function AboutPage() {
                     width={HOTEL_IMAGES.gateEntrance.width}
                     height={HOTEL_IMAGES.gateEntrance.height}
                     containerClassName="w-full h-full"
+                    className="w-full h-full object-cover object-top"
                   />
                 </ParallaxFrame>
               </TiltCard>

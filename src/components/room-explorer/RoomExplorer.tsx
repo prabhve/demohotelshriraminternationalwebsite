@@ -496,7 +496,10 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
             >
               <Phone className="w-4 h-4 text-[#A88A5C] shrink-0" />
               <span className="min-[360px]:whitespace-nowrap">
-                Call Reception · {HOTEL_CONFIG.contact.mobileDisplay}
+                Call Reception ·{' '}
+                <span className="whitespace-nowrap">
+                  {HOTEL_CONFIG.contact.mobileDisplay}
+                </span>
               </span>
             </a>
           </div>
@@ -565,10 +568,18 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-            className="mt-6 sm:mt-7 grid grid-cols-1 min-[415px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-4"
+            className={`mt-6 sm:mt-7 grid gap-3.5 sm:gap-4 ${
+              activeTab === 'All'
+                ? 'grid-cols-1 min-[415px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+                : 'grid-cols-1 min-[415px]:grid-cols-2 lg:grid-cols-3'
+            }`}
           >
             {filteredAmenities.map((item, idx) => {
               const Icon = item.icon;
+              const orphanSpanClass =
+                activeTab === 'Bath & Care' && idx === filteredAmenities.length - 1
+                  ? 'min-[415px]:col-span-2 lg:col-span-1'
+                  : '';
               return (
                 <motion.div
                   key={item.id}
@@ -579,7 +590,7 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
                     delay: Math.min(idx * 0.025, 0.25),
                     ease: [0.22, 1, 0.36, 1],
                   }}
-                  className="group p-4 bg-[#F2EEE5]/55 border border-[#202D29]/10 hover:border-[#A88A5C]/50 hover:bg-[#FCFAF6] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_6px_18px_rgba(32,45,41,0.06)]"
+                  className={`group p-4 bg-[#F2EEE5]/55 border border-[#202D29]/10 hover:border-[#A88A5C]/50 hover:bg-[#FCFAF6] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_6px_18px_rgba(32,45,41,0.06)] ${orphanSpanClass}`}
                 >
                   <div className="flex items-start gap-3">
                     <span className="w-8 h-8 inline-flex items-center justify-center bg-[#202D29]/6 text-[#8C7046] group-hover:bg-[#202D29] group-hover:text-[#D6BE96] transition-colors shrink-0">
@@ -597,6 +608,58 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
                 </motion.div>
               );
             })}
+
+            {activeTab === 'All' && (
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.28, delay: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                className="min-[415px]:col-span-2 lg:col-span-1 xl:col-span-2 p-4 sm:p-5 bg-[#202D29] text-[#FCFAF6] border border-[#202D29] flex flex-col sm:flex-row sm:items-center justify-between gap-3.5"
+              >
+                <div className="min-w-0">
+                  <p className="text-[11px] uppercase tracking-[0.14em] text-[#D6BE96] font-medium">
+                    Direct Front Desk Assistance
+                  </p>
+                  <p className="text-sm font-medium text-[#FCFAF6] mt-1 leading-snug">
+                    Check-in {HOTEL_CONFIG.property.checkInTime} · Check-out{' '}
+                    {HOTEL_CONFIG.property.checkOutTime}
+                  </p>
+                  <p className="text-xs text-[#FCFAF6]/75 mt-1 leading-relaxed">
+                    Confirm live room availability, applicable tariff, or extra bedding directly with reception.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEnquiryModalOpen(true)}
+                  className="shrink-0 min-h-[40px] px-4 py-2 bg-[#A88A5C] text-[#FCFAF6] text-xs font-medium hover:bg-[#94774A] transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <span>Enquire Now</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </motion.div>
+            )}
+
+            {activeTab === 'Sleep & Climate' && (
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.26, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                className="p-4 bg-[#202D29] text-[#FCFAF6] border border-[#202D29] flex items-start gap-3"
+              >
+                <span className="w-8 h-8 inline-flex items-center justify-center bg-[#FCFAF6]/10 text-[#D6BE96] shrink-0">
+                  <Clock className="w-4 h-4" strokeWidth={1.65} />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-[#FCFAF6] leading-snug">
+                    {HOTEL_CONFIG.property.totalRooms} AC Rooms · 3 Elevator Floors
+                  </p>
+                  <p className="text-xs text-[#FCFAF6]/75 mt-1 leading-relaxed">
+                    Check-in {HOTEL_CONFIG.property.checkInTime} / Check-out{' '}
+                    {HOTEL_CONFIG.property.checkOutTime} with generator power backup.
+                  </p>
+                </div>
+              </motion.div>
+            )}
           </motion.div>
         </AnimatePresence>
       </div>

@@ -63,7 +63,7 @@ export default function ContactPage() {
         <div className="sri-container">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 lg:gap-12 items-start">
             {/* Left: Direct Reception Details */}
-            <Reveal className="lg:col-span-4 space-y-5 sm:space-y-6">
+            <Reveal className="lg:col-span-4 lg:sticky lg:top-24 space-y-5 sm:space-y-6">
               <div>
                 <p className="font-accent italic text-lg sm:text-xl text-[#8C7046]">
                   Direct Reception Desk

@@ -130,7 +130,7 @@ export default function BanquetPage() {
       <section id="banquet-enquiry" className="sri-section scroll-mt-20 md:scroll-mt-24 bg-[#FCFAF6]">
         <div className="sri-container">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 lg:gap-12 items-start">
-            <Reveal className="lg:col-span-4 space-y-4 sm:space-y-5">
+            <Reveal className="lg:col-span-4 lg:sticky lg:top-24 space-y-4 sm:space-y-5">
               <p className="font-accent italic text-lg sm:text-xl text-[#8C7046]">
                 Plan Your Event
               </p>
@@ -143,6 +143,27 @@ export default function BanquetPage() {
                 stage or catering preferences. Submitting prepares a structured WhatsApp
                 enquiry for our reception team.
               </p>
+
+              <div className="bg-[#F2EEE5] border border-[#202D29]/12 p-4 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#202D29]/10">
+                  <span className="text-[#6F7D70]">Venue</span>
+                  <span className="font-medium text-[#202D29] text-right">
+                    Indoor AC Hall
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#202D29]/10">
+                  <span className="text-[#6F7D70]">Focal Setup</span>
+                  <span className="font-medium text-[#202D29] text-right">
+                    Raised Stage Available
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#6F7D70]">Guest Support</span>
+                  <span className="font-medium text-[#202D29] text-right">
+                    {HOTEL_CONFIG.property.totalRooms} Rooms · Parking · Backup
+                  </span>
+                </div>
+              </div>
 
               <div className="pt-4 border-t border-[#202D29]/12 space-y-2 text-sm tabular-nums">
                 <p className="text-xs text-[#6F7D70]">Direct Event Assistance</p>

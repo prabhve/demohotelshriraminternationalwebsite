@@ -166,7 +166,7 @@ export default function DiningPage() {
       >
         <div className="sri-container">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 lg:gap-12 items-start">
-            <Reveal className="lg:col-span-4 space-y-4 sm:space-y-5">
+            <Reveal className="lg:col-span-4 lg:sticky lg:top-24 space-y-4 sm:space-y-5">
               <p className="font-accent italic text-lg sm:text-xl text-[#8C7046]">
                 Culinary Coordination
               </p>
@@ -179,6 +179,27 @@ export default function DiningPage() {
                 gathering? Send your venue and cuisine preferences directly to our team
                 for current menu details and assistance.
               </p>
+
+              <div className="bg-[#FCFAF6] border border-[#202D29]/12 p-4 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#202D29]/10">
+                  <span className="text-[#6F7D70]">Kitchen Focus</span>
+                  <span className="font-medium text-[#202D29] text-right">
+                    North Indian &amp; Chinese
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#202D29]/10">
+                  <span className="text-[#6F7D70]">On-Site Venues</span>
+                  <span className="font-medium text-[#202D29] text-right">
+                    Restaurant, Cafe &amp; Lounge
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#6F7D70]">In-Room Dining</span>
+                  <span className="font-medium text-[#202D29] text-right">
+                    Room Service Available
+                  </span>
+                </div>
+              </div>
 
               <div className="pt-4 border-t border-[#202D29]/12 space-y-2 text-sm tabular-nums">
                 <p className="text-xs text-[#6F7D70]">Direct Dining Desk</p>

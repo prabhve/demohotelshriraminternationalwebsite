@@ -105,7 +105,7 @@ export default function AccommodationPage() {
       >
         <div className="sri-container">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 lg:gap-12 items-start">
-            <Reveal className="lg:col-span-4 space-y-4 sm:space-y-5">
+            <Reveal className="lg:col-span-4 lg:sticky lg:top-24 space-y-4 sm:space-y-5">
               <p className="font-accent italic text-lg sm:text-xl text-[#8C7046]">
                 Direct Reception Desk
               </p>
@@ -117,6 +117,27 @@ export default function AccommodationPage() {
                 for our {HOTEL_CONFIG.property.roomCategory}. Reception will confirm
                 current tariff and room availability directly.
               </p>
+
+              <div className="bg-[#FCFAF6] border border-[#202D29]/12 p-4 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#202D29]/10">
+                  <span className="text-[#6F7D70]">Room Inventory</span>
+                  <span className="font-medium text-[#202D29] text-right">
+                    {HOTEL_CONFIG.property.totalRooms} AC Rooms · {HOTEL_CONFIG.property.floors} Floors
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#202D29]/10 tabular-nums">
+                  <span className="text-[#6F7D70]">Check-in / Check-out</span>
+                  <span className="font-medium text-[#202D29] text-right">
+                    {HOTEL_CONFIG.property.checkInTime} / {HOTEL_CONFIG.property.checkOutTime}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#6F7D70]">Applicable Tariff</span>
+                  <span className="font-medium text-[#202D29] text-right">
+                    Confirmed by reception
+                  </span>
+                </div>
+              </div>
 
               <div className="pt-4 border-t border-[#202D29]/12 space-y-2 text-sm tabular-nums">
                 <p className="text-xs text-[#6F7D70]">Direct Telephone Support</p>

@@ -105,7 +105,7 @@ export default function GalleryPage() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
-              className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-12 gap-5 sm:gap-6 items-start"
+              className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-12 gap-5 sm:gap-6 items-stretch"
             >
               {visibleItems.map((item, idx) => {
                 const spanClass =
@@ -118,14 +118,18 @@ export default function GalleryPage() {
                         : 'lg:col-span-4';
 
                 const aspectClass =
-                  item.orientation === 'portrait' && selectedCategory === 'All'
-                    ? 'aspect-[4/3] lg:aspect-[4/5]'
-                    : 'aspect-[4/3] sm:aspect-[16/11]';
+                  selectedCategory !== 'All'
+                    ? item.orientation === 'portrait'
+                      ? 'aspect-[7/8] max-h-[520px]'
+                      : 'aspect-[4/3] sm:aspect-[16/11]'
+                    : idx <= 3
+                      ? 'aspect-[4/3] sm:aspect-[16/11] lg:aspect-auto lg:h-[340px] xl:h-[380px]'
+                      : 'aspect-[4/3] sm:aspect-[16/11] lg:aspect-auto lg:h-[330px] xl:h-[360px]';
 
                 return (
-                  <div key={item.id} className={spanClass}>
-                    <TiltCard maxTilt={3.2}>
-                      <figure className="group bg-[#F2EEE5]/50 border border-[#202D29]/12 hover:border-[#A88A5C]/45 transition-colors overflow-hidden">
+                  <div key={item.id} className={`${spanClass} h-full`}>
+                    <TiltCard maxTilt={3.2} className="h-full">
+                      <figure className="group h-full flex flex-col bg-[#F2EEE5]/50 border border-[#202D29]/12 hover:border-[#A88A5C]/45 transition-colors overflow-hidden">
                         <button
                           type="button"
                           onClick={() => setLightboxIndex(idx)}
@@ -139,14 +143,16 @@ export default function GalleryPage() {
                             height={item.height}
                             sizes="(max-width: 479px) 100vw, (max-width: 1023px) 50vw, 55vw"
                             containerClassName={aspectClass}
-                            className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
+                            className={`w-full h-full object-cover ${
+                              item.orientation !== 'landscape' ? 'object-top' : 'object-center'
+                            } transition-transform duration-700 ease-out group-hover:scale-[1.04]`}
                           />
                           <span className="absolute top-3 right-3 w-11 h-11 inline-flex items-center justify-center bg-[#202D29]/85 text-[#FCFAF6] border border-[#FCFAF6]/15 opacity-95 group-hover:opacity-100 group-hover:bg-[#A88A5C] transition-all duration-200">
                             <Expand className="w-4 h-4" />
                           </span>
                         </button>
 
-                        <figcaption className="p-4 sm:p-5 border-t border-[#202D29]/10">
+                        <figcaption className="flex-1 p-4 sm:p-5 border-t border-[#202D29]/10">
                           <p className="text-xs text-[#8C7046]">{item.category}</p>
                           <h2 className="font-display text-lg sm:text-xl text-[#202D29] mt-1">
                             {item.title}
