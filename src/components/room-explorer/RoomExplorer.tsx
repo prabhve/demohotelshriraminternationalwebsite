@@ -241,7 +241,7 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
             disabled={showHotspots}
             className="flex-1 flex flex-col bg-[#F2EEE5] border border-[#202D29]/12 overflow-hidden"
           >
-            <div className="relative aspect-[960/660] bg-[#16201D] overflow-hidden group">
+            <div className="relative w-full aspect-[960/660] bg-[#16201D] overflow-hidden group">
               <img
                 src={HOTEL_IMAGES.guestRoom.src}
                 alt={HOTEL_IMAGES.guestRoom.alt}
@@ -250,7 +250,7 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
                 sizes="(max-width: 1024px) 100vw, 58vw"
                 loading="eager"
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.02]"
+                className="block w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.02]"
               />
 
               {/* Subtle bottom vignette for crisp button legibility */}

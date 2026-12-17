@@ -255,7 +255,7 @@ export function FacilityExplorer() {
                   alt={activePanel.image.alt}
                   width={activePanel.image.width}
                   height={activePanel.image.height}
-                  containerClassName="aspect-[4/3] lg:flex-1"
+                  containerClassName="w-full aspect-[4/3] lg:flex-1"
                   className={`w-full h-full object-cover ${
                     activePanel.image.id === 'gate-entrance' ||
                     activePanel.image.id === 'facade-banner'

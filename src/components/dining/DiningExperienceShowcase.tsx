@@ -146,7 +146,7 @@ export function DiningExperienceShowcase({
                     width={activeVenue.image.width}
                     height={activeVenue.image.height}
                     priority
-                    containerClassName="aspect-[16/11] lg:flex-1"
+                    containerClassName="w-full aspect-[16/11] lg:flex-1"
                     className="w-full h-full object-cover transition-transform duration-700 ease-out hover:scale-[1.03]"
                   />
                   <div className="px-4 sm:px-5 py-3 bg-[#FCFAF6] border-t border-[#202D29]/10 text-xs text-[#6F7D70] flex flex-wrap items-center justify-between gap-2">

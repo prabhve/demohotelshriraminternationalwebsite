@@ -108,14 +108,24 @@ export default function LocationPage() {
                   className="flex items-center gap-2.5 min-h-[38px] text-[#202D29] hover:text-[#8C7046] font-medium transition-colors"
                 >
                   <Phone className="w-4 h-4 text-[#A88A5C] shrink-0" />
-                  <span>Mobile / WhatsApp: {HOTEL_CONFIG.contact.mobileDisplay}</span>
+                  <span>
+                    Mobile / WhatsApp:{' '}
+                    <span className="whitespace-nowrap">
+                      {HOTEL_CONFIG.contact.mobileDisplay}
+                    </span>
+                  </span>
                 </a>
                 <a
                   href={HOTEL_CONFIG.contact.landlineHref}
                   className="flex items-center gap-2.5 min-h-[38px] text-[#202D29] hover:text-[#8C7046] font-medium transition-colors"
                 >
                   <Phone className="w-4 h-4 text-[#A88A5C] shrink-0" />
-                  <span>Landline: {HOTEL_CONFIG.contact.landlineDisplay}</span>
+                  <span>
+                    Landline:{' '}
+                    <span className="whitespace-nowrap">
+                      {HOTEL_CONFIG.contact.landlineDisplay}
+                    </span>
+                  </span>
                 </a>
                 <div className="flex items-center gap-2.5 min-h-[34px] text-xs text-[#525852]">
                   <Clock className="w-4 h-4 text-[#A88A5C] shrink-0" />

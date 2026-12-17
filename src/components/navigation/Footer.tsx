@@ -107,14 +107,24 @@ export function Footer() {
                 className="flex items-center gap-3 min-h-[32px] hover:text-[#D6BE96] transition-colors"
               >
                 <Phone className="w-4 h-4 text-[#A88A5C] shrink-0" />
-                <span>Mobile / WhatsApp: {HOTEL_CONFIG.contact.mobileDisplay}</span>
+                <span>
+                  Mobile / WhatsApp:{' '}
+                  <span className="whitespace-nowrap">
+                    {HOTEL_CONFIG.contact.mobileDisplay}
+                  </span>
+                </span>
               </a>
               <a
                 href={HOTEL_CONFIG.contact.landlineHref}
                 className="flex items-center gap-3 min-h-[32px] hover:text-[#D6BE96] transition-colors"
               >
                 <Phone className="w-4 h-4 text-[#A88A5C] shrink-0" />
-                <span>Landline: {HOTEL_CONFIG.contact.landlineDisplay}</span>
+                <span>
+                  Landline:{' '}
+                  <span className="whitespace-nowrap">
+                    {HOTEL_CONFIG.contact.landlineDisplay}
+                  </span>
+                </span>
               </a>
               <a
                 href={HOTEL_CONFIG.contact.emailHref}

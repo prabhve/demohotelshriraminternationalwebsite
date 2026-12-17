@@ -70,7 +70,7 @@ export function HotelImage({
         referrerPolicy="no-referrer"
         onLoad={() => setLoaded(true)}
         onError={() => setFailed(true)}
-        className={`transition-opacity duration-500 ease-out ${
+        className={`block transition-opacity duration-500 ease-out ${
           loaded ? 'opacity-100' : 'opacity-0'
         } ${className}`}
       />

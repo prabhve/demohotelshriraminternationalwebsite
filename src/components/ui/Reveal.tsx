@@ -19,15 +19,23 @@ export function Reveal({
   const [revealed, setRevealed] = useState(false);
 
   useEffect(() => {
+    if (revealed) return;
     if (inView) {
       setRevealed(true);
       return;
     }
-    const el = ref.current;
-    if (el && el.getBoundingClientRect().top < window.innerHeight * 0.98) {
-      setRevealed(true);
-    }
-  }, [inView]);
+
+    const checkRect = () => {
+      const el = ref.current;
+      if (el && el.getBoundingClientRect().top < window.innerHeight * 0.98) {
+        setRevealed(true);
+      }
+    };
+
+    checkRect();
+    window.addEventListener('scroll', checkRect, { passive: true });
+    return () => window.removeEventListener('scroll', checkRect);
+  }, [inView, revealed]);
 
   return (
     <motion.div
@@ -35,8 +43,8 @@ export function Reveal({
       initial={{ opacity: 0.01, y: yOffset }}
       animate={revealed ? { opacity: 1, y: 0 } : { opacity: 0.01, y: yOffset }}
       transition={{
-        duration: 0.56,
-        delay: Math.min(delay, 0.14),
+        duration: 0.42,
+        delay: Math.min(delay, 0.1),
         ease: [0.22, 1, 0.36, 1],
       }}
       className={className}

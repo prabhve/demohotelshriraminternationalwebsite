@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { AlertCircle, Loader2, MessageCircle, Phone } from 'lucide-react';
+import { AlertCircle, Loader2, MessageCircle } from 'lucide-react';
 import { HOTEL_CONFIG } from '../../config/hotel';
 import { submitEnquiry } from '../../services/enquiryService';
 import type { EnquiryApiResponse, GeneralContactPayload } from '../../types/hotel';
@@ -10,6 +10,7 @@ import {
   isValidOptionalEmail,
   openWhatsAppHandoff,
 } from '../../utils/whatsapp';
+import { DirectCallStrip } from './DirectCallStrip';
 import { EnquiryConfirmationCard } from './EnquiryConfirmationCard';
 
 export interface GeneralContactFormProps {
@@ -311,7 +312,7 @@ export function GeneralContactForm({
       <div className="pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t border-[#202D29]/10">
         <p className="text-xs text-[#525852] leading-relaxed max-w-md">
           Submitting prepares a pre-filled WhatsApp message for{' '}
-          <span className="text-[#202D29] font-medium tabular-nums">
+          <span className="text-[#202D29] font-medium tabular-nums whitespace-nowrap">
             {HOTEL_CONFIG.contact.mobileDisplay}
           </span>
           . Press Send inside WhatsApp to reach reception.
@@ -336,23 +337,7 @@ export function GeneralContactForm({
         </button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[#6F7D70] pt-1">
-        <span>Call reception directly:</span>
-        <a
-          href={HOTEL_CONFIG.contact.mobileHref}
-          className="inline-flex items-center gap-1.5 min-h-[36px] text-[#202D29] hover:text-[#8C7046] font-medium tabular-nums"
-        >
-          <Phone className="w-3.5 h-3.5 text-[#A88A5C]" />
-          <span>{HOTEL_CONFIG.contact.mobileDisplay}</span>
-        </a>
-        <a
-          href={HOTEL_CONFIG.contact.landlineHref}
-          className="inline-flex items-center gap-1.5 min-h-[36px] text-[#202D29] hover:text-[#8C7046] font-medium tabular-nums"
-        >
-          <Phone className="w-3.5 h-3.5 text-[#A88A5C]" />
-          <span>{HOTEL_CONFIG.contact.landlineDisplay}</span>
-        </a>
-      </div>
+      <DirectCallStrip prompt="Call reception directly:" />
     </form>
   );
 }

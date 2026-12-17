@@ -30,14 +30,14 @@ export function MaskReveal({
   return (
     <motion.div
       ref={ref}
-      initial={{ opacity: 0.01, clipPath: 'inset(6% 0% 0% 0%)', scale: 1.02 }}
+      initial={{ opacity: 0.01, y: 12 }}
       animate={
         revealed
-          ? { opacity: 1, clipPath: 'inset(0% 0% 0% 0%)', scale: 1 }
-          : { opacity: 0.01, clipPath: 'inset(6% 0% 0% 0%)', scale: 1.02 }
+          ? { opacity: 1, y: 0 }
+          : { opacity: 0.01, y: 12 }
       }
       transition={{
-        duration: 0.68,
+        duration: 0.55,
         delay: Math.min(delay, 0.14),
         ease: [0.22, 1, 0.36, 1],
       }}

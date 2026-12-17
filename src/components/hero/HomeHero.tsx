@@ -107,9 +107,26 @@ export function HomeHero({ onOpenBooking }: HomeHeroProps) {
   const [paused, setPaused] = useState(false);
   const [typedCount, setTypedCount] = useState(0);
 
-  // Window-based scroll parallax — never triggers Motion target ref hydration errors
+  const [isDesktopParallax, setIsDesktopParallax] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia(
+      '(min-width: 1024px) and (hover: hover) and (pointer: fine)'
+    );
+    const update = () => setIsDesktopParallax(mq.matches);
+    update();
+    mq.addEventListener?.('change', update);
+    return () => mq.removeEventListener?.('change', update);
+  }, []);
+
+  // Window-based scroll parallax (desktop fine-pointer only) — zero top/bottom gap on mobile
   const { scrollY } = useScroll();
-  const bgParallaxY = useTransform(scrollY, [0, 850], ['0%', '10%']);
+  const bgParallaxY = useTransform(
+    scrollY,
+    [0, 850],
+    ['0%', isDesktopParallax ? '6%' : '0%']
+  );
 
   const currentSlide = HERO_SLIDES[activeIndex];
 
@@ -170,8 +187,12 @@ export function HomeHero({ onOpenBooking }: HomeHeroProps) {
     >
       {/* Background Cinematic Slideshow with Ken Burns Motion & Scroll Depth */}
       <motion.div
-        style={{ y: bgParallaxY }}
-        className="absolute inset-0 will-change-transform"
+        style={isDesktopParallax ? { y: bgParallaxY } : undefined}
+        className={
+          isDesktopParallax
+            ? 'absolute inset-x-0 -top-[12%] -bottom-[12%] will-change-transform'
+            : 'absolute inset-0'
+        }
       >
         <AnimatePresence mode="sync" initial={false}>
           <motion.div
@@ -195,7 +216,7 @@ export function HomeHero({ onOpenBooking }: HomeHeroProps) {
               decoding={activeIndex === 0 ? 'sync' : 'async'}
               fetchPriority={activeIndex === 0 ? 'high' : 'auto'}
               referrerPolicy="no-referrer"
-              className={`w-full h-full object-cover ${currentSlide.objectPosition}`}
+              className={`block w-full h-full object-cover ${currentSlide.objectPosition}`}
             />
           </motion.div>
         </AnimatePresence>

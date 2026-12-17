@@ -139,22 +139,48 @@ export default function AccommodationPage() {
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-[#202D29]/12 space-y-2 text-sm tabular-nums">
-                <p className="text-xs text-[#6F7D70]">Direct Telephone Support</p>
-                <a
-                  href={HOTEL_CONFIG.contact.mobileHref}
-                  className="inline-flex items-center gap-2 min-h-[38px] font-medium text-[#202D29] hover:text-[#8C7046]"
-                >
-                  <Phone className="w-4 h-4 text-[#A88A5C]" />
-                  <span>{HOTEL_CONFIG.contact.mobileDisplay}</span>
-                </a>
-                <div>
+              <div className="pt-4 border-t border-[#202D29]/12 space-y-2.5 text-sm">
+                <p className="text-xs font-medium text-[#6F7D70]">
+                  Direct Telephone Support
+                </p>
+                <div className="grid grid-cols-1 min-[415px]:grid-cols-2 lg:grid-cols-1 gap-2">
+                  <a
+                    href={HOTEL_CONFIG.contact.mobileHref}
+                    className="flex items-center justify-between min-[415px]:justify-start lg:justify-between xl:justify-start gap-2.5 px-3.5 py-2.5 min-h-[44px] bg-[#FCFAF6] border border-[#202D29]/12 hover:border-[#A88A5C] transition-colors group"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <Phone className="w-4 h-4 text-[#A88A5C] shrink-0" />
+                      <span className="text-[11px] uppercase tracking-[0.07em] text-[#6F7D70] min-[415px]:hidden lg:inline xl:hidden">
+                        Mobile
+                      </span>
+                    </span>
+                    <span className="min-w-0 leading-tight text-right min-[415px]:text-left lg:text-right xl:text-left">
+                      <span className="hidden min-[415px]:block lg:hidden xl:block text-[10px] uppercase tracking-[0.08em] text-[#6F7D70] whitespace-nowrap">
+                        Mobile
+                      </span>
+                      <span className="block text-[13px] font-medium text-[#202D29] group-hover:text-[#8C7046] tabular-nums whitespace-nowrap min-[415px]:mt-0.5 lg:mt-0 xl:mt-0.5">
+                        {HOTEL_CONFIG.contact.mobileDisplay}
+                      </span>
+                    </span>
+                  </a>
                   <a
                     href={HOTEL_CONFIG.contact.landlineHref}
-                    className="inline-flex items-center gap-2 min-h-[38px] font-medium text-[#202D29] hover:text-[#8C7046]"
+                    className="flex items-center justify-between min-[415px]:justify-start lg:justify-between xl:justify-start gap-2.5 px-3.5 py-2.5 min-h-[44px] bg-[#FCFAF6] border border-[#202D29]/12 hover:border-[#A88A5C] transition-colors group"
                   >
-                    <Phone className="w-4 h-4 text-[#A88A5C]" />
-                    <span>{HOTEL_CONFIG.contact.landlineDisplay}</span>
+                    <span className="flex items-center gap-2 min-w-0">
+                      <Phone className="w-4 h-4 text-[#A88A5C] shrink-0" />
+                      <span className="text-[11px] uppercase tracking-[0.07em] text-[#6F7D70] min-[415px]:hidden lg:inline xl:hidden">
+                        Landline
+                      </span>
+                    </span>
+                    <span className="min-w-0 leading-tight text-right min-[415px]:text-left lg:text-right xl:text-left">
+                      <span className="hidden min-[415px]:block lg:hidden xl:block text-[10px] uppercase tracking-[0.08em] text-[#6F7D70] whitespace-nowrap">
+                        Landline
+                      </span>
+                      <span className="block text-[13px] font-medium text-[#202D29] group-hover:text-[#8C7046] tabular-nums whitespace-nowrap min-[415px]:mt-0.5 lg:mt-0 xl:mt-0.5">
+                        {HOTEL_CONFIG.contact.landlineDisplay}
+                      </span>
+                    </span>
                   </a>
                 </div>
               </div>

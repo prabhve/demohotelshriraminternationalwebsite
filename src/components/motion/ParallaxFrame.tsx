@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { motion, useMotionValue, useTransform } from 'motion/react';
 
 interface ParallaxFrameProps {
@@ -11,20 +11,42 @@ interface ParallaxFrameProps {
 export function ParallaxFrame({
   children,
   className = '',
-  offsetPx = 24,
-  scaleRange = [1.06, 1.0],
+  offsetPx = 14,
+  scaleRange = [1.02, 1.0],
 }: ParallaxFrameProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const progress = useMotionValue(0.5);
+  const [enableParallax, setEnableParallax] = useState(false);
 
-  const y = useTransform(progress, [0, 1], [-offsetPx, offsetPx]);
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia(
+      '(min-width: 1024px) and (hover: hover) and (pointer: fine)'
+    );
+    const update = () => setEnableParallax(mq.matches);
+    update();
+    mq.addEventListener?.('change', update);
+    return () => mq.removeEventListener?.('change', update);
+  }, []);
+
+  const safeOffset = enableParallax ? Math.min(Math.abs(offsetPx), 14) : 0;
+  const bleedPx = enableParallax ? safeOffset + 14 : 0;
+  const edgeScale = enableParallax ? Math.max(1.02, scaleRange[0]) : 1;
+  const midScale = enableParallax ? Math.max(1.02, scaleRange[1]) : 1;
+
+  const y = useTransform(progress, [0, 1], [-safeOffset, safeOffset]);
   const scale = useTransform(
     progress,
     [0, 0.5, 1],
-    [scaleRange[0], scaleRange[1], scaleRange[0] * 0.99]
+    [edgeScale, midScale, edgeScale]
   );
 
   useEffect(() => {
+    if (!enableParallax) {
+      progress.set(0.5);
+      return;
+    }
+
     const el = containerRef.current;
     if (!el) return;
 
@@ -54,13 +76,28 @@ export function ParallaxFrame({
       window.removeEventListener('resize', scheduleMeasure);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [progress]);
+  }, [enableParallax, progress]);
+
+  if (!enableParallax) {
+    return (
+      <div ref={containerRef} className={`relative w-full overflow-hidden ${className}`}>
+        <div className="w-full h-full">{children}</div>
+      </div>
+    );
+  }
 
   return (
-    <div ref={containerRef} className={`relative overflow-hidden ${className}`}>
+    <div ref={containerRef} className={`relative w-full overflow-hidden ${className}`}>
       <motion.div
-        style={{ y, scale }}
-        className="w-full h-full will-change-transform"
+        style={{
+          y,
+          scale,
+          top: -bleedPx,
+          bottom: -bleedPx,
+          left: -4,
+          right: -4,
+        }}
+        className="absolute will-change-transform origin-center"
       >
         {children}
       </motion.div>

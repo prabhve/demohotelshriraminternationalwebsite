@@ -81,24 +81,45 @@ export default function ContactPage() {
               </div>
 
               <StaggerGroup className="bg-[#F2EEE5] border border-[#202D29]/12 p-5 sm:p-6 space-y-4 sm:space-y-5 text-sm shadow-[0_8px_24px_rgba(32,45,41,0.04)]">
-                <StaggerItem className="flex items-start gap-3">
-                  <Phone className="w-4 h-4 text-[#A88A5C] shrink-0 mt-1" />
-                  <div className="space-y-1 tabular-nums min-w-0">
-                    <p className="text-xs text-[#6F7D70]">Mobile / WhatsApp</p>
-                    <a
-                      href={HOTEL_CONFIG.contact.mobileHref}
-                      className="inline-flex items-center min-h-[34px] font-medium text-[#202D29] hover:text-[#8C7046] transition-colors"
-                    >
-                      {HOTEL_CONFIG.contact.mobileDisplay}
-                    </a>
-                    <p className="text-xs text-[#6F7D70] pt-1.5">Landline</p>
-                    <a
-                      href={HOTEL_CONFIG.contact.landlineHref}
-                      className="inline-flex items-center min-h-[34px] font-medium text-[#202D29] hover:text-[#8C7046] transition-colors"
-                    >
-                      {HOTEL_CONFIG.contact.landlineDisplay}
-                    </a>
-                  </div>
+                <StaggerItem className="grid grid-cols-1 min-[415px]:grid-cols-2 lg:grid-cols-1 gap-2.5">
+                  <a
+                    href={HOTEL_CONFIG.contact.mobileHref}
+                    className="flex items-center justify-between min-[415px]:justify-start lg:justify-between xl:justify-start gap-2.5 px-3.5 py-2.5 min-h-[46px] bg-[#FCFAF6] border border-[#202D29]/10 hover:border-[#A88A5C] transition-colors group"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <Phone className="w-4 h-4 text-[#A88A5C] shrink-0" />
+                      <span className="text-[11px] uppercase tracking-[0.07em] text-[#6F7D70] min-[415px]:hidden lg:inline xl:hidden">
+                        Mobile
+                      </span>
+                    </span>
+                    <span className="min-w-0 leading-tight text-right min-[415px]:text-left lg:text-right xl:text-left">
+                      <span className="hidden min-[415px]:block lg:hidden xl:block text-[10px] uppercase tracking-[0.08em] text-[#6F7D70] whitespace-nowrap">
+                        Mobile
+                      </span>
+                      <span className="block text-[13px] font-medium text-[#202D29] group-hover:text-[#8C7046] tabular-nums whitespace-nowrap min-[415px]:mt-0.5 lg:mt-0 xl:mt-0.5">
+                        {HOTEL_CONFIG.contact.mobileDisplay}
+                      </span>
+                    </span>
+                  </a>
+                  <a
+                    href={HOTEL_CONFIG.contact.landlineHref}
+                    className="flex items-center justify-between min-[415px]:justify-start lg:justify-between xl:justify-start gap-2.5 px-3.5 py-2.5 min-h-[46px] bg-[#FCFAF6] border border-[#202D29]/10 hover:border-[#A88A5C] transition-colors group"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <Phone className="w-4 h-4 text-[#A88A5C] shrink-0" />
+                      <span className="text-[11px] uppercase tracking-[0.07em] text-[#6F7D70] min-[415px]:hidden lg:inline xl:hidden">
+                        Landline
+                      </span>
+                    </span>
+                    <span className="min-w-0 leading-tight text-right min-[415px]:text-left lg:text-right xl:text-left">
+                      <span className="hidden min-[415px]:block lg:hidden xl:block text-[10px] uppercase tracking-[0.08em] text-[#6F7D70] whitespace-nowrap">
+                        Landline
+                      </span>
+                      <span className="block text-[13px] font-medium text-[#202D29] group-hover:text-[#8C7046] tabular-nums whitespace-nowrap min-[415px]:mt-0.5 lg:mt-0 xl:mt-0.5">
+                        {HOTEL_CONFIG.contact.landlineDisplay}
+                      </span>
+                    </span>
+                  </a>
                 </StaggerItem>
 
                 <StaggerItem className="flex items-start gap-3 pt-4 border-t border-[#202D29]/10">
