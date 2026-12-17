@@ -1,0 +1,178 @@
+import { ArrowRight, Check, Phone } from 'lucide-react';
+import { HOTEL_CONFIG } from '../config/hotel';
+import { BANQUET_FEATURES, HOTEL_IMAGES } from '../data/hotelContent';
+import { ROUTE_SEO } from '../data/seoMetadata';
+import { PageHeader } from '../components/ui/PageHeader';
+import { HotelImage } from '../components/ui/HotelImage';
+import { Reveal } from '../components/ui/Reveal';
+import { MaskReveal } from '../components/motion/MaskReveal';
+import { ParallaxFrame } from '../components/motion/ParallaxFrame';
+import { EditorialLine } from '../components/motion/EditorialLine';
+import { StaggerGroup, StaggerItem } from '../components/motion/StaggerGroup';
+import { TiltCard } from '../components/interactions/TiltCard';
+import { BanquetEnquiryForm } from '../components/forms';
+
+const OCCASIONS = [
+  'Family celebrations & milestone dinners',
+  'Wedding receptions & engagement ceremonies',
+  'Community & social gatherings',
+  'Business meetings & regional briefings',
+  'Corporate workshops & project conferences',
+];
+
+export default function BanquetPage() {
+  return (
+    <>
+      <PageHeader
+        kicker="Banquet & Conference Hall"
+        title="Indoor Air-Conditioned Event Space in Anpara"
+        description="Host family functions, receptions, community gatherings, and business meetings inside a dedicated air-conditioned hall with a raised stage and on-site guest accommodation."
+        breadcrumbs={ROUTE_SEO['/banquet'].breadcrumbs}
+      />
+
+      {/* Visual Feature Section */}
+      <section className="sri-section bg-[#FCFAF6]">
+        <div className="sri-container">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 lg:gap-12 items-start">
+            <MaskReveal className="lg:col-span-7">
+              <TiltCard maxTilt={3.5}>
+                <ParallaxFrame
+                  offsetPx={22}
+                  className="aspect-[16/10] border border-[#202D29]/12"
+                >
+                  <HotelImage
+                    src={HOTEL_IMAGES.banquetHall.src}
+                    alt={HOTEL_IMAGES.banquetHall.alt}
+                    width={HOTEL_IMAGES.banquetHall.width}
+                    height={HOTEL_IMAGES.banquetHall.height}
+                    containerClassName="w-full h-full"
+                    priority
+                  />
+                </ParallaxFrame>
+              </TiltCard>
+              <p className="mt-3 text-xs text-[#6F7D70]">
+                Indoor air-conditioned banquet and conference hall featuring a built-in
+                raised stage at Hotel Shri Ram International.
+              </p>
+            </MaskReveal>
+
+            <Reveal className="lg:col-span-5 space-y-5 sm:space-y-6" delay={0.08}>
+              <p className="font-accent italic text-lg sm:text-xl text-[#8C7046]">
+                Designed for Celebrations &amp; Meetings
+              </p>
+              <h2 className="sri-section-title font-display text-[#202D29]">
+                Comfortable Indoor Venue on NH-75
+              </h2>
+              <p className="text-sm sm:text-base text-[#525852] leading-relaxed">
+                Whether planning a formal family reception or a corporate briefing in
+                Anpara, our indoor air-conditioned hall provides an organized venue
+                with direct access from Auri More, on-site parking, and 40 guest rooms
+                for visiting guests.
+              </p>
+
+              <div className="pt-4 border-t border-[#202D29]/12">
+                <h3 className="font-display text-lg text-[#202D29] mb-3">
+                  Suitable Occasions
+                </h3>
+                <ul className="space-y-2.5 text-sm text-[#242724]">
+                  {OCCASIONS.map((item) => (
+                    <li key={item} className="flex items-start gap-2.5">
+                      <Check className="w-4 h-4 text-[#A88A5C] shrink-0 mt-0.5" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="pt-2 space-y-4">
+                <p className="text-xs text-[#6F7D70] leading-relaxed">
+                  Hall seating layouts, catering details, and applicable charges are
+                  shared directly by hotel management based on your event date and guest
+                  count.
+                </p>
+                <a
+                  href="#banquet-enquiry"
+                  className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2.5 px-6 py-3 bg-[#202D29] text-[#FCFAF6] text-sm font-medium hover:bg-[#2F413B] transition-colors group"
+                >
+                  <span>Enquire for Your Event</span>
+                  <ArrowRight className="w-4 h-4 text-[#D6BE96] transition-transform duration-150 group-hover:translate-x-0.5" />
+                </a>
+              </div>
+            </Reveal>
+          </div>
+        </div>
+      </section>
+
+      {/* Hall Highlights */}
+      <section className="sri-section-compact bg-[#F2EEE5] border-y border-[#202D29]/10">
+        <div className="sri-container">
+          <StaggerGroup className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+            {BANQUET_FEATURES.map((feature, idx) => (
+              <StaggerItem key={feature.title}>
+                <div className="h-full bg-[#FCFAF6] border border-[#202D29]/10 p-5 sm:p-6 hover:border-[#A88A5C]/45 hover:-translate-y-0.5 transition-all duration-200 hover:shadow-[0_6px_18px_rgba(32,45,41,0.06)]">
+                  <p className="text-xs text-[#8C7046] tabular-nums">
+                    {String(idx + 1).padStart(2, '0')}.
+                  </p>
+                  <h3 className="font-display text-lg sm:text-xl text-[#202D29] mt-2">
+                    {feature.title}
+                  </h3>
+                  <p className="text-sm text-[#525852] mt-2 leading-relaxed">
+                    {feature.description}
+                  </p>
+                </div>
+              </StaggerItem>
+            ))}
+          </StaggerGroup>
+        </div>
+      </section>
+
+      {/* Dedicated Event Enquiry Form */}
+      <section id="banquet-enquiry" className="sri-section scroll-mt-20 md:scroll-mt-24 bg-[#FCFAF6]">
+        <div className="sri-container">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 lg:gap-12 items-start">
+            <Reveal className="lg:col-span-4 space-y-4 sm:space-y-5">
+              <p className="font-accent italic text-lg sm:text-xl text-[#8C7046]">
+                Plan Your Event
+              </p>
+              <h2 className="sri-section-title font-display text-[#202D29]">
+                Banquet &amp; Conference Enquiry
+              </h2>
+              <EditorialLine tone="bronze" className="max-w-20" />
+              <p className="text-sm text-[#525852] leading-relaxed">
+                Share your occasion, preferred date, expected guest count, and any
+                stage or catering preferences. Submitting prepares a structured WhatsApp
+                enquiry for our reception team.
+              </p>
+
+              <div className="pt-4 border-t border-[#202D29]/12 space-y-2 text-sm tabular-nums">
+                <p className="text-xs text-[#6F7D70]">Direct Event Assistance</p>
+                <a
+                  href={HOTEL_CONFIG.contact.mobileHref}
+                  className="inline-flex items-center gap-2 min-h-[38px] font-medium text-[#202D29] hover:text-[#8C7046]"
+                >
+                  <Phone className="w-4 h-4 text-[#A88A5C]" />
+                  <span>{HOTEL_CONFIG.contact.mobileDisplay}</span>
+                </a>
+                <div>
+                  <a
+                    href={HOTEL_CONFIG.contact.landlineHref}
+                    className="inline-flex items-center gap-2 min-h-[38px] font-medium text-[#202D29] hover:text-[#8C7046]"
+                  >
+                    <Phone className="w-4 h-4 text-[#A88A5C]" />
+                    <span>{HOTEL_CONFIG.contact.landlineDisplay}</span>
+                  </a>
+                </div>
+              </div>
+            </Reveal>
+
+            <Reveal className="lg:col-span-8" delay={0.08}>
+              <div className="bg-[#FCFAF6] border border-[#202D29]/14 p-4 min-[360px]:p-5 sm:p-8 lg:p-10 shadow-[0_8px_24px_rgba(32,45,41,0.04)]">
+                <BanquetEnquiryForm idPrefix="banquet-page" />
+              </div>
+            </Reveal>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}

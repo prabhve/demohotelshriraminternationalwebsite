@@ -1,0 +1,179 @@
+@import "tailwindcss";
+@import "./styles/tokens.css";
+
+@theme {
+  --color-forest: #202D29;
+  --color-forest-deep: #16201D;
+  --color-limestone: #F2EEE5;
+  --color-limestone-dark: #E6DFD1;
+  --color-bronze: #A88A5C;
+  --color-bronze-deep: #8C7046;
+  --color-sage: #6F7D70;
+  --color-warm-white: #FCFAF6;
+  --color-ink: #242724;
+  --color-ink-muted: #525852;
+
+  --font-display: "Playfair Display", Georgia, "Times New Roman", serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-accent: "Cormorant Garamond", Georgia, serif;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-warm-white);
+    color: var(--color-ink);
+    scroll-behavior: smooth;
+    scroll-padding-top: calc(var(--sri-header-offset) + 1rem);
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    overflow-x: clip;
+    min-height: 100dvh;
+    background-color: var(--color-warm-white);
+    color: var(--color-ink);
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    color: var(--color-ink);
+    text-wrap: balance;
+    overflow-wrap: break-word;
+  }
+
+  p, li, address {
+    overflow-wrap: break-word;
+  }
+
+  img, svg, video, canvas {
+    max-width: 100%;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-bronze);
+    outline-offset: 2px;
+  }
+
+  input,
+  select,
+  textarea {
+    min-width: 0;
+    max-width: 100%;
+    transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      background-color 180ms ease;
+  }
+
+  /* Ensure native date inputs never cause horizontal overflow on small iOS/Android viewports */
+  input[type="date"] {
+    min-width: 0;
+    width: 100%;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  input:focus,
+  select:focus,
+  textarea:focus {
+    box-shadow: 0 0 0 3px rgba(168, 138, 92, 0.14);
+  }
+
+  button,
+  a {
+    -webkit-tap-highlight-color: rgba(168, 138, 92, 0.16);
+  }
+}
+
+/* Fluid Container & Section Primitives */
+.sri-container {
+  width: 100%;
+  max-width: var(--sri-container-max);
+  margin-inline: auto;
+  padding-inline: var(--sri-gutter);
+}
+
+.sri-section {
+  padding-block: var(--sri-section-y);
+}
+
+.sri-section-compact {
+  padding-block: var(--sri-section-y-compact);
+}
+
+.sri-hero-title {
+  font-size: var(--sri-text-hero);
+  line-height: 1.07;
+  letter-spacing: -0.015em;
+}
+
+.sri-page-title {
+  font-size: var(--sri-text-page-title);
+  line-height: 1.12;
+  letter-spacing: -0.012em;
+}
+
+.sri-section-title {
+  font-size: var(--sri-text-section);
+  line-height: 1.16;
+}
+
+.sri-card-title {
+  font-size: var(--sri-text-card);
+  line-height: 1.24;
+}
+
+/* Hide scrollbars cleanly on horizontally scrollable mobile tab rails */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-accent {
+  font-family: var(--font-accent);
+}
+
+.font-sans {
+  font-family: var(--font-sans);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.hairline-rule {
+  border-color: rgba(32, 45, 41, 0.12);
+}
+
+.hairline-rule-light {
+  border-color: rgba(252, 250, 246, 0.16);
+}
+
+@keyframes sri-ambient-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  70% {
+    transform: scale(1.36);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.36);
+    opacity: 0;
+  }
+}
+
+.sri-ambient-ring {
+  animation: sri-ambient-ring 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}

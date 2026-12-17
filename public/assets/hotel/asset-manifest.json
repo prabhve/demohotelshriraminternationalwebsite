@@ -1,0 +1,79 @@
+{
+  "property": "Hotel Shri Ram International",
+  "location": "Auri More, Near Police Station, NH-75, Anpara, Sonbhadra, Uttar Pradesh 231225, India",
+  "source": "https://demohotelshriraminternationalanpara.vercel.app/",
+  "assets": [
+    {
+      "filename": "public/assets/hotel/branding/sri-monogram.svg",
+      "publicUrl": "/assets/hotel/branding/sri-monogram.svg",
+      "category": "branding",
+      "subject": "Original SRI monogram logo emblem for Hotel Shri Ram International, Anpara",
+      "originalSource": "https://demohotelshriraminternationalanpara.vercel.app/assets/hotel/branding/sri-monogram.svg",
+      "intendedPages": ["all"],
+      "dimensions": { "width": 512, "height": 512, "format": "SVG" }
+    },
+    {
+      "filename": "public/assets/hotel/exterior/hotel-facade-banner.jpg",
+      "publicUrl": "/assets/hotel/exterior/hotel-facade-banner.jpg",
+      "category": "exterior",
+      "subject": "Three-storey arched glass exterior facade of Hotel Shri Ram International with building signage",
+      "originalSource": "https://demohotelshriraminternationalanpara.vercel.app/assets/hotel/exterior/hotel-facade-banner.jpg",
+      "intendedPages": ["/", "/about", "/gallery", "/location"],
+      "dimensions": { "width": 1440, "height": 1388, "format": "JPEG" }
+    },
+    {
+      "filename": "public/assets/hotel/exterior/hotel-exterior-main.jpg",
+      "publicUrl": "/assets/hotel/exterior/hotel-exterior-main.jpg",
+      "category": "exterior",
+      "subject": "Vertical exterior view of the hotel building, Platinum Cafe canopy, entry driveway, and courtyard gate",
+      "originalSource": "https://demohotelshriraminternationalanpara.vercel.app/assets/hotel/exterior/hotel-exterior-main.jpg",
+      "intendedPages": ["/about", "/gallery", "/facilities"],
+      "dimensions": { "width": 1200, "height": 2000, "format": "JPEG" }
+    },
+    {
+      "filename": "public/assets/hotel/exterior/hotel-gate-entrance.jpg",
+      "publicUrl": "/assets/hotel/exterior/hotel-gate-entrance.jpg",
+      "category": "exterior",
+      "subject": "Daytime entrance gate, driveway, and ground-floor Platinum Cafe portico along NH-75 at Auri More",
+      "originalSource": "https://demohotelshriraminternationalanpara.vercel.app/assets/hotel/reception/platinum-cafe-tripadvisor.jpg",
+      "intendedPages": ["/", "/about", "/location", "/gallery"],
+      "dimensions": { "width": 768, "height": 874, "format": "JPEG" }
+    },
+    {
+      "filename": "public/assets/hotel/rooms/guest-room-main.jpg",
+      "publicUrl": "/assets/hotel/rooms/guest-room-main.jpg",
+      "category": "rooms",
+      "subject": "Furnished AC Double Room featuring double bed with white linens, bedside telephone/intercom, wooden window, and television",
+      "originalSource": "https://demohotelshriraminternationalanpara.vercel.app/assets/hotel/rooms/guest-room-main.jpg",
+      "intendedPages": ["/", "/accommodation", "/gallery"],
+      "dimensions": { "width": 960, "height": 660, "format": "JPEG" }
+    },
+    {
+      "filename": "public/assets/hotel/dining/platinum-cafe-entrance.jpg",
+      "publicUrl": "/assets/hotel/dining/platinum-cafe-entrance.jpg",
+      "category": "dining",
+      "subject": "Ground-floor Platinum Cafe frontage, covered arrival porch, and entrance archway",
+      "originalSource": "https://demohotelshriraminternationalanpara.vercel.app/assets/hotel/dining/platinum-cafe-entrance.jpg",
+      "intendedPages": ["/", "/dining", "/gallery"],
+      "dimensions": { "width": 1439, "height": 1012, "format": "JPEG" }
+    },
+    {
+      "filename": "public/assets/hotel/lounge/hills-bar-lounge.jpg",
+      "publicUrl": "/assets/hotel/lounge/hills-bar-lounge.jpg",
+      "category": "lounge",
+      "subject": "Hills Bar & Lounge interior bar counter and illuminated display shelving",
+      "originalSource": "https://demohotelshriraminternationalanpara.vercel.app/assets/hotel/dining/hills-bar-lounge.jpg",
+      "intendedPages": ["/", "/dining", "/gallery"],
+      "dimensions": { "width": 1440, "height": 957, "format": "JPEG" }
+    },
+    {
+      "filename": "public/assets/hotel/banquet/banquet-conference-hall.jpg",
+      "publicUrl": "/assets/hotel/banquet/banquet-conference-hall.jpg",
+      "category": "banquet",
+      "subject": "Indoor air-conditioned banquet and conference hall with raised stage and event seating arrangement",
+      "originalSource": "https://demohotelshriraminternationalanpara.vercel.app/assets/hotel/facilities/banquet-conference-hall.jpg",
+      "intendedPages": ["/", "/banquet", "/facilities", "/gallery"],
+      "dimensions": { "width": 1600, "height": 960, "format": "JPEG" }
+    }
+  ]
+}

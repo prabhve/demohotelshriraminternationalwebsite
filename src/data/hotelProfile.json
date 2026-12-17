@@ -1,0 +1,67 @@
+{
+  "name": "Hotel Shri Ram International",
+  "alternateName": "Hotel Sriram International",
+  "shortName": "SRI Anpara",
+  "subtitle": "Auri More, Anpara",
+  "tagline": "Your Stay, Thoughtfully Placed in Anpara.",
+  "category": "Three-Storey Hotel, Multicuisine Restaurant, Bar & Banquet Hall",
+  "brandLogo": "/assets/hotel/branding/sri-monogram.svg",
+  "address": {
+    "line1": "Auri More, Near Police Station, NH-75",
+    "corridor": "NH-75 / Bina Road",
+    "locality": "Anpara",
+    "district": "Sonbhadra",
+    "state": "Uttar Pradesh",
+    "postalCode": "231225",
+    "country": "India",
+    "full": "Auri More, Near Police Station, NH-75, Anpara, Sonbhadra, Uttar Pradesh 231225, India"
+  },
+  "coordinates": {
+    "lat": 24.2076875,
+    "lng": 82.7676875,
+    "label": "24.2076875, 82.7676875",
+    "googlePlaceId": "ChIJ56fS1QIljzkRPkQ8ZBHP9Ao",
+    "knowledgeGraphId": "/g/1hf124pdk"
+  },
+  "contact": {
+    "mobileDisplay": "+91 95986 14567",
+    "mobileHref": "tel:+919598614567",
+    "whatsappDigits": "919598614567",
+    "landlineDisplay": "05446 274049",
+    "landlineHref": "tel:+915446274049",
+    "email": "hotelsriraminternational2009@gmail.com",
+    "emailHref": "mailto:hotelsriraminternational2009@gmail.com"
+  },
+  "property": {
+    "floors": 3,
+    "totalRooms": 40,
+    "roomCategory": "Furnished AC Double Room",
+    "standardOccupancy": "1–2 adults",
+    "extraBedPolicy": "Extra bed available on request",
+    "checkInTime": "11:00 AM",
+    "checkOutTime": "11:30 AM",
+    "earlyLatePolicy": "Early check-in and late check-out subject to availability via front desk",
+    "receptionDesk": "24-hour front desk assistance",
+    "parkingAndSecurity": "On-site vehicle parking and property security",
+    "tariffNotice": "Contact Reception for Current Tariff"
+  },
+  "externalLinks": {
+    "googleMapsPlace": "https://www.google.com/maps/place/Hotel+Shri+Ram+International/@24.2076875,82.7676875,17z/data=!4m9!3m8!1s0x398f2502d5d2a7e7:0xaf4fff11643c43e!5m2!4m1!1i2!8m2!3d24.2076875!4d82.7676875!16s%2Fg%2F1hf124pdk",
+    "googleMapsDirections": "https://www.google.com/maps/dir/?api=1&destination=Hotel+Shri+Ram+International,Auri+More,NH-75,Anpara,Sonbhadra,Uttar+Pradesh+231225&destination_place_id=ChIJ56fS1QIljzkRPkQ8ZBHP9Ao",
+    "googleMapsProfile": "https://www.google.com/maps/place/Hotel+Shri+Ram+International/@24.2076875,82.7651126,807m/data=!3m2!1e3!4b1!4m9!3m8!1s0x398f2502d5d2a7e7:0xaf4fff11643c43e!5m2!4m1!1i2!8m2!3d24.2076875!4d82.7676875!16s%2Fg%2F1hf124pdk",
+    "tripadvisor": "https://www.tripadvisor.in/Hotel_Review-g7132598-d13576408-Reviews-Hotel_Shri_Ram_International-Anpara_Sonbhadra_District_Uttar_Pradesh.html",
+    "justdial": "https://www.justdial.com/Sonbhadra/Hotel-Shri-Ram-International-Anpara/9999P5446-5446-140213124512-W4P6_BZDET"
+  },
+  "externalDirectoryMetrics": {
+    "googleMaps": {
+      "rating": "3.7",
+      "scale": "5",
+      "reviewsLabel": "850+ reviews"
+    },
+    "justdial": {
+      "rating": "3.6",
+      "scale": "5",
+      "reviewsLabel": "Hundreds of local reviews"
+    }
+  }
+}

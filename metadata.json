@@ -1,0 +1,6 @@
+{
+  "name": "Hotel Shri Ram International — Anpara, Sonbhadra",
+  "description": "Official hospitality website for Hotel Shri Ram International at Auri More, Near Police Station, NH-75, Anpara, Sonbhadra. 40 air-conditioned guest rooms, multicuisine dining, Platinum Cafe, Hills Bar & Lounge, and indoor banquet & conference hall.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

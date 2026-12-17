@@ -1,0 +1,151 @@
+import { useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Clock, Mail, MapPin, Phone } from 'lucide-react';
+import { HOTEL_CONFIG } from '../config/hotel';
+import { ROUTE_SEO } from '../data/seoMetadata';
+import type { StayPurpose } from '../types/hotel';
+import { PageHeader } from '../components/ui/PageHeader';
+import { UnifiedEnquiryForm } from '../components/forms/UnifiedEnquiryForm';
+import { ExternalTrustSection } from '../components/sections/ExternalTrustSection';
+import { Reveal } from '../components/ui/Reveal';
+import { EditorialLine } from '../components/motion/EditorialLine';
+import { TextMaskReveal } from '../components/motion/TextMaskReveal';
+import { StaggerGroup, StaggerItem } from '../components/motion/StaggerGroup';
+
+const VALID_PURPOSES: StayPurpose[] = [
+  'Individual Stay',
+  'Business / Corporate Visit',
+  'Family Stay',
+  'Group Stay',
+];
+
+export default function ContactPage() {
+  const [searchParams] = useSearchParams();
+
+  const initialFormProps = useMemo(() => {
+    const typeParam = searchParams.get('type');
+    const defaultMode: 'room' | 'banquet' | 'dining' | 'general' =
+      typeParam === 'banquet' || typeParam === 'dining' || typeParam === 'general'
+        ? typeParam
+        : 'room';
+
+    const purposeParam = searchParams.get('purpose') as StayPurpose | null;
+    const initialPurpose: StayPurpose =
+      purposeParam && VALID_PURPOSES.includes(purposeParam)
+        ? purposeParam
+        : 'Individual Stay';
+
+    const adultsNum = Number(searchParams.get('adults'));
+    const roomsNum = Number(searchParams.get('rooms'));
+
+    return {
+      defaultMode,
+      initialCheckIn: searchParams.get('checkIn') || undefined,
+      initialCheckOut: searchParams.get('checkOut') || undefined,
+      initialAdults:
+        Number.isFinite(adultsNum) && adultsNum >= 1 ? Math.min(80, adultsNum) : 2,
+      initialRooms:
+        Number.isFinite(roomsNum) && roomsNum >= 1 ? Math.min(40, roomsNum) : 1,
+      initialPurpose,
+    };
+  }, [searchParams]);
+
+  return (
+    <>
+      <PageHeader
+        kicker="Reception & Booking Enquiries"
+        title="Contact Hotel Shri Ram International"
+        description="Submit a room, corporate, family, group, dining, banquet, or general enquiry to generate your reference and continue smoothly on WhatsApp with hotel reception."
+        breadcrumbs={ROUTE_SEO['/contact'].breadcrumbs}
+      />
+
+      <section id="enquiry-desk" className="sri-section-compact bg-[#FCFAF6] scroll-mt-20 md:scroll-mt-24">
+        <div className="sri-container">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 lg:gap-12 items-start">
+            {/* Left: Direct Reception Details */}
+            <Reveal className="lg:col-span-4 space-y-5 sm:space-y-6">
+              <div>
+                <p className="font-accent italic text-lg sm:text-xl text-[#8C7046]">
+                  Direct Reception Desk
+                </p>
+                <TextMaskReveal>
+                  <h2 className="sri-section-title font-display text-[#202D29] mt-1">
+                    Speak or Write to Us
+                  </h2>
+                </TextMaskReveal>
+                <EditorialLine tone="bronze" className="max-w-20 my-3.5" />
+                <p className="text-sm text-[#525852] leading-relaxed">
+                  Room availability, current tariffs, extra beds, and banquet hall
+                  arrangements are confirmed directly by our reception desk.
+                </p>
+              </div>
+
+              <StaggerGroup className="bg-[#F2EEE5] border border-[#202D29]/12 p-5 sm:p-6 space-y-4 sm:space-y-5 text-sm shadow-[0_8px_24px_rgba(32,45,41,0.04)]">
+                <StaggerItem className="flex items-start gap-3">
+                  <Phone className="w-4 h-4 text-[#A88A5C] shrink-0 mt-1" />
+                  <div className="space-y-1 tabular-nums min-w-0">
+                    <p className="text-xs text-[#6F7D70]">Mobile / WhatsApp</p>
+                    <a
+                      href={HOTEL_CONFIG.contact.mobileHref}
+                      className="inline-flex items-center min-h-[34px] font-medium text-[#202D29] hover:text-[#8C7046] transition-colors"
+                    >
+                      {HOTEL_CONFIG.contact.mobileDisplay}
+                    </a>
+                    <p className="text-xs text-[#6F7D70] pt-1.5">Landline</p>
+                    <a
+                      href={HOTEL_CONFIG.contact.landlineHref}
+                      className="inline-flex items-center min-h-[34px] font-medium text-[#202D29] hover:text-[#8C7046] transition-colors"
+                    >
+                      {HOTEL_CONFIG.contact.landlineDisplay}
+                    </a>
+                  </div>
+                </StaggerItem>
+
+                <StaggerItem className="flex items-start gap-3 pt-4 border-t border-[#202D29]/10">
+                  <Mail className="w-4 h-4 text-[#A88A5C] shrink-0 mt-1" />
+                  <div className="min-w-0">
+                    <p className="text-xs text-[#6F7D70]">Email</p>
+                    <a
+                      href={HOTEL_CONFIG.contact.emailHref}
+                      className="inline-flex items-center min-h-[34px] font-medium text-[#202D29] hover:text-[#8C7046] transition-colors break-all mt-0.5"
+                    >
+                      {HOTEL_CONFIG.contact.email}
+                    </a>
+                  </div>
+                </StaggerItem>
+
+                <StaggerItem className="flex items-start gap-3 pt-4 border-t border-[#202D29]/10">
+                  <MapPin className="w-4 h-4 text-[#A88A5C] shrink-0 mt-1" />
+                  <div className="min-w-0">
+                    <p className="text-xs text-[#6F7D70]">Address</p>
+                    <address className="not-italic text-[#242724] leading-relaxed mt-0.5">
+                      {HOTEL_CONFIG.address.full}
+                    </address>
+                  </div>
+                </StaggerItem>
+
+                <StaggerItem className="flex items-start gap-3 pt-4 border-t border-[#202D29]/10 tabular-nums">
+                  <Clock className="w-4 h-4 text-[#A88A5C] shrink-0 mt-1" />
+                  <div className="min-w-0">
+                    <p className="text-xs text-[#6F7D70]">Check-in &amp; Check-out</p>
+                    <p className="text-[#242724] mt-0.5">
+                      Check-in: {HOTEL_CONFIG.property.checkInTime} · Check-out:{' '}
+                      {HOTEL_CONFIG.property.checkOutTime}
+                    </p>
+                  </div>
+                </StaggerItem>
+              </StaggerGroup>
+            </Reveal>
+
+            {/* Right: Reusable Enquiry System */}
+            <Reveal className="lg:col-span-8" delay={0.08}>
+              <UnifiedEnquiryForm {...initialFormProps} />
+            </Reveal>
+          </div>
+        </div>
+      </section>
+
+      <ExternalTrustSection />
+    </>
+  );
+}
