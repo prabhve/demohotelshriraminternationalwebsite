@@ -1,7 +1,7 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Global safety net: deny everything by default
+    // Pillar 1: Global safety net — deny everything by default
     match /{document=**} {
       allow read, write: if false;
     }
@@ -26,11 +26,45 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
-    function isAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.email == 'prabhve5@gmail.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+    function isPrimaryOwner() {
+      return isVerifiedUser() && request.auth.token.email == 'prabhve5@gmail.com';
+    }
+
+    function adminDocExists() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function adminDoc() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
+    }
+
+    function isActiveStaffDoc() {
+      return adminDocExists() && adminDoc().active == true;
+    }
+
+    function isOwner() {
+      return isPrimaryOwner() || (isActiveStaffDoc() && adminDoc().role == 'owner');
+    }
+
+    function isStaff() {
+      return isPrimaryOwner() || (isActiveStaffDoc() && adminDoc().role in ['owner', 'manager', 'reception', 'housekeeping', 'editor']);
+    }
+
+    function isCmsManager() {
+      return isPrimaryOwner() || (isActiveStaffDoc() && adminDoc().role in ['owner', 'manager', 'editor']);
+    }
+
+    function isReceptionOrAbove() {
+      return isPrimaryOwner() || (isActiveStaffDoc() && adminDoc().role in ['owner', 'manager', 'reception']);
+    }
+
+    function isManagerOrOwner() {
+      return isPrimaryOwner() || (isActiveStaffDoc() && adminDoc().role in ['owner', 'manager']);
+    }
+
+    function isHousekeepingOnly() {
+      return isActiveStaffDoc() && adminDoc().role == 'housekeeping' && !isPrimaryOwner();
     }
 
     function isValidSiteSettings(data) {
@@ -49,7 +83,7 @@ service cloud.firestore {
           'extraBedPolicy', 'checkInTime', 'checkOutTime', 'earlyLatePolicy',
           'receptionDesk', 'parkingAndSecurity', 'tariffNotice', 'defaultRoomTariff',
           'googleMapsRating', 'googleMapsReviewsLabel', 'justdialRating',
-          'updatedAt', 'updatedBy'
+          'trustSectionVisible', 'updatedAt', 'updatedBy'
         ]) &&
         data.name is string && data.name.size() >= 2 && data.name.size() <= 140 &&
         data.mobileDisplay is string && data.mobileDisplay.size() >= 6 && data.mobileDisplay.size() <= 30 &&
@@ -65,24 +99,40 @@ service cloud.firestore {
         (!data.keys().hasAny(['tagline']) || (data.tagline is string && data.tagline.size() <= 220)) &&
         (!data.keys().hasAny(['announcementBanner']) || (data.announcementBanner is string && data.announcementBanner.size() <= 280)) &&
         (!data.keys().hasAny(['announcementEnabled']) || data.announcementEnabled is bool) &&
+        (!data.keys().hasAny(['trustSectionVisible']) || data.trustSectionVisible is bool) &&
         (!data.keys().hasAny(['defaultRoomTariff']) || (data.defaultRoomTariff is number && data.defaultRoomTariff >= 0 && data.defaultRoomTariff <= 100000));
     }
 
     function isValidCmsBlock(data) {
       return data.keys().hasAll(['sectionKey', 'payload', 'updatedBy']) &&
-        data.keys().hasOnly(['sectionKey', 'payload', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['sectionKey', 'payload', 'version', 'updatedAt', 'updatedBy']) &&
         data.sectionKey is string && data.sectionKey.size() >= 2 && data.sectionKey.size() <= 64 &&
         data.sectionKey.matches('^[a-zA-Z0-9_\\-]+$') &&
         data.payload is map &&
-        data.updatedBy is string && data.updatedBy.size() <= 128;
+        data.updatedBy is string && data.updatedBy.size() <= 128 &&
+        (!data.keys().hasAny(['version']) || (data.version is number && data.version >= 1 && data.version <= 100000));
+    }
+
+    function isValidCmsRevision(data) {
+      return data.keys().hasAll(['sectionKey', 'version', 'payload', 'publishedBy', 'publishedAt']) &&
+        data.keys().hasOnly(['sectionKey', 'version', 'payload', 'publishedBy', 'publishedAt', 'note']) &&
+        data.sectionKey is string && data.sectionKey.size() >= 2 && data.sectionKey.size() <= 64 &&
+        data.sectionKey.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.version is number && data.version >= 1 && data.version <= 100000 &&
+        data.payload is map &&
+        data.publishedBy is string && data.publishedBy.size() <= 128 &&
+        data.publishedAt == request.time &&
+        (!data.keys().hasAny(['note']) || (data.note is string && data.note.size() <= 240));
     }
 
     function isValidGalleryAsset(data) {
       return data.keys().hasAll(['id', 'src', 'title', 'category', 'orientation', 'visible', 'updatedBy']) &&
         data.keys().hasOnly([
-          'id', 'src', 'mediaId', 'slotKey', 'alt', 'title', 'caption',
-          'category', 'width', 'height', 'orientation', 'sortOrder', 'visible',
-          'updatedAt', 'updatedBy'
+          'id', 'mediaType', 'src', 'mediaId', 'storagePath', 'slotKey',
+          'libraryCategory', 'assignedPage', 'assignedSection',
+          'alt', 'title', 'caption', 'description', 'category',
+          'width', 'height', 'byteSize', 'durationSec', 'orientation',
+          'featured', 'sortOrder', 'visible', 'updatedAt', 'updatedBy'
         ]) &&
         isValidId(data.id) &&
         data.src is string && data.src.size() >= 2 && data.src.size() <= 2000 &&
@@ -91,8 +141,14 @@ service cloud.firestore {
         data.orientation in ['landscape', 'portrait', 'square'] &&
         data.visible is bool &&
         data.updatedBy is string && data.updatedBy.size() <= 128 &&
+        (!data.keys().hasAny(['mediaType']) || data.mediaType in ['image', 'video']) &&
+        (!data.keys().hasAny(['storagePath']) || (data.storagePath is string && data.storagePath.size() <= 400)) &&
+        (!data.keys().hasAny(['libraryCategory']) || (data.libraryCategory is string && data.libraryCategory.size() <= 60)) &&
+        (!data.keys().hasAny(['assignedPage']) || (data.assignedPage is string && data.assignedPage.size() <= 60)) &&
+        (!data.keys().hasAny(['assignedSection']) || (data.assignedSection is string && data.assignedSection.size() <= 80)) &&
         (!data.keys().hasAny(['alt']) || (data.alt is string && data.alt.size() <= 320)) &&
         (!data.keys().hasAny(['caption']) || (data.caption is string && data.caption.size() <= 400)) &&
+        (!data.keys().hasAny(['description']) || (data.description is string && data.description.size() <= 500)) &&
         (!data.keys().hasAny(['slotKey']) || (data.slotKey is string && data.slotKey.size() <= 64)) &&
         (!data.keys().hasAny(['mediaId']) || (data.mediaId is string && data.mediaId.size() <= 128));
     }
@@ -107,11 +163,36 @@ service cloud.firestore {
         data.uploadedBy is string && data.uploadedBy.size() <= 128;
     }
 
+    function isValidEvent(data) {
+      return data.keys().hasAll(['id', 'slug', 'title', 'status', 'placements', 'updatedBy']) &&
+        data.keys().hasOnly([
+          'id', 'slug', 'title', 'description', 'eventDate', 'eventTime',
+          'location', 'category', 'bannerImage', 'galleryImages', 'videoUrl',
+          'ctaLabel', 'ctaPath', 'expectedGuestCount', 'requirements',
+          'status', 'placements', 'publishStartAt', 'publishEndAt',
+          'seoTitle', 'seoDescription', 'updatedBy', 'updatedAt', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 140 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        data.status in ['draft', 'scheduled', 'published', 'archived'] &&
+        data.placements is list && data.placements.size() <= 10 &&
+        (data.placements.size() == 0 || data.placements[0] is string) &&
+        data.updatedBy is string && data.updatedBy.size() <= 128 &&
+        (!data.keys().hasAny(['description']) || (data.description is string && data.description.size() <= 2000)) &&
+        (!data.keys().hasAny(['bannerImage']) || (data.bannerImage is string && data.bannerImage.size() <= 2000)) &&
+        (!data.keys().hasAny(['videoUrl']) || (data.videoUrl is string && data.videoUrl.size() <= 2000)) &&
+        (!data.keys().hasAny(['galleryImages']) || (data.galleryImages is list && data.galleryImages.size() <= 24 && (data.galleryImages.size() == 0 || data.galleryImages[0] is string))) &&
+        (!data.keys().hasAny(['ctaLabel']) || (data.ctaLabel is string && data.ctaLabel.size() <= 80)) &&
+        (!data.keys().hasAny(['ctaPath']) || (data.ctaPath is string && data.ctaPath.size() <= 240));
+    }
+
     function isValidPmsRoom(data) {
       return data.keys().hasAll(['roomNumber', 'floor', 'status', 'housekeeping', 'tariff', 'updatedBy']) &&
         data.keys().hasOnly([
           'roomNumber', 'floor', 'category', 'status', 'housekeeping',
-          'tariff', 'currentGuestName', 'currentBookingId', 'notes', 'updatedBy', 'updatedAt'
+          'tariff', 'currentGuestName', 'currentBookingId',
+          'holdUntilDate', 'holdUntilTime', 'notes', 'updatedBy', 'updatedAt'
         ]) &&
         data.roomNumber is string && data.roomNumber.size() >= 1 && data.roomNumber.size() <= 16 &&
         data.floor is number && data.floor >= 1 && data.floor <= 20 &&
@@ -119,52 +200,105 @@ service cloud.firestore {
         data.housekeeping in ['Clean', 'Inspecting', 'Needs Cleaning'] &&
         data.tariff is number && data.tariff >= 0 && data.tariff <= 100000 &&
         data.updatedBy is string && data.updatedBy.size() <= 128 &&
+        (!data.keys().hasAny(['category']) || (data.category is string && data.category.size() <= 80)) &&
         (!data.keys().hasAny(['currentGuestName']) || (data.currentGuestName is string && data.currentGuestName.size() <= 120)) &&
+        (!data.keys().hasAny(['currentBookingId']) || (data.currentBookingId is string && data.currentBookingId.size() <= 128)) &&
+        (!data.keys().hasAny(['holdUntilDate']) || (data.holdUntilDate is string && data.holdUntilDate.size() <= 20)) &&
+        (!data.keys().hasAny(['holdUntilTime']) || (data.holdUntilTime is string && data.holdUntilTime.size() <= 20)) &&
         (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 300));
     }
 
     function isValidPmsBooking(data) {
       return data.keys().hasAll(['reference', 'bookingKind', 'guestName', 'guestPhone', 'checkInDate', 'status', 'createdBy']) &&
         data.keys().hasOnly([
-          'reference', 'bookingKind', 'guestName', 'guestPhone', 'guestEmail',
-          'roomNumbers', 'checkInDate', 'checkOutDate', 'guestsCount',
-          'status', 'totalAmount', 'paidAmount', 'paymentStatus', 'notes',
-          'createdBy', 'createdAt', 'updatedAt'
+          'id', 'reference', 'bookingKind', 'bookingSource', 'guestName', 'guestPhone', 'guestEmail',
+          'roomNumbers', 'checkInDate', 'checkOutDate', 'guestsCount', 'adults', 'children',
+          'nights', 'nightlyRate', 'baseAmount', 'extraChargesAmount', 'discountAmount',
+          'totalAmount', 'advanceAmount', 'paidAmount', 'balanceAmount', 'paymentStatus',
+          'payments', 'extraCharges', 'status', 'holdUntilDate', 'holdUntilTime',
+          'sourceEnquiryId', 'sourceEnquiryRef', 'checkedInAt', 'checkedInBy',
+          'checkedOutAt', 'checkedOutBy', 'cancelledAt', 'cancelledBy', 'cancellationReason',
+          'notes', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.reference is string && data.reference.size() >= 2 && data.reference.size() <= 40 &&
         data.bookingKind in ['Room Stay', 'Banquet Event', 'Corporate Group'] &&
         data.guestName is string && data.guestName.size() >= 2 && data.guestName.size() <= 120 &&
         data.guestPhone is string && data.guestPhone.size() >= 6 && data.guestPhone.size() <= 30 &&
         data.checkInDate is string && data.checkInDate.size() >= 8 && data.checkInDate.size() <= 20 &&
-        data.status in ['Confirmed', 'Checked In', 'Checked Out', 'Cancelled', 'Pending'] &&
+        data.status in ['Pending', 'Reserved', 'Confirmed', 'Checked In', 'Checked Out', 'Cancelled'] &&
         data.createdBy is string && data.createdBy.size() <= 128 &&
-        (!data.keys().hasAny(['roomNumbers']) || (data.roomNumbers is list && data.roomNumbers.size() <= 40)) &&
-        (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 600));
+        (!data.keys().hasAny(['id']) || (data.id is string && data.id.size() <= 128)) &&
+        (!data.keys().hasAny(['guestEmail']) || (data.guestEmail is string && data.guestEmail.size() <= 180)) &&
+        (!data.keys().hasAny(['checkOutDate']) || (data.checkOutDate is string && data.checkOutDate.size() <= 20)) &&
+        (!data.keys().hasAny(['roomNumbers']) || (data.roomNumbers is list && data.roomNumbers.size() <= 40 && (data.roomNumbers.size() == 0 || data.roomNumbers[0] is string))) &&
+        (!data.keys().hasAny(['payments']) || (data.payments is list && data.payments.size() <= 50 && (data.payments.size() == 0 || data.payments[0] is map))) &&
+        (!data.keys().hasAny(['extraCharges']) || (data.extraCharges is list && data.extraCharges.size() <= 50 && (data.extraCharges.size() == 0 || data.extraCharges[0] is map))) &&
+        (!data.keys().hasAny(['totalAmount']) || (data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 10000000)) &&
+        (!data.keys().hasAny(['paidAmount']) || (data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 10000000)) &&
+        (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 600)) &&
+        (!data.keys().hasAny(['cancellationReason']) || (data.cancellationReason is string && data.cancellationReason.size() <= 300));
     }
 
     function isValidEnquiryCreate(data) {
-      return data.keys().hasAll(['reference', 'enquiryType', 'fullName', 'mobileNumber', 'status', 'createdAt']) &&
-        data.keys().hasOnly(['reference', 'enquiryType', 'fullName', 'mobileNumber', 'email', 'summary', 'sourcePage', 'status', 'createdAt']) &&
+      return data.keys().hasAll([
+          'reference', 'handoffNonce', 'enquiryType', 'fullName', 'mobileNumber',
+          'status', 'whatsappHandoffStatus', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'reference', 'clientSubmissionId', 'handoffNonce', 'enquiryType', 'fullName',
+          'mobileNumber', 'email', 'summary', 'sourcePage', 'status', 'whatsappHandoffStatus',
+          'checkInDate', 'checkOutDate', 'numberOfRooms', 'adults', 'children', 'stayPurpose',
+          'earlyCheckIn', 'lateCheckOut', 'extraBed', 'eventType', 'eventDate',
+          'expectedGuestCount', 'diningVenue', 'cuisinePreference', 'specialRequests',
+          'staffNotes', 'createdAt'
+        ]) &&
         data.reference is string && data.reference.size() >= 4 && data.reference.size() <= 40 &&
+        data.handoffNonce is string && data.handoffNonce.size() >= 12 && data.handoffNonce.size() <= 64 &&
         data.enquiryType is string && data.enquiryType.size() >= 3 && data.enquiryType.size() <= 60 &&
         data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
         data.mobileNumber is string && data.mobileNumber.size() >= 10 && data.mobileNumber.size() <= 30 &&
-        data.status == 'new' &&
+        data.status == 'enquiry_received' &&
+        data.whatsappHandoffStatus == 'not_initiated' &&
         data.createdAt == request.time &&
+        (!data.keys().hasAny(['clientSubmissionId']) || (data.clientSubmissionId is string && data.clientSubmissionId.size() <= 64)) &&
         (!data.keys().hasAny(['email']) || (data.email is string && data.email.size() <= 180)) &&
         (!data.keys().hasAny(['summary']) || (data.summary is string && data.summary.size() <= 1200)) &&
-        (!data.keys().hasAny(['sourcePage']) || (data.sourcePage is string && data.sourcePage.size() <= 80));
+        (!data.keys().hasAny(['sourcePage']) || (data.sourcePage is string && data.sourcePage.size() <= 80)) &&
+        (!data.keys().hasAny(['specialRequests']) || (data.specialRequests is string && data.specialRequests.size() <= 1000)) &&
+        (!data.keys().hasAny(['staffNotes']) || (data.staffNotes is string && data.staffNotes.size() <= 800));
     }
 
-    function isValidEnquiryUpdate(data) {
-      return data.keys().hasAll(['reference', 'enquiryType', 'fullName', 'mobileNumber', 'status', 'createdAt']) &&
-        data.keys().hasOnly(['reference', 'enquiryType', 'fullName', 'mobileNumber', 'email', 'summary', 'sourcePage', 'status', 'staffNotes', 'createdAt']) &&
-        data.reference is string && data.reference.size() <= 40 &&
-        data.enquiryType is string && data.enquiryType.size() <= 60 &&
-        data.fullName is string && data.fullName.size() <= 120 &&
-        data.mobileNumber is string && data.mobileNumber.size() <= 30 &&
-        data.status in ['new', 'contacted', 'converted', 'archived'] &&
-        (!data.keys().hasAny(['staffNotes']) || (data.staffNotes is string && data.staffNotes.size() <= 500));
+    function isValidEnquiryStaffUpdate(data) {
+      return data.keys().hasAll(['reference', 'handoffNonce', 'enquiryType', 'fullName', 'mobileNumber', 'status', 'whatsappHandoffStatus', 'createdAt']) &&
+        data.keys().hasOnly([
+          'reference', 'clientSubmissionId', 'handoffNonce', 'enquiryType', 'fullName',
+          'mobileNumber', 'email', 'summary', 'sourcePage', 'status',
+          'whatsappHandoffStatus', 'whatsappHandoffAt',
+          'checkInDate', 'checkOutDate', 'numberOfRooms', 'adults', 'children', 'stayPurpose',
+          'earlyCheckIn', 'lateCheckOut', 'extraBed', 'eventType', 'eventDate',
+          'expectedGuestCount', 'diningVenue', 'cuisinePreference', 'specialRequests',
+          'assignedStaff', 'followUpDate', 'linkedBookingId', 'linkedBookingRef',
+          'staffNotes', 'updatedAt', 'createdAt'
+        ]) &&
+        data.status in [
+          'enquiry_received', 'whatsapp_handoff_initiated', 'staff_contacted',
+          'follow_up_required', 'converted', 'closed', 'archived', 'new', 'contacted'
+        ] &&
+        data.whatsappHandoffStatus in ['not_initiated', 'initiated'] &&
+        (!data.keys().hasAny(['staffNotes']) || (data.staffNotes is string && data.staffNotes.size() <= 800)) &&
+        (!data.keys().hasAny(['assignedStaff']) || (data.assignedStaff is string && data.assignedStaff.size() <= 120)) &&
+        (!data.keys().hasAny(['followUpDate']) || (data.followUpDate is string && data.followUpDate.size() <= 20)) &&
+        (!data.keys().hasAny(['linkedBookingId']) || (data.linkedBookingId is string && data.linkedBookingId.size() <= 128)) &&
+        (!data.keys().hasAny(['linkedBookingRef']) || (data.linkedBookingRef is string && data.linkedBookingRef.size() <= 40));
+    }
+
+    function isValidEnquiryPublicHandoff(data, prev) {
+      return prev.whatsappHandoffStatus == 'not_initiated' &&
+        data.handoffNonce == prev.handoffNonce &&
+        data.whatsappHandoffStatus == 'initiated' &&
+        data.whatsappHandoffAt == request.time &&
+        data.status == 'whatsapp_handoff_initiated' &&
+        data.diff(prev).affectedKeys().hasOnly(['whatsappHandoffStatus', 'whatsappHandoffAt', 'status', 'updatedAt']);
     }
 
     function isValidMonitoringEvent(data) {
@@ -177,79 +311,166 @@ service cloud.firestore {
         (!data.keys().hasAny(['label']) || (data.label is string && data.label.size() <= 120));
     }
 
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'active', 'updatedBy']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'active', 'updatedBy', 'updatedAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 180 &&
+        data.role in ['owner', 'manager', 'reception', 'housekeeping', 'editor'] &&
+        data.active is bool &&
+        data.updatedBy is string && data.updatedBy.size() <= 128 &&
+        (!data.keys().hasAny(['displayName']) || (data.displayName is string && data.displayName.size() <= 120));
+    }
+
+    function isValidStaffAccount(data) {
+      return data.keys().hasAll(['id', 'email', 'displayName', 'role', 'active', 'updatedBy']) &&
+        data.keys().hasOnly(['id', 'email', 'displayName', 'role', 'active', 'notes', 'createdAt', 'updatedAt', 'updatedBy']) &&
+        isValidId(data.id) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 180 &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 120 &&
+        data.role in ['owner', 'manager', 'reception', 'housekeeping', 'editor'] &&
+        data.active is bool &&
+        data.updatedBy is string && data.updatedBy.size() <= 128 &&
+        (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 300));
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorEmail', 'actorRole', 'action', 'entityType', 'entityId', 'source', 'createdAt']) &&
+        data.keys().hasOnly(['actorEmail', 'actorUid', 'actorRole', 'action', 'entityType', 'entityId', 'reference', 'oldSummary', 'newSummary', 'source', 'createdAt']) &&
+        data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 180 &&
+        data.actorRole in ['owner', 'manager', 'reception', 'housekeeping', 'editor', 'system'] &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+        data.entityType in ['booking', 'room', 'enquiry', 'cms', 'media', 'event', 'staff', 'settings'] &&
+        data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+        data.source is string && data.source.size() >= 2 && data.source.size() <= 80 &&
+        data.createdAt == request.time &&
+        (!data.keys().hasAny(['actorUid']) || (data.actorUid is string && data.actorUid.size() <= 128)) &&
+        (!data.keys().hasAny(['reference']) || (data.reference is string && data.reference.size() <= 64)) &&
+        (!data.keys().hasAny(['oldSummary']) || (data.oldSummary is string && data.oldSummary.size() <= 500)) &&
+        (!data.keys().hasAny(['newSummary']) || (data.newSummary is string && data.newSummary.size() <= 500));
+    }
+
     match /test/connection {
       allow get: if true;
     }
 
     match /admins/{adminId} {
-      allow get: if isValidId(adminId) && (isAdmin() || (isVerifiedUser() && request.auth.uid == adminId));
-      allow list, create, update, delete: if false;
+      allow get: if isValidId(adminId) && (isOwner() || (isVerifiedUser() && request.auth.uid == adminId));
+      allow list: if isOwner();
+      allow create, update: if isOwner() && isValidId(adminId) && isValidAdminUser(incoming());
+      allow delete: if isOwner() && isValidId(adminId) && adminId != request.auth.uid;
+    }
+
+    match /staff_accounts/{accountId} {
+      allow get: if isValidId(accountId) && (isOwner() || (isVerifiedUser() && existing().email == request.auth.token.email));
+      allow list: if isOwner();
+      allow create, update: if isOwner() && isValidId(accountId) && isValidStaffAccount(incoming());
+      allow delete: if isOwner() && isValidId(accountId);
     }
 
     match /site_settings/{settingId} {
       allow get: if isValidId(settingId);
       allow list: if true;
-      allow create: if isAdmin() && isValidId(settingId) && isValidSiteSettings(incoming());
-      allow update: if isAdmin() && isValidId(settingId) && isValidSiteSettings(incoming());
-      allow delete: if isAdmin() && isValidId(settingId);
+      allow create, update: if isCmsManager() && isValidId(settingId) && isValidSiteSettings(incoming());
+      allow delete: if isOwner() && isValidId(settingId);
     }
 
     match /cms_blocks/{blockId} {
       allow get: if isValidId(blockId);
       allow list: if true;
-      allow create: if isAdmin() && isValidId(blockId) && isValidCmsBlock(incoming());
-      allow update: if isAdmin() && isValidId(blockId) && isValidCmsBlock(incoming());
-      allow delete: if isAdmin() && isValidId(blockId);
+      allow create, update: if isCmsManager() && isValidId(blockId) && isValidCmsBlock(incoming());
+      allow delete: if isOwner() && isValidId(blockId);
+    }
+
+    match /cms_drafts/{draftId} {
+      allow get: if isCmsManager() && isValidId(draftId);
+      allow list: if isCmsManager();
+      allow create, update: if isCmsManager() && isValidId(draftId) && isValidCmsBlock(incoming());
+      allow delete: if isCmsManager() && isValidId(draftId);
+    }
+
+    match /cms_revisions/{revisionId} {
+      allow get: if isCmsManager() && isValidId(revisionId);
+      allow list: if isCmsManager();
+      allow create: if isCmsManager() && isValidId(revisionId) && isValidCmsRevision(incoming());
+      allow update: if false;
+      allow delete: if isOwner() && isValidId(revisionId);
     }
 
     match /gallery_assets/{assetId} {
       allow get: if isValidId(assetId);
       allow list: if true;
-      allow create: if isAdmin() && isValidId(assetId) && isValidGalleryAsset(incoming());
-      allow update: if isAdmin() && isValidId(assetId) && isValidGalleryAsset(incoming());
-      allow delete: if isAdmin() && isValidId(assetId);
+      allow create, update: if isCmsManager() && isValidId(assetId) && isValidGalleryAsset(incoming());
+      allow delete: if isCmsManager() && isValidId(assetId);
     }
 
     match /uploaded_media/{mediaId} {
       allow get: if isValidId(mediaId);
-      allow list: if isAdmin();
-      allow create: if isAdmin() && isValidId(mediaId) && isValidUploadedMedia(incoming());
-      allow update: if isAdmin() && isValidId(mediaId) && isValidUploadedMedia(incoming());
-      allow delete: if isAdmin() && isValidId(mediaId);
+      allow list: if isCmsManager();
+      allow create, update: if isCmsManager() && isValidId(mediaId) && isValidUploadedMedia(incoming());
+      allow delete: if isCmsManager() && isValidId(mediaId);
+    }
+
+    match /events/{eventId} {
+      allow get: if isValidId(eventId) && (isCmsManager() || existing().status == 'published');
+      allow list: if isCmsManager() || resource.data.status == 'published';
+      allow create, update: if isCmsManager() && isValidId(eventId) && isValidEvent(incoming());
+      allow delete: if isCmsManager() && isValidId(eventId);
     }
 
     match /pms_rooms/{roomId} {
-      allow get: if isAdmin() && isValidId(roomId);
-      allow list: if isAdmin();
-      allow create: if isAdmin() && isValidId(roomId) && isValidPmsRoom(incoming());
-      allow update: if isAdmin() && isValidId(roomId) && isValidPmsRoom(incoming());
-      allow delete: if isAdmin() && isValidId(roomId);
+      allow get: if isStaff() && isValidId(roomId);
+      allow list: if isStaff();
+      allow create: if isReceptionOrAbove() && isValidId(roomId) && isValidPmsRoom(incoming());
+      allow update: if isValidId(roomId) && isValidPmsRoom(incoming()) && (
+        isReceptionOrAbove() ||
+        (isHousekeepingOnly() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['housekeeping', 'status', 'notes', 'updatedBy', 'updatedAt']) &&
+          incoming().tariff == existing().tariff &&
+          incoming().currentBookingId == existing().currentBookingId)
+      );
+      allow delete: if isOwner() && isValidId(roomId);
     }
 
     match /pms_bookings/{bookingId} {
-      allow get: if isAdmin() && isValidId(bookingId);
-      allow list: if isAdmin();
-      allow create: if isAdmin() && isValidId(bookingId) && isValidPmsBooking(incoming());
-      allow update: if isAdmin() && isValidId(bookingId) && isValidPmsBooking(incoming());
-      allow delete: if isAdmin() && isValidId(bookingId);
+      allow get: if isReceptionOrAbove() && isValidId(bookingId);
+      allow list: if isReceptionOrAbove();
+      allow create, update: if isReceptionOrAbove() && isValidId(bookingId) && isValidPmsBooking(incoming());
+      allow delete: if isOwner() && isValidId(bookingId);
     }
 
     match /enquiries/{enquiryId} {
-      allow get: if isAdmin() && isValidId(enquiryId);
-      allow list: if isAdmin();
+      allow get: if isReceptionOrAbove() && isValidId(enquiryId);
+      allow list: if isReceptionOrAbove();
       allow create: if isValidId(enquiryId) && isValidEnquiryCreate(incoming());
-      allow update: if isAdmin() && isValidId(enquiryId) && isValidEnquiryUpdate(incoming()) &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'staffNotes']);
-      allow delete: if isAdmin() && isValidId(enquiryId);
+      allow update: if isValidId(enquiryId) && (
+        (isReceptionOrAbove() &&
+          isValidEnquiryStaffUpdate(incoming()) &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().handoffNonce == existing().handoffNonce &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'staffNotes', 'assignedStaff', 'followUpDate',
+            'linkedBookingId', 'linkedBookingRef', 'updatedAt'
+          ])) ||
+        isValidEnquiryPublicHandoff(incoming(), existing())
+      );
+      allow delete: if isOwner() && isValidId(enquiryId);
     }
 
     match /monitoring_events/{eventId} {
-      allow get: if isAdmin() && isValidId(eventId);
-      allow list: if isAdmin();
+      allow get: if isStaff() && isValidId(eventId);
+      allow list: if isStaff();
       allow create: if isValidId(eventId) && isValidMonitoringEvent(incoming());
       allow update: if false;
-      allow delete: if isAdmin() && isValidId(eventId);
+      allow delete: if isOwner() && isValidId(eventId);
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isManagerOrOwner() && isValidId(logId);
+      allow list: if isManagerOrOwner();
+      allow create: if isStaff() && isValidId(logId) && isValidAuditLog(incoming());
+      allow update: if false;
+      allow delete: if false;
     }
   }
 }

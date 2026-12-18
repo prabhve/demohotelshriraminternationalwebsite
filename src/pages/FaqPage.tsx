@@ -17,22 +17,26 @@ const FAQ_CATEGORIES: ('All' | FaqItem['category'])[] = [
 ];
 
 export default function FaqPage() {
-  const { faqItems, routeSeo } = useSiteContent();
+  const { faqItems, pageCopy, routeSeo } = useSiteContent();
+  const visibleFaqs = useMemo(
+    () => faqItems.filter((item) => item.visible !== false),
+    [faqItems]
+  );
   const [selectedCategory, setSelectedCategory] = useState<'All' | FaqItem['category']>('All');
-  const [openId, setOpenId] = useState<string | null>(faqItems[0]?.id ?? null);
+  const [openId, setOpenId] = useState<string | null>(visibleFaqs[0]?.id ?? null);
 
   const filteredFaqs = useMemo(() => {
-    if (selectedCategory === 'All') return faqItems;
-    return faqItems.filter((item) => item.category === selectedCategory);
-  }, [faqItems, selectedCategory]);
+    if (selectedCategory === 'All') return visibleFaqs;
+    return visibleFaqs.filter((item) => item.category === selectedCategory);
+  }, [visibleFaqs, selectedCategory]);
 
   return (
     <>
       <PageHeader
-        kicker="Guest Information"
-        title="Frequently Asked Questions"
-        description="Direct, factual answers regarding our 40 Furnished AC Double Rooms, dining options, indoor banquet hall, check-in timings, and proximity to Anpara Railway Station."
-        breadcrumbs={routeSeo['/faq']?.breadcrumbs || [{ label: 'Home', path: '/' }, { label: 'FAQ', path: '/faq' }]}
+        kicker={pageCopy.faq.headerKicker}
+        title={pageCopy.faq.headerTitle}
+        description={pageCopy.faq.headerDescription}
+        breadcrumbs={routeSeo['/faq']?.breadcrumbs || [{ name: 'Home', path: '/' }, { name: 'FAQ', path: '/faq' }]}
       />
 
       <section className="sri-section-compact bg-[#FCFAF6]">

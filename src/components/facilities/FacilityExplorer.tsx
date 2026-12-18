@@ -190,12 +190,14 @@ export function FacilityExplorer() {
   const activePanel =
     VISUAL_PANELS.find((p) => p.id === activePanelId) ?? VISUAL_PANELS[0];
   const activeImage = images[activePanel.imageSlot];
-  const directoryItems = facilityGroups.flatMap((g) =>
-    g.items.map((item) => ({
-      name: item.name,
-      category: g.title,
-    }))
-  );
+  const directoryItems = facilityGroups
+    .filter((g) => g.visible !== false)
+    .flatMap((g) =>
+      g.items.map((item) => ({
+        name: item.name,
+        category: g.title,
+      }))
+    );
 
   return (
     <div className="space-y-12 sm:space-y-16">

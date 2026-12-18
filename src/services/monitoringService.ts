@@ -1,10 +1,19 @@
-import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import type { AnyEnquiryPayload } from '../types/hotel';
 
 function makeDocId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 8);
   return `${prefix}-${Date.now()}-${rand}`;
+}
+
+export function generateRandomToken(length = 16): string {
+  if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+    const bytes = new Uint8Array(Math.ceil(length / 2));
+    window.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').slice(0, length);
+  }
+  return (Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)).slice(0, length);
 }
 
 function detectViewportClass(): 'mobile' | 'tablet' | 'desktop' {
@@ -33,7 +42,7 @@ export async function trackMonitoringEvent(
       createdAt: serverTimestamp(),
     });
   } catch {
-    // Monitoring telemetry is strictly non-blocking for guest visitors.
+    // Monitoring telemetry is non-blocking.
   }
 }
 
@@ -74,10 +83,19 @@ export function formatEnquirySummary(payload: AnyEnquiryPayload): string {
       .slice(0, 1180);
   }
 
+  const extras = [
+    payload.earlyCheckIn ? 'Early Check-in' : '',
+    payload.lateCheckOut ? 'Late Check-out' : '',
+    payload.extraBed ? 'Extra Bed' : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+
   return [
     `Dates: ${payload.checkInDate} to ${payload.checkOutDate}`,
     `Rooms: ${payload.numberOfRooms} (${payload.stayPurpose})`,
     `Guests: ${payload.adults} Adults, ${payload.children} Children`,
+    extras ? `Extras: ${extras}` : '',
     payload.specialRequests ? `Notes: ${payload.specialRequests}` : '',
   ]
     .filter(Boolean)
@@ -87,24 +105,99 @@ export function formatEnquirySummary(payload: AnyEnquiryPayload): string {
 
 export async function recordPublicEnquiryToCloud(options: {
   reference: string;
+  handoffNonce: string;
   payload: AnyEnquiryPayload;
   sourcePage: string;
-}): Promise<void> {
-  const { reference, payload, sourcePage } = options;
+}): Promise<boolean> {
+  const { reference, handoffNonce, payload, sourcePage } = options;
   try {
     const safeId = reference.replace(/[^a-zA-Z0-9_-]/g, '') || makeDocId('enq');
+    const structuredFields: Record<string, unknown> = {};
+
+    if (
+      payload.enquiryType === 'Room Reservation' ||
+      payload.enquiryType === 'Business / Corporate Stay' ||
+      payload.enquiryType === 'Family Stay' ||
+      payload.enquiryType === 'Group Stay'
+    ) {
+      structuredFields.checkInDate = payload.checkInDate.slice(0, 20);
+      structuredFields.checkOutDate = payload.checkOutDate.slice(0, 20);
+      structuredFields.numberOfRooms = payload.numberOfRooms;
+      structuredFields.adults = payload.adults;
+      structuredFields.children = payload.children;
+      structuredFields.stayPurpose = payload.stayPurpose.slice(0, 60);
+      structuredFields.earlyCheckIn = Boolean(payload.earlyCheckIn);
+      structuredFields.lateCheckOut = Boolean(payload.lateCheckOut);
+      structuredFields.extraBed = Boolean(payload.extraBed);
+      if (payload.specialRequests?.trim()) {
+        structuredFields.specialRequests = payload.specialRequests.trim().slice(0, 1000);
+      }
+    } else if (payload.enquiryType === 'Banquet & Events') {
+      structuredFields.eventType = payload.eventType.slice(0, 100);
+      structuredFields.eventDate = payload.eventDate.slice(0, 20);
+      structuredFields.expectedGuestCount = payload.expectedGuestCount.slice(0, 80);
+      if (payload.specialRequirements?.trim()) {
+        structuredFields.specialRequests = payload.specialRequirements.trim().slice(0, 1000);
+      }
+    } else if (payload.enquiryType === 'Dining Enquiry') {
+      structuredFields.diningVenue = payload.diningVenue.slice(0, 100);
+      if (payload.cuisinePreference?.trim()) {
+        structuredFields.cuisinePreference = payload.cuisinePreference.trim().slice(0, 80);
+      }
+      if (payload.guestCount?.trim()) {
+        structuredFields.expectedGuestCount = payload.guestCount.trim().slice(0, 80);
+      }
+      if (payload.preferredDate?.trim()) {
+        structuredFields.checkInDate = payload.preferredDate.trim().slice(0, 20);
+      }
+      structuredFields.specialRequests = payload.message.trim().slice(0, 1000);
+    } else if (payload.enquiryType === 'General Contact') {
+      if (payload.preferredDate?.trim()) {
+        structuredFields.checkInDate = payload.preferredDate.trim().slice(0, 20);
+      }
+      structuredFields.specialRequests = payload.message.trim().slice(0, 1000);
+    }
+
     await setDoc(doc(db, 'enquiries', safeId), {
       reference: reference.slice(0, 40),
+      ...(payload.clientSubmissionId
+        ? { clientSubmissionId: payload.clientSubmissionId.slice(0, 64) }
+        : {}),
+      handoffNonce,
       enquiryType: payload.enquiryType.slice(0, 60),
       fullName: payload.fullName.trim().slice(0, 120),
       mobileNumber: payload.mobileNumber.trim().slice(0, 30),
       email: (payload.email || '').trim().slice(0, 180),
       summary: formatEnquirySummary(payload),
       sourcePage: sourcePage.slice(0, 80) || '/',
-      status: 'new',
+      status: 'enquiry_received',
+      whatsappHandoffStatus: 'not_initiated',
+      ...structuredFields,
       createdAt: serverTimestamp(),
     });
+    return true;
   } catch {
-    // Non-blocking: guest already received WhatsApp + API receipt.
+    return false;
+  }
+}
+
+export async function markWhatsappHandoffInitiated(
+  reference: string,
+  handoffNonce?: string
+): Promise<boolean> {
+  if (!reference || !handoffNonce) return false;
+  try {
+    const safeId = reference.replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!safeId) return false;
+    await updateDoc(doc(db, 'enquiries', safeId), {
+      handoffNonce,
+      whatsappHandoffStatus: 'initiated',
+      whatsappHandoffAt: serverTimestamp(),
+      status: 'whatsapp_handoff_initiated',
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch {
+    return false;
   }
 }

@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Phone } from 'lucide-react';
+import { ArrowRight, Calendar, Check, Phone } from 'lucide-react';
 import { useSiteContent } from '../context/SiteContentContext';
 import { trackMonitoringEvent } from '../services/monitoringService';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -12,14 +12,21 @@ import { TiltCard } from '../components/interactions/TiltCard';
 import { BanquetEnquiryForm } from '../components/forms';
 
 export default function BanquetPage() {
-  const { hotelConfig, images, banquetCopy, banquetFeatures, routeSeo } = useSiteContent();
+  const { hotelConfig, images, banquetCopy, banquetFeatures, publishedEvents, routeSeo } =
+    useSiteContent();
+  const banquetEvents = publishedEvents.filter(
+    (ev) =>
+      ev.status === 'published' &&
+      (ev.placements?.includes('banquet') || ev.placements?.includes('events_listing'))
+  );
+
   return (
     <>
       <PageHeader
         kicker={banquetCopy.headerKicker}
         title={banquetCopy.headerTitle}
         description={banquetCopy.headerDescription}
-        breadcrumbs={routeSeo['/banquet']?.breadcrumbs || [{ label: 'Home', path: '/' }, { label: 'Banquet & Events', path: '/banquet' }]}
+        breadcrumbs={routeSeo['/banquet']?.breadcrumbs || [{ name: 'Home', path: '/' }, { name: 'Banquet & Events', path: '/banquet' }]}
       />
 
       {/* Visual Feature Section */}
@@ -114,6 +121,65 @@ export default function BanquetPage() {
           </StaggerGroup>
         </div>
       </section>
+
+      {/* Published Upcoming Events & Gatherings */}
+      {banquetEvents.length > 0 && (
+        <section className="sri-section-compact bg-[#FCFAF6] border-b border-[#202D29]/10">
+          <div className="sri-container">
+            <Reveal className="max-w-2xl mb-7">
+              <p className="font-accent italic text-lg text-[#8C7046]">
+                Scheduled &amp; Featured Events
+              </p>
+              <h2 className="sri-section-title font-display text-[#202D29] mt-1">
+                Upcoming Gatherings &amp; Programs
+              </h2>
+            </Reveal>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {banquetEvents.map((ev) => (
+                <article
+                  key={ev.id}
+                  className="bg-[#F2EEE5]/60 border border-[#202D29]/12 flex flex-col justify-between overflow-hidden"
+                >
+                  {ev.bannerImage && (
+                    <div className="aspect-[16/9] bg-[#E6DFD1] overflow-hidden">
+                      <HotelImage
+                        src={ev.bannerImage}
+                        alt={ev.title}
+                        containerClassName="w-full h-full"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  )}
+                  <div className="p-5 space-y-2.5 flex-1 flex flex-col justify-between">
+                    <div>
+                      <p className="inline-flex items-center gap-1.5 text-xs text-[#8C7046] tabular-nums">
+                        <Calendar className="w-3.5 h-3.5" />
+                        <span>
+                          {ev.eventDate || 'Upcoming'}
+                          {ev.eventTime ? ` · ${ev.eventTime}` : ''}
+                        </span>
+                      </p>
+                      <h3 className="font-display text-xl text-[#202D29] mt-1">
+                        {ev.title}
+                      </h3>
+                      <p className="text-sm text-[#525852] mt-1.5 leading-relaxed">
+                        {ev.description}
+                      </p>
+                    </div>
+                    <a
+                      href="#banquet-enquiry"
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[#202D29] hover:text-[#8C7046] pt-2"
+                    >
+                      <span>{ev.ctaLabel || 'Enquire About Similar Event'}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Dedicated Event Enquiry Form */}
       <section id="banquet-enquiry" className="sri-section scroll-mt-20 md:scroll-mt-24 bg-[#FCFAF6]">

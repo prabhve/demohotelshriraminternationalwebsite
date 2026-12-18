@@ -38,10 +38,21 @@ const MOBILE_NAV_LINKS = [
 
 export function Header() {
   const { pathname } = useLocation();
-  const { hotelConfig, settings, buildQuickWhatsAppUrl } = useSiteContent();
+  const {
+    hotelConfig,
+    settings,
+    publishedEvents,
+    isPreviewMode,
+    setPreviewMode,
+    buildQuickWhatsAppUrl,
+  } = useSiteContent();
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [expOpen, setExpOpen] = useState(false);
+
+  const announcementEvent = publishedEvents.find((ev) =>
+    ev.placements?.includes('announcement')
+  );
 
   const dropdownRef = useRef<HTMLDivElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -285,11 +296,35 @@ export function Header() {
         </div>
       </div>
 
-      {settings.announcementEnabled && settings.announcementBanner.trim() && (
-        <div className="bg-[#A88A5C] text-[#16201D] px-4 py-1.5 text-center text-[11.5px] sm:text-xs font-medium tracking-wide border-t border-[#16201D]/10">
-          {settings.announcementBanner}
+      {isPreviewMode && (
+        <div className="bg-[#202D29] text-[#FCFAF6] px-4 py-1.5 text-xs flex items-center justify-center gap-3 border-t border-[#A88A5C]/40">
+          <span className="text-[#D6BE96] font-medium">
+            Draft Preview Mode — Showing unpublished CMS edits
+          </span>
+          <button
+            type="button"
+            onClick={() => setPreviewMode(false)}
+            className="px-2.5 py-0.5 bg-[#A88A5C] text-[#16201D] font-medium hover:bg-[#D6BE96] transition-colors cursor-pointer"
+          >
+            Exit Preview
+          </button>
         </div>
       )}
+
+      {(settings.announcementEnabled && settings.announcementBanner.trim()) ||
+      announcementEvent ? (
+        <div className="bg-[#A88A5C] text-[#16201D] px-4 py-1.5 text-center text-[11.5px] sm:text-xs font-medium tracking-wide border-t border-[#16201D]/10">
+          {settings.announcementEnabled && settings.announcementBanner.trim() ? (
+            <span>{settings.announcementBanner}</span>
+          ) : announcementEvent ? (
+            <Link to={announcementEvent.ctaPath || '/banquet'} className="hover:underline">
+              {announcementEvent.title}
+              {announcementEvent.eventDate ? ` · ${announcementEvent.eventDate}` : ''} —{' '}
+              {announcementEvent.ctaLabel || 'Learn More'}
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
     </header>
 
     {/* Portal-mounted Full-Viewport Mobile Navigation Drawer */}

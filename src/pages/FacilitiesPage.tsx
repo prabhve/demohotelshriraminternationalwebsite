@@ -8,15 +8,15 @@ import { EditorialLine } from '../components/motion/EditorialLine';
 import { TextMaskReveal } from '../components/motion/TextMaskReveal';
 
 export default function FacilitiesPage() {
-  const { routeSeo } = useSiteContent();
+  const { pageCopy, routeSeo } = useSiteContent();
 
   return (
     <>
       <PageHeader
-        kicker="Facilities & Guest Services"
-        title="Thoughtful Amenities for Every Stay"
-        description="From 40 air-conditioned rooms and on-site multicuisine dining to elevator access, generator backup, parking, laundry, and travel assistance — everything is structured around practical guest comfort."
-        breadcrumbs={routeSeo['/facilities']?.breadcrumbs || [{ label: 'Home', path: '/' }, { label: 'Facilities & Services', path: '/facilities' }]}
+        kicker={pageCopy.facilities.headerKicker}
+        title={pageCopy.facilities.headerTitle}
+        description={pageCopy.facilities.headerDescription}
+        breadcrumbs={routeSeo['/facilities']?.breadcrumbs || [{ name: 'Home', path: '/' }, { name: 'Facilities & Services', path: '/facilities' }]}
       />
 
       {/* Interactive Visual Facility Explorer & Complete 15-Facility Directory */}
@@ -32,13 +32,13 @@ export default function FacilitiesPage() {
           <div className="max-w-xl">
             <TextMaskReveal>
               <h2 className="font-display text-2xl sm:text-3xl text-[#202D29]">
-                Need Specific Arrangements for Your Visit?
+                {pageCopy.facilities.sectionHeadline || 'Need Specific Arrangements for Your Visit?'}
               </h2>
             </TextMaskReveal>
             <EditorialLine tone="bronze" className="max-w-20 my-3" />
             <p className="text-sm text-[#525852] leading-relaxed">
-              Speak with reception about extra beds, seasonal room heaters, corporate
-              group stays, laundry support, or indoor banquet hall bookings.
+              {pageCopy.facilities.sectionDescription ||
+                'Speak with reception about extra beds, seasonal room heaters, corporate group stays, laundry support, or indoor banquet hall bookings.'}
             </p>
           </div>
           <div className="flex flex-col min-[415px]:flex-row min-[415px]:flex-wrap gap-3 shrink-0">

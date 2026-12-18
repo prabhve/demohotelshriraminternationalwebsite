@@ -60,6 +60,15 @@ export function buildRoomWhatsAppMessage(
     `Stay Purpose: ${payload.stayPurpose}`
   );
 
+  if (payload.earlyCheckIn) {
+    lines.push('Early Check-in: Requested (subject to availability)');
+  }
+  if (payload.lateCheckOut) {
+    lines.push('Late Check-out: Requested (subject to availability)');
+  }
+  if (payload.extraBed) {
+    lines.push('Extra Bed: Requested');
+  }
   if (payload.specialRequests?.trim()) {
     lines.push(`Special Requests: ${payload.specialRequests.trim()}`);
   }
@@ -217,14 +226,17 @@ export function buildQuickWhatsAppUrl(
   );
 }
 
-export function openWhatsAppHandoff(whatsappUrl: string): void {
+export function openWhatsAppHandoff(whatsappUrl: string): boolean {
   try {
     const anchor = document.createElement('a');
     anchor.href = whatsappUrl;
     anchor.target = '_blank';
     anchor.rel = 'noopener noreferrer';
+    document.body.appendChild(anchor);
     anchor.click();
+    anchor.remove();
+    return true;
   } catch {
-    // Confirmation panel always displays an explicit clickable Open WhatsApp CTA
+    return false;
   }
 }

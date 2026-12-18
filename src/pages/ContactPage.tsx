@@ -20,7 +20,7 @@ const VALID_PURPOSES: StayPurpose[] = [
 ];
 
 export default function ContactPage() {
-  const { hotelConfig, routeSeo } = useSiteContent();
+  const { hotelConfig, pageCopy, routeSeo } = useSiteContent();
   const [searchParams] = useSearchParams();
 
   const initialFormProps = useMemo(() => {
@@ -54,10 +54,10 @@ export default function ContactPage() {
   return (
     <>
       <PageHeader
-        kicker="Reception & Booking Enquiries"
-        title="Contact Hotel Shri Ram International"
-        description="Submit a room, corporate, family, group, dining, banquet, or general enquiry to generate your reference and continue smoothly on WhatsApp with hotel reception."
-        breadcrumbs={routeSeo['/contact']?.breadcrumbs || [{ label: 'Home', path: '/' }, { label: 'Contact Reception', path: '/contact' }]}
+        kicker={pageCopy.contact.headerKicker}
+        title={pageCopy.contact.headerTitle}
+        description={pageCopy.contact.headerDescription}
+        breadcrumbs={routeSeo['/contact']?.breadcrumbs || [{ name: 'Home', path: '/' }, { name: 'Contact Reception', path: '/contact' }]}
       />
 
       <section id="enquiry-desk" className="sri-section-compact bg-[#FCFAF6] scroll-mt-20 md:scroll-mt-24">
@@ -67,17 +67,17 @@ export default function ContactPage() {
             <Reveal className="lg:col-span-4 lg:sticky lg:top-24 space-y-5 sm:space-y-6">
               <div>
                 <p className="font-accent italic text-lg sm:text-xl text-[#8C7046]">
-                  Direct Reception Desk
+                  {pageCopy.contact.sectionKicker || 'Direct Reception Desk'}
                 </p>
                 <TextMaskReveal>
                   <h2 className="sri-section-title font-display text-[#202D29] mt-1">
-                    Speak or Write to Us
+                    {pageCopy.contact.sectionHeadline || 'Speak or Write to Us'}
                   </h2>
                 </TextMaskReveal>
                 <EditorialLine tone="bronze" className="max-w-20 my-3.5" />
                 <p className="text-sm text-[#525852] leading-relaxed">
-                  Room availability, current tariffs, extra beds, and banquet hall
-                  arrangements are confirmed directly by our reception desk.
+                  {pageCopy.contact.sectionDescription ||
+                    'Room availability, current tariffs, extra beds, and banquet hall arrangements are confirmed directly by our reception desk.'}
                 </p>
               </div>
 

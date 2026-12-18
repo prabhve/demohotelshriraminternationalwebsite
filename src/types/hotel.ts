@@ -38,6 +38,7 @@ export interface HotelImageAsset {
   width: number;
   height: number;
   orientation: 'landscape' | 'portrait' | 'square';
+  mediaType?: 'image' | 'video';
 }
 
 export interface RoomEnquiryPayload {
@@ -55,7 +56,11 @@ export interface RoomEnquiryPayload {
   numberOfRooms: number;
   roomPreference: string;
   stayPurpose: StayPurpose;
+  earlyCheckIn?: boolean;
+  lateCheckOut?: boolean;
+  extraBed?: boolean;
   specialRequests?: string;
+  clientSubmissionId?: string;
   website?: string; // Honeypot field for spam protection
 }
 
@@ -69,6 +74,7 @@ export interface DiningEnquiryPayload {
   guestCount?: string;
   cuisinePreference?: string;
   message: string;
+  clientSubmissionId?: string;
   website?: string;
 }
 
@@ -81,6 +87,7 @@ export interface EventEnquiryPayload {
   eventDate: string;
   expectedGuestCount: string;
   specialRequirements?: string;
+  clientSubmissionId?: string;
   website?: string;
 }
 
@@ -92,6 +99,7 @@ export interface GeneralContactPayload {
   subject?: string;
   message: string;
   preferredDate?: string;
+  clientSubmissionId?: string;
   website?: string;
 }
 
@@ -105,6 +113,9 @@ export interface EnquiryApiResponse {
   ok: boolean;
   reference: string;
   receivedAt: string;
+  deduplicated?: boolean;
+  cloudPersisted?: boolean;
+  handoffNonce?: string;
   emailAcknowledgement: {
     requested: boolean;
     sent: boolean;
@@ -133,6 +144,7 @@ export interface FaqItem {
     | 'Booking & Policies';
   question: string;
   answer: string;
+  visible?: boolean;
 }
 
 export interface BreadcrumbItem {
@@ -148,4 +160,5 @@ export interface PageSeoConfig {
   ogImageAlt: string;
   breadcrumbs: BreadcrumbItem[];
   schemaType?: 'Hotel' | 'AboutPage' | 'ContactPage' | 'FAQPage' | 'CollectionPage' | 'WebPage';
+  noIndex?: boolean;
 }

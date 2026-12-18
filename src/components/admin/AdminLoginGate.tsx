@@ -10,13 +10,7 @@ import {
   Lock,
   ShieldCheck,
 } from 'lucide-react';
-import {
-  auth,
-  googleProvider,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-  signOut,
-} from '../../lib/firebase';
+import { auth, googleProvider, signInWithPopup } from '../../lib/firebase';
 import { ADMIN_AUTHORIZED_EMAIL } from '../../types/admin';
 
 interface AdminStatusPayload {
@@ -38,6 +32,7 @@ export function AdminLoginGate({
 }: AdminLoginGateProps) {
   const [statusLoading, setStatusLoading] = useState(true);
   const [needsBootstrap, setNeedsBootstrap] = useState(false);
+  const [hasEnvPasscode, setHasEnvPasscode] = useState(false);
   const [apiAvailable, setApiAvailable] = useState(true);
 
   const [email, setEmail] = useState(ADMIN_AUTHORIZED_EMAIL);
@@ -62,6 +57,7 @@ export function AdminLoginGate({
         if (!active) return;
         setApiAvailable(true);
         setNeedsBootstrap(Boolean(data.needsBootstrap));
+        setHasEnvPasscode(Boolean(data.hasEnvPasscode));
         if (data.adminEmail) {
           setEmail(data.adminEmail);
         }
@@ -83,73 +79,65 @@ export function AdminLoginGate({
     setError('');
 
     const normalizedEmail = email.trim().toLowerCase();
-    if (normalizedEmail !== ADMIN_AUTHORIZED_EMAIL) {
-      setError(`Access is restricted to ${ADMIN_AUTHORIZED_EMAIL}.`);
+    if (normalizedEmail !== ADMIN_AUTHORIZED_EMAIL.toLowerCase()) {
+      setError(
+        `Server passcode login is limited to ${ADMIN_AUTHORIZED_EMAIL}. Staff members should use Google Sign-In below.`
+      );
       return;
     }
 
     if (!password) {
-      setError('Please enter your admin password.');
+      setError('Please enter the configured admin passcode.');
       return;
     }
 
     if (needsBootstrap) {
       if (password.length < 6) {
-        setError('Admin password must be at least 6 characters.');
+        setError('Admin passcode must be at least 6 characters.');
         return;
       }
       if (password !== confirmPassword) {
-        setError('Passwords do not match.');
+        setError('Passcodes do not match.');
         return;
       }
     }
 
     setSubmitting(true);
     try {
-      let serverToken = '';
-      if (apiAvailable) {
-        const endpoint = needsBootstrap ? '/api/admin/bootstrap' : '/api/admin/login';
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: normalizedEmail, password }),
-        });
-        const data = (await res.json().catch(() => null)) as {
-          ok?: boolean;
-          token?: string;
-          email?: string;
-          needsBootstrap?: boolean;
-          error?: string;
-        } | null;
+      if (!apiAvailable) {
+        setError(
+          'Server authentication route is unavailable here. Use Google Sign-In below for full Cloud access.'
+        );
+        return;
+      }
 
-        if (!res.ok || !data?.ok || !data.token) {
-          if (data?.needsBootstrap) {
-            setNeedsBootstrap(true);
-            setError('Set your initial admin password below to activate the console.');
-            return;
-          }
-          setError(data?.error || 'Invalid admin email or password.');
+      const endpoint = needsBootstrap ? '/api/admin/bootstrap' : '/api/admin/login';
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: normalizedEmail, password }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        token?: string;
+        email?: string;
+        needsBootstrap?: boolean;
+        error?: string;
+      } | null;
+
+      if (!res.ok || !data?.ok || !data.token) {
+        if (data?.needsBootstrap) {
+          setNeedsBootstrap(true);
+          setError('First-time setup is required: enter a passcode below or sign in with Google.');
           return;
         }
-        serverToken = data.token;
+        setError(data?.error || 'Invalid admin email or passcode.');
+        return;
       }
 
-      // Attempt Firebase Email/Password sign-in seamlessly if enabled in Firebase Console
-      try {
-        await signInWithEmailAndPassword(auth, normalizedEmail, password);
-      } catch {
-        // Non-blocking: admin can still link Google Auth inside the console for Firestore writes
-      }
-
-      if (serverToken) {
-        onServerAuthenticated(serverToken, normalizedEmail);
-      } else if (!auth.currentUser) {
-        setError(
-          'Server login route unavailable on this host. Use Continue with Google below to unlock Cloud Admin.'
-        );
-      }
+      onServerAuthenticated(data.token, normalizedEmail);
     } catch {
-      setError('Unable to reach authentication service. Try Google Sign-In or refresh.');
+      setError('Unable to reach server authentication. Use Google Sign-In below.');
     } finally {
       setSubmitting(false);
     }
@@ -160,20 +148,13 @@ export function AdminLoginGate({
     setError('');
     setGoogleLoading(true);
     try {
-      const cred = await signInWithPopup(auth, googleProvider);
-      const signedEmail = cred.user.email?.toLowerCase() || '';
-      if (signedEmail !== ADMIN_AUTHORIZED_EMAIL) {
-        await signOut(auth);
-        setError(
-          `Signed in as ${signedEmail || 'unauthorized account'}. Only ${ADMIN_AUTHORIZED_EMAIL} can access this admin panel.`
-        );
-      }
+      await signInWithPopup(auth, googleProvider);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (msg.includes('popup-closed-by-user')) {
         setError('Google sign-in popup was closed before completion.');
       } else {
-        setError('Google sign-in failed. Please try email/password or allow popups.');
+        setError('Google sign-in failed. Allow browser popups and retry.');
       }
     } finally {
       setGoogleLoading(false);
@@ -199,7 +180,7 @@ export function AdminLoginGate({
               Hotel Shri Ram International
             </p>
             <h1 className="font-display text-2xl sm:text-3xl text-[#202D29] mt-1">
-              Owner Admin Portal
+              Operations &amp; CMS Console
             </h1>
           </div>
           <span className="w-10 h-10 bg-[#202D29] text-[#D6BE96] inline-flex items-center justify-center shrink-0">
@@ -208,8 +189,8 @@ export function AdminLoginGate({
         </div>
 
         <p className="text-xs sm:text-sm text-[#525852] leading-relaxed mt-4">
-          Restricted workspace for monitoring traffic, enquiries, the 40-room PMS
-          board, gallery photos, and live website content.
+          Authorized access for hotel owner and verified staff roles (Manager,
+          Reception, Housekeeping, and CMS Editor).
         </p>
 
         {firebaseNotice && (
@@ -229,21 +210,59 @@ export function AdminLoginGate({
           </div>
         )}
 
+        <div className="mt-5">
+          <button
+            type="button"
+            onClick={handleGoogleSignIn}
+            disabled={googleLoading}
+            className="w-full min-h-[48px] px-4 py-3 bg-[#202D29] hover:bg-[#2F413B] text-[#FCFAF6] text-sm font-medium transition-colors inline-flex items-center justify-center gap-2.5 cursor-pointer"
+          >
+            {googleLoading ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Opening Google Sign-In...</span>
+              </>
+            ) : (
+              <>
+                <ShieldCheck className="w-4 h-4 text-[#D6BE96]" />
+                <span>Continue with Google (Owner &amp; Staff)</span>
+              </>
+            )}
+          </button>
+          <p className="mt-2 text-[11px] text-[#6F7D70] leading-relaxed">
+            Recommended: Google authentication unlocks full Firestore Cloud PMS,
+            Enquiries Inbox, Draft-to-Publish CMS, Events, and Media uploads.
+          </p>
+        </div>
+
+        <div className="my-5 flex items-center gap-3 text-[11px] text-[#6F7D70]">
+          <span className="flex-1 h-px bg-[#202D29]/12" />
+          <span>Or Owner Server Passcode</span>
+          <span className="flex-1 h-px bg-[#202D29]/12" />
+        </div>
+
         {statusLoading ? (
-          <div className="py-10 flex items-center justify-center gap-2 text-xs text-[#525852]">
+          <div className="py-6 flex items-center justify-center gap-2 text-xs text-[#525852]">
             <Loader2 className="w-4 h-4 animate-spin text-[#8C7046]" />
-            <span>Checking security configuration...</span>
+            <span>Checking server session configuration...</span>
           </div>
         ) : (
-          <form onSubmit={handlePasswordSubmit} className="mt-5 space-y-4" noValidate>
+          <form onSubmit={handlePasswordSubmit} className="space-y-4" noValidate>
             {needsBootstrap && (
               <div className="p-3 bg-[#F2EEE5] border border-[#A88A5C]/40 text-xs text-[#202D29] flex items-start gap-2">
                 <CheckCircle2 className="w-4 h-4 text-[#8C7046] shrink-0 mt-0.5" />
                 <span>
-                  First-time setup: enter your chosen admin password for{' '}
-                  <strong>{ADMIN_AUTHORIZED_EMAIL}</strong> to lock access.
+                  Optional server fallback setup for <strong>{ADMIN_AUTHORIZED_EMAIL}</strong>.
+                  In serverless deployments set <code>ADMIN_PASSCODE</code> or rely on Google
+                  Sign-In above.
                 </span>
               </div>
+            )}
+
+            {hasEnvPasscode && (
+              <p className="text-[11px] text-[#525852]">
+                Server environment passcode configured for owner diagnostics.
+              </p>
             )}
 
             <div>
@@ -251,7 +270,7 @@ export function AdminLoginGate({
                 htmlFor="admin-login-email"
                 className="block text-xs font-medium text-[#242724] mb-1.5"
               >
-                Admin Email ID
+                Owner Email ID
               </label>
               <input
                 id="admin-login-email"
@@ -269,7 +288,7 @@ export function AdminLoginGate({
                 htmlFor="admin-login-password"
                 className="block text-xs font-medium text-[#242724] mb-1.5"
               >
-                {needsBootstrap ? 'Create Admin Password' : 'Password'}
+                {needsBootstrap ? 'Set Server Passcode' : 'Server Passcode'}
               </label>
               <div className="relative">
                 <input
@@ -278,14 +297,14 @@ export function AdminLoginGate({
                   autoComplete={needsBootstrap ? 'new-password' : 'current-password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter admin password"
+                  placeholder="Enter configured passcode"
                   required
                   className="w-full h-11 pl-3.5 pr-11 bg-[#FCFAF6] border border-[#202D29]/20 text-sm text-[#242724] focus:border-[#A88A5C] focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-label={showPassword ? 'Hide passcode' : 'Show passcode'}
                   className="absolute right-0 top-0 h-11 w-11 inline-flex items-center justify-center text-[#525852] hover:text-[#202D29] cursor-pointer"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -299,7 +318,7 @@ export function AdminLoginGate({
                   htmlFor="admin-login-confirm"
                   className="block text-xs font-medium text-[#242724] mb-1.5"
                 >
-                  Confirm Admin Password
+                  Confirm Passcode
                 </label>
                 <input
                   id="admin-login-confirm"
@@ -307,7 +326,7 @@ export function AdminLoginGate({
                   autoComplete="new-password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Re-enter password"
+                  placeholder="Re-enter passcode"
                   required
                   className="w-full h-11 px-3.5 bg-[#FCFAF6] border border-[#202D29]/20 text-sm text-[#242724] focus:border-[#A88A5C] focus:outline-none"
                 />
@@ -317,7 +336,7 @@ export function AdminLoginGate({
             <button
               type="submit"
               disabled={submitting}
-              className="w-full min-h-[46px] px-5 py-3 bg-[#202D29] text-[#FCFAF6] text-sm font-medium hover:bg-[#2F413B] disabled:opacity-60 transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full min-h-[44px] px-5 py-2.5 border border-[#202D29]/25 bg-[#FCFAF6] hover:bg-[#F2EEE5] text-[#202D29] text-xs font-medium disabled:opacity-60 transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               {submitting ? (
                 <>
@@ -326,42 +345,12 @@ export function AdminLoginGate({
                 </>
               ) : (
                 <span>
-                  {needsBootstrap ? 'Activate & Open Admin Console' : 'Sign In to Admin Portal'}
+                  {needsBootstrap ? 'Initialize Server Passcode' : 'Sign In via Server Passcode'}
                 </span>
               )}
             </button>
           </form>
         )}
-
-        <div className="my-5 flex items-center gap-3 text-[11px] text-[#6F7D70]">
-          <span className="flex-1 h-px bg-[#202D29]/12" />
-          <span>Cloud Database Sign-In</span>
-          <span className="flex-1 h-px bg-[#202D29]/12" />
-        </div>
-
-        <button
-          type="button"
-          onClick={handleGoogleSignIn}
-          disabled={googleLoading}
-          className="w-full min-h-[46px] px-4 py-2.5 border border-[#202D29]/25 bg-[#FCFAF6] hover:border-[#A88A5C] hover:bg-[#F2EEE5] text-[#202D29] text-sm font-medium transition-colors inline-flex items-center justify-center gap-2.5 cursor-pointer"
-        >
-          {googleLoading ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Opening Google Sign-In...</span>
-            </>
-          ) : (
-            <>
-              <ShieldCheck className="w-4 h-4 text-[#8C7046]" />
-              <span>Continue with Google ({ADMIN_AUTHORIZED_EMAIL})</span>
-            </>
-          )}
-        </button>
-
-        <p className="mt-4 text-[11px] text-[#6F7D70] leading-relaxed">
-          Google Sign-In connects directly to Firebase Cloud so CMS updates, PMS
-          bookings, and photo uploads sync across all visitors and devices in real time.
-        </p>
       </div>
 
       <p className="max-w-md w-full mx-auto text-center text-[11px] text-[#6F7D70] pb-4">

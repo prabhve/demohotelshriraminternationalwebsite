@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const RUNTIME_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+const EPHEMERAL_FALLBACK_KEY = crypto.randomBytes(32).toString('hex');
 const CREDENTIALS_DIR = path.resolve(process.cwd(), '.data');
 const CREDENTIALS_FILE = path.resolve(CREDENTIALS_DIR, 'admin-credentials.json');
 const UPLOADS_DIR = path.resolve(process.cwd(), 'public/assets/uploads');
@@ -25,16 +25,33 @@ export interface AdminHandlerResponse {
   body: Record<string, unknown>;
 }
 
-function getSessionSecret(): string {
-  return process.env.ADMIN_SESSION_SECRET?.trim() || RUNTIME_SESSION_SECRET;
-}
-
 function getConfiguredAdminEmail(): string {
   return (process.env.ADMIN_EMAIL || 'prabhve5@gmail.com').trim().toLowerCase();
 }
 
 function getConfiguredPasscode(): string {
   return (process.env.ADMIN_PASSCODE || '').trim();
+}
+
+/**
+ * Derive a cold-start-stable HMAC signing secret for Vercel Serverless functions
+ * whenever ADMIN_SESSION_SECRET is omitted but ADMIN_PASSCODE is configured.
+ * If neither is set, falls back to per-process random entropy.
+ */
+function getSessionSecret(): string {
+  const explicitSecret = process.env.ADMIN_SESSION_SECRET?.trim();
+  if (explicitSecret && explicitSecret.length >= 16) {
+    return explicitSecret;
+  }
+  const passcode = getConfiguredPasscode();
+  const adminEmail = getConfiguredAdminEmail();
+  if (passcode.length > 0) {
+    return crypto
+      .createHmac('sha256', 'sri-admin-serverless-signing-key-v1')
+      .update(`${adminEmail}|${passcode}`)
+      .digest('hex');
+  }
+  return EPHEMERAL_FALLBACK_KEY;
 }
 
 function checkRateLimit(clientKey: string): boolean {
@@ -89,7 +106,6 @@ function saveStoredCredential(record: StoredCredentialRecord): boolean {
     });
     return true;
   } catch {
-    // On read-only serverless environments (e.g. Vercel), memoryCredentialRecord holds the warm-instance claim.
     return true;
   }
 }
@@ -180,12 +196,14 @@ export async function handleAdminAction(options: {
   if (action === 'status' && method === 'GET') {
     const hasEnvPasscode = envPasscode.length > 0;
     const hasClaimedHash = stored !== null;
+    const sessionSecretConfigured = Boolean(process.env.ADMIN_SESSION_SECRET?.trim()) || hasEnvPasscode;
     return {
       statusCode: 200,
       body: {
         ok: true,
         adminEmail,
         hasEnvPasscode,
+        sessionSecretConfigured,
         configured: hasEnvPasscode || hasClaimedHash,
         needsBootstrap: !hasEnvPasscode && !hasClaimedHash,
       },
@@ -336,6 +354,8 @@ export async function handleAdminAction(options: {
         resendConfigured: Boolean(process.env.RESEND_API_KEY),
         googleMapsConfigured: Boolean(process.env.VITE_GOOGLE_MAPS_API_KEY),
         adminPasscodeEnvConfigured: envPasscode.length > 0,
+        sessionSecretEnvConfigured: Boolean(process.env.ADMIN_SESSION_SECRET?.trim()),
+        vercelRuntime: Boolean(process.env.VERCEL),
       },
     };
   }

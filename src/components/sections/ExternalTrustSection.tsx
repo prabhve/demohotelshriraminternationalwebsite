@@ -7,7 +7,17 @@ import { TextMaskReveal } from '../motion/TextMaskReveal';
 import { TiltCard } from '../interactions/TiltCard';
 
 export function ExternalTrustSection() {
-  const { externalTrustProfiles } = useSiteContent();
+  const { externalTrustProfiles, settings } = useSiteContent();
+
+  if (settings.trustSectionVisible === false) {
+    return null;
+  }
+
+  const visibleProfiles = externalTrustProfiles.filter((p) => p.visible !== false);
+  if (visibleProfiles.length === 0) {
+    return null;
+  }
+
   return (
     <section className="sri-section-compact bg-[#F2EEE5] border-t border-[#202D29]/10">
       <div className="sri-container">
@@ -29,7 +39,7 @@ export function ExternalTrustSection() {
         </Reveal>
 
         <StaggerGroup className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
-          {externalTrustProfiles.map((profile) => (
+          {visibleProfiles.map((profile) => (
             <StaggerItem key={profile.platform}>
               <TiltCard maxTilt={3} className="h-full">
                 <a

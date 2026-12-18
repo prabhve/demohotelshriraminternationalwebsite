@@ -1,5 +1,11 @@
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  deleteObject,
+  getDownloadURL,
+  ref as storageRef,
+  uploadBytesResumable,
+} from 'firebase/storage';
+import { auth, db, handleFirestoreError, OperationType, storage } from '../lib/firebase';
 
 const mediaCache = new Map<string, string>();
 const inflightFetches = new Map<string, Promise<string>>();
@@ -49,21 +55,36 @@ export interface CompressedUploadResult {
   fileName: string;
   mimeType: string;
   dataUrl: string;
+  blob: Blob;
   width: number;
   height: number;
   byteSize: number;
   orientation: 'landscape' | 'portrait' | 'square';
 }
 
+const ALLOWED_IMAGE_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/avif',
+]);
+
+const ALLOWED_VIDEO_TYPES = new Set([
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+]);
+
 export async function compressLocalImageFile(
   file: File,
-  maxDimension = 1440
+  maxDimension = 1600
 ): Promise<CompressedUploadResult> {
-  if (!file.type.startsWith('image/')) {
-    throw new Error('Please choose a valid JPEG, PNG, or WebP image file.');
+  if (!ALLOWED_IMAGE_TYPES.has(file.type.toLowerCase()) && !file.type.startsWith('image/')) {
+    throw new Error('Only JPEG, PNG, WebP, or AVIF image files are supported.');
   }
-  if (file.size > 15 * 1024 * 1024) {
-    throw new Error('Image file must be under 15 MB before optimization.');
+  if (file.size > 20 * 1024 * 1024) {
+    throw new Error('Image file must be under 20 MB.');
   }
 
   const objectUrl = URL.createObjectURL(file);
@@ -84,18 +105,17 @@ export async function compressLocalImageFile(
     canvas.height = height;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
-      throw new Error('Browser canvas unavailable for image compression.');
+      throw new Error('Browser canvas unavailable for image optimization.');
     }
     ctx.drawImage(img, 0, 0, width, height);
 
-    // Compress gently under 480 KB so Firestore document storage stays fast and well within 1 MB bounds
-    let quality = 0.84;
+    let quality = 0.86;
     let dataUrl = canvas.toDataURL('image/webp', quality);
     if (!dataUrl.startsWith('data:image/webp')) {
       dataUrl = canvas.toDataURL('image/jpeg', quality);
     }
 
-    while (dataUrl.length > 520000 && quality > 0.45) {
+    while (dataUrl.length > 520000 && quality > 0.48) {
       quality -= 0.08;
       dataUrl = canvas.toDataURL('image/jpeg', quality);
     }
@@ -107,10 +127,13 @@ export async function compressLocalImageFile(
     const orientation: 'landscape' | 'portrait' | 'square' =
       aspect > 1.12 ? 'landscape' : aspect < 0.9 ? 'portrait' : 'square';
 
+    const blob = await (await fetch(dataUrl)).blob();
+
     return {
       fileName: file.name.slice(0, 140),
       mimeType,
       dataUrl,
+      blob,
       width,
       height,
       byteSize,
@@ -121,57 +144,206 @@ export async function compressLocalImageFile(
   }
 }
 
-export async function uploadLocalImageAsset(options: {
-  file: File;
-  adminBearerToken?: string | null;
-}): Promise<{
-  src: string;
-  mediaId?: string;
+export async function inspectVideoFileMetadata(file: File): Promise<{
   width: number;
   height: number;
+  durationSec: number;
+  orientation: 'landscape' | 'portrait' | 'square';
+}> {
+  if (!ALLOWED_VIDEO_TYPES.has(file.type.toLowerCase())) {
+    throw new Error('Only MP4, WebM, or MOV video files are supported.');
+  }
+  if (file.size > 40 * 1024 * 1024) {
+    throw new Error('Video upload must be 40 MB or smaller.');
+  }
+
+  const url = URL.createObjectURL(file);
+  try {
+    return await new Promise((resolve, reject) => {
+      const video = document.createElement('video');
+      video.preload = 'metadata';
+      video.onloadedmetadata = () => {
+        const w = video.videoWidth || 1280;
+        const h = video.videoHeight || 720;
+        const aspect = w / h;
+        const orientation: 'landscape' | 'portrait' | 'square' =
+          aspect > 1.12 ? 'landscape' : aspect < 0.9 ? 'portrait' : 'square';
+        resolve({
+          width: w,
+          height: h,
+          durationSec: Math.round(video.duration || 0),
+          orientation,
+        });
+      };
+      video.onerror = () => reject(new Error('Could not read selected video metadata.'));
+      video.src = url;
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export interface MediaUploadResult {
+  src: string;
+  mediaType: 'image' | 'video';
+  mediaId?: string;
+  storagePath?: string;
+  width: number;
+  height: number;
+  durationSec?: number;
   orientation: 'landscape' | 'portrait' | 'square';
   byteSize: number;
   previewUrl: string;
-}> {
-  const compressed = await compressLocalImageFile(options.file);
+  storageTier: 'firebase_storage' | 'firestore_fallback' | 'server_upload' | 'session_cache';
+}
+
+async function uploadBlobToFirebaseStorage(
+  blob: Blob,
+  path: string,
+  contentType: string,
+  onProgress?: (pct: number) => void
+): Promise<string> {
+  const fileRef = storageRef(storage, path);
+  const task = uploadBytesResumable(fileRef, blob, { contentType });
+
+  return await new Promise<string>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      task.cancel();
+      reject(new Error('Storage upload timed out.'));
+    }, 35000);
+
+    task.on(
+      'state_changed',
+      (snap) => {
+        if (snap.totalBytes > 0 && onProgress) {
+          onProgress(Math.round((snap.bytesTransferred / snap.totalBytes) * 100));
+        }
+      },
+      (error) => {
+        window.clearTimeout(timer);
+        reject(error);
+      },
+      async () => {
+        window.clearTimeout(timer);
+        try {
+          const url = await getDownloadURL(task.snapshot.ref);
+          resolve(url);
+        } catch (err) {
+          reject(err);
+        }
+      }
+    );
+  });
+}
+
+export async function uploadMediaAsset(options: {
+  file: File;
+  adminBearerToken?: string | null;
+  onProgress?: (pct: number) => void;
+}): Promise<MediaUploadResult> {
+  const { file, adminBearerToken, onProgress } = options;
+  const isVideo = file.type.startsWith('video/');
+  const safeBase = file.name
+    .replace(/\.[^.]+$/, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48) || 'hotel-media';
+
+  if (isVideo) {
+    const meta = await inspectVideoFileMetadata(file);
+    if (!auth.currentUser) {
+      throw new Error(
+        'Google / Firebase Cloud sign-in is required to upload videos to persistent Firebase Storage.'
+      );
+    }
+    const ext = file.type === 'video/webm' ? 'webm' : 'mp4';
+    const path = `hotel-media/videos/${Date.now()}-${safeBase}.${ext}`;
+    const downloadUrl = await uploadBlobToFirebaseStorage(
+      file,
+      path,
+      file.type,
+      onProgress
+    );
+    return {
+      src: downloadUrl,
+      mediaType: 'video',
+      storagePath: path,
+      width: meta.width,
+      height: meta.height,
+      durationSec: meta.durationSec,
+      orientation: meta.orientation,
+      byteSize: file.size,
+      previewUrl: downloadUrl,
+      storageTier: 'firebase_storage',
+    };
+  }
+
+  // Image flow: compress/optimize to WebP/JPEG first
+  const compressed = await compressLocalImageFile(file);
   const mediaId = `img-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-  // 1. If authenticated with Firebase Admin, store safely in Firestore uploaded_media collection
+  // 1. Primary durable path: Firebase Storage if authenticated with Firebase
   if (auth.currentUser) {
+    const ext = compressed.mimeType === 'image/webp' ? 'webp' : 'jpg';
+    const path = `hotel-media/images/${Date.now()}-${safeBase}.${ext}`;
     try {
-      await setDoc(doc(db, 'uploaded_media', mediaId), {
-        fileName: compressed.fileName,
-        mimeType: compressed.mimeType,
-        dataUrl: compressed.dataUrl,
-        byteSize: compressed.byteSize,
-        width: compressed.width,
-        height: compressed.height,
-        uploadedBy: auth.currentUser.uid,
-        createdAt: serverTimestamp(),
-      });
-      setCachedMediaDataUrl(mediaId, compressed.dataUrl);
+      const downloadUrl = await uploadBlobToFirebaseStorage(
+        compressed.blob,
+        path,
+        compressed.mimeType,
+        onProgress
+      );
       return {
-        src: `media:${mediaId}`,
-        mediaId,
+        src: downloadUrl,
+        mediaType: 'image',
+        storagePath: path,
         width: compressed.width,
         height: compressed.height,
         orientation: compressed.orientation,
         byteSize: compressed.byteSize,
-        previewUrl: compressed.dataUrl,
+        previewUrl: downloadUrl,
+        storageTier: 'firebase_storage',
       };
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, `uploaded_media/${mediaId}`);
+    } catch {
+      // Fall back to bounded Firestore uploaded_media document (<650KB) if Storage bucket rules/CORS deny upload
+      try {
+        await setDoc(doc(db, 'uploaded_media', mediaId), {
+          fileName: compressed.fileName,
+          mimeType: compressed.mimeType,
+          dataUrl: compressed.dataUrl,
+          byteSize: compressed.byteSize,
+          width: compressed.width,
+          height: compressed.height,
+          uploadedBy: auth.currentUser.uid,
+          createdAt: serverTimestamp(),
+        });
+        setCachedMediaDataUrl(mediaId, compressed.dataUrl);
+        onProgress?.(100);
+        return {
+          src: `media:${mediaId}`,
+          mediaType: 'image',
+          mediaId,
+          width: compressed.width,
+          height: compressed.height,
+          orientation: compressed.orientation,
+          byteSize: compressed.byteSize,
+          previewUrl: compressed.dataUrl,
+          storageTier: 'firestore_fallback',
+        };
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, `uploaded_media/${mediaId}`);
+      }
     }
   }
 
-  // 2. If authenticated via server Bearer token on Express/Node, persist to /public/assets/uploads/
-  if (options.adminBearerToken) {
+  // 2. Server upload fallback (works on non-serverless Node host, reports ephemeral on Vercel)
+  if (adminBearerToken) {
     try {
       const resp = await fetch('/api/admin/upload', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${options.adminBearerToken}`,
+          Authorization: `Bearer ${adminBearerToken}`,
         },
         body: JSON.stringify({
           fileName: compressed.fileName,
@@ -179,32 +351,54 @@ export async function uploadLocalImageAsset(options: {
         }),
       });
       const json = (await resp.json().catch(() => null)) as
-        | { ok?: boolean; url?: string; error?: string }
+        | { ok?: boolean; url?: string; ephemeralFilesystem?: boolean; error?: string }
         | null;
       if (resp.ok && json?.ok && json.url) {
+        onProgress?.(100);
         return {
           src: json.url,
+          mediaType: 'image',
           width: compressed.width,
           height: compressed.height,
           orientation: compressed.orientation,
           byteSize: compressed.byteSize,
           previewUrl: json.url,
+          storageTier: 'server_upload',
         };
       }
     } catch {
-      // Fall through cleanly to local session preview
+      // Fall through cleanly
     }
   }
 
-  // 3. Fallback local preview cache (works immediately in browser session)
+  // 3. Session preview fallback (warn caller honestly that Cloud Sign-In is needed for durable cross-device persistence)
   setCachedMediaDataUrl(mediaId, compressed.dataUrl);
+  onProgress?.(100);
   return {
     src: `media:${mediaId}`,
+    mediaType: 'image',
     mediaId,
     width: compressed.width,
     height: compressed.height,
     orientation: compressed.orientation,
     byteSize: compressed.byteSize,
     previewUrl: compressed.dataUrl,
+    storageTier: 'session_cache',
   };
+}
+
+export async function deleteManagedStorageAsset(storagePath?: string): Promise<void> {
+  if (!storagePath || !auth.currentUser) return;
+  try {
+    await deleteObject(storageRef(storage, storagePath));
+  } catch {
+    // Ignore missing object or rule errors cleanly
+  }
+}
+
+export async function uploadLocalImageAsset(options: {
+  file: File;
+  adminBearerToken?: string | null;
+}) {
+  return uploadMediaAsset(options);
 }

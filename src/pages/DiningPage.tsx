@@ -14,11 +14,16 @@ import { DiningExperienceShowcase } from '../components/dining/DiningExperienceS
 import { DiningEnquiryForm } from '../components/forms';
 
 export default function DiningPage() {
-  const { hotelConfig, diningVenues, images, routeSeo } = useSiteContent();
-  const platinumCafe = diningVenues.find((v) => v.id === 'platinum-cafe') || diningVenues[1] || diningVenues[0];
-  const hillsBar = diningVenues.find((v) => v.id === 'hills-bar-lounge') || diningVenues[2] || diningVenues[0];
-  const platinumCafeImage = images.platinumCafe;
-  const hillsBarImage = images.hillsBarLounge;
+  const { hotelConfig, diningVenues, images, pageCopy, routeSeo } = useSiteContent();
+  const visibleVenues = diningVenues.filter((v) => v.visible !== false);
+  const platinumCafe = visibleVenues.find((v) => v.id === 'platinum-cafe') || visibleVenues[1] || visibleVenues[0];
+  const hillsBar = visibleVenues.find((v) => v.id === 'hills-bar-lounge') || visibleVenues[2] || visibleVenues[0];
+  const platinumCafeImage = platinumCafe?.customMediaSrc
+    ? { ...images.platinumCafe, src: platinumCafe.customMediaSrc }
+    : images.platinumCafe;
+  const hillsBarImage = hillsBar?.customMediaSrc
+    ? { ...images.hillsBarLounge, src: hillsBar.customMediaSrc }
+    : images.hillsBarLounge;
   const [selectedVenue, setSelectedVenue] = useState<DiningVenuePreference>(
     'In-House Multicuisine Restaurant'
   );
@@ -34,10 +39,10 @@ export default function DiningPage() {
   return (
     <>
       <PageHeader
-        kicker="Dining & Lounge"
-        title="Multicuisine Kitchen, Platinum Cafe & Hills Bar & Lounge"
-        description="Three distinct hospitality spaces inside Hotel Shri Ram International — bringing together North Indian vegetarian and non-vegetarian dining, Chinese cuisine, ground-floor cafe access, and an indoor bar lounge."
-        breadcrumbs={routeSeo['/dining']?.breadcrumbs || [{ label: 'Home', path: '/' }, { label: 'Dining & Lounge', path: '/dining' }]}
+        kicker={pageCopy.dining.headerKicker}
+        title={pageCopy.dining.headerTitle}
+        description={pageCopy.dining.headerDescription}
+        breadcrumbs={routeSeo['/dining']?.breadcrumbs || [{ name: 'Home', path: '/' }, { name: 'Dining & Lounge', path: '/dining' }]}
       />
 
       {/* Interactive Category Showcase */}

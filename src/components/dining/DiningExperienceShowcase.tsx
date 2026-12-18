@@ -55,19 +55,28 @@ export function DiningExperienceShowcase({
   onSelectVenueForEnquiry,
 }: DiningExperienceShowcaseProps) {
   const { diningVenues, images } = useSiteContent();
+  const visibleVenues = diningVenues.filter((v) => v.visible !== false);
   const [activeId, setActiveId] = useState<string>(VENUE_TABS[0].id);
 
   const activeVenue =
-    diningVenues.find((v) => v.id === activeId) ?? diningVenues[0];
+    visibleVenues.find((v) => v.id === activeId) ?? visibleVenues[0] ?? diningVenues[0];
   const activeTab =
     VENUE_TABS.find((t) => t.id === activeId) ?? VENUE_TABS[0];
 
-  const activeVenueImage =
+  const baseVenueImage =
     activeVenue?.imageSlotKey === 'platinumCafe'
       ? images.platinumCafe
       : activeVenue?.imageSlotKey === 'hillsBarLounge'
         ? images.hillsBarLounge
         : null;
+
+  const activeVenueImage = activeVenue?.customMediaSrc
+    ? {
+        ...(baseVenueImage || images.platinumCafe),
+        src: activeVenue.customMediaSrc,
+        title: activeVenue.name,
+      }
+    : baseVenueImage;
 
   const handleEnquireClick = () => {
     onSelectVenueForEnquiry?.(activeTab.enquiryVenue);

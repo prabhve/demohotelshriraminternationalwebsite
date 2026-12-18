@@ -135,17 +135,27 @@ export function GalleryLightbox({
             className="w-full max-w-5xl max-h-full flex flex-col items-center justify-center"
           >
             <div className="overflow-auto max-h-[60dvh] sm:max-h-[68dvh] flex items-center justify-center w-full">
-              <img
-                src={resolvedSrc || current.src}
-                alt={current.alt}
-                referrerPolicy="no-referrer"
-                onClick={() => setZoomed((z) => !z)}
-                className={`max-h-[58dvh] sm:max-h-[66dvh] w-auto max-w-full object-contain transition-transform duration-300 ease-out ${
-                  zoomed
-                    ? 'scale-135 cursor-zoom-out'
-                    : 'scale-100 cursor-zoom-in'
-                }`}
-              />
+              {current.mediaType === 'video' ? (
+                <video
+                  src={resolvedSrc || current.src}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="max-h-[58dvh] sm:max-h-[66dvh] w-auto max-w-full bg-black"
+                />
+              ) : (
+                <img
+                  src={resolvedSrc || current.src}
+                  alt={current.alt}
+                  referrerPolicy="no-referrer"
+                  onClick={() => setZoomed((z) => !z)}
+                  className={`max-h-[58dvh] sm:max-h-[66dvh] w-auto max-w-full object-contain transition-transform duration-300 ease-out ${
+                    zoomed
+                      ? 'scale-135 cursor-zoom-out'
+                      : 'scale-100 cursor-zoom-in'
+                  }`}
+                />
+              )}
             </div>
             <figcaption className="mt-4 sm:mt-5 text-center max-w-2xl px-3">
               <p className="font-display text-base sm:text-xl text-[#FCFAF6]">

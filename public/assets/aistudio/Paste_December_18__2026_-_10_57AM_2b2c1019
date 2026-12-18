@@ -1,0 +1,1422 @@
+# MASTER IMPLEMENTATION PROMPT — HOTEL SHRI RAM INTERNATIONAL
+## Complete Website CMS + Live Admin Console + 40-Room PMS + Booking & Enquiry Management
+
+Act as a Principal Full-Stack Engineer, Senior Hotel PMS Architect, Firebase Security Engineer, Enterprise CMS Designer, QA Automation Lead, and Premium Hospitality UI/UX Designer.
+
+You are working on my **existing uploaded React + Vite + TypeScript website codebase** for Hotel Shri Ram International, Anpara, Sonbhadra.
+
+I built the current project using Google AI Studio and Hydrogen. I have uploaded the complete source ZIP and provided a screenshot of the existing Admin Console. The deployed website is:
+
+https://demohotelshriraminternationalwebsit.vercel.app/
+
+Your task is to deeply inspect, understand, refactor, extend, and complete the existing project into a genuinely functional, production-oriented hotel website management platform.
+
+**DO NOT create a separate fake dashboard, static prototype, design-only UI, or disconnected sample application. Work directly inside the existing source code and preserve the working public website wherever possible.**
+
+---
+
+# 1. FIRST: DEEP CODEBASE AUDIT
+
+Before changing any code:
+
+1. Inspect the complete uploaded project structure.
+2. Read the existing React components, routes, forms, CMS, Admin Console, PMS, server API handlers, Firebase integration, Firestore rules, media uploader, types, services, environment variables, Vercel configuration, and existing security documentation.
+3. Understand how the public website currently gets its content.
+4. Understand how admin authentication works.
+5. Identify every existing feature that is working, partially working, locally stored, cloud synced, or currently only a UI representation.
+6. Identify all missing functionality, data inconsistencies, duplicate logic, broken workflows, persistence problems, security weaknesses, and possible deployment issues.
+7. Reuse the existing design system, hotel images, brand identity, components, and working features wherever appropriate.
+8. Do not remove working features merely to simplify the implementation.
+9. Do not silently replace real business content with fake sample content.
+10. Do not claim any functionality is complete until it is actually implemented and tested.
+
+After auditing, immediately proceed with implementation. Do not stop after producing an audit report.
+
+# 2. ADMIN CONSOLE — COMPLETE REDESIGN AND ARCHITECTURE
+
+Create a highly professional, elegant, clean, intuitive, and easy-to-operate Admin Console for hotel owners, receptionists, managers, and authorized staff.
+
+The current sidebar contains:
+
+- Overview & Monitoring
+- PMS Rooms & Bookings
+- Website CMS Editor
+- Photos & Uploader
+
+Keep these core areas but reorganize and extend them into a complete hotel operations and website management interface.
+
+Use a premium hospitality dashboard design. It should feel like genuine hotel-management software, not an AI-generated generic dashboard template.
+
+The admin interface must have:
+
+- Responsive desktop, tablet, and mobile layouts.
+- Clean sidebar navigation with logical category grouping.
+- Dedicated pages and subpages for each major function.
+- Consistent form layouts, tables, cards, filters, search, modals, drawers, and confirmations.
+- Proper loading, empty, error, offline, success, and saving states.
+- Unsaved changes warnings.
+- Clear save, cancel, reset, publish, preview, and revert actions where relevant.
+- Searchable lists and useful filters.
+- Date and currency formatting suitable for India.
+- Indian Rupee formatting with ₹ and locale-aware values.
+- Staff-friendly labels instead of technical developer terminology.
+- No clutter, oversized empty cards, confusing navigation, or unnecessary animations.
+
+Make it possible for a hotel owner or trained staff member to manage the website and day-to-day hotel operations without editing code.
+
+# 3. WEBSITE CMS — EACH WEBSITE PAGE MUST HAVE ITS OWN EDITOR
+
+This is one of the most important requirements.
+
+Do not keep the website CMS as a few broad combined editing forms.
+
+Create a dedicated page-wise CMS structure.
+
+Suggested CMS navigation:
+
+## Global Website Settings
+- Hotel Name and Brand
+- Logo and Favicon
+- Header and Navigation
+- Footer
+- Announcement / Notice Bar
+- Contact Information
+- Phone and WhatsApp
+- Address and Map
+- Social Links
+- Global Booking CTA
+- Global Colors and Theme Settings, if safe
+- Global SEO Defaults
+- Website Language / Content Preferences
+- Global Visibility and Publishing Settings
+
+## Home Page Editor
+Every homepage section must have its own editor.
+
+Manage:
+
+- Hero headline
+- Hero subheadline
+- Hero description
+- Hero background images
+- Hero background video, if enabled
+- Hero image slideshow
+- Slideshow ordering
+- Slide captions
+- CTA buttons and their destinations
+- Introductory content
+- Featured accommodation section
+- Featured dining section
+- Platinum Cafe section
+- Hills Bar & Lounge section
+- Facilities section
+- Banquet / Events banner
+- Gallery preview section
+- Location section
+- Guest review/trust section
+- Homepage FAQ section
+- Footer CTA
+- Section visibility
+- Section ordering
+- Section spacing or layout presets where practical
+
+Allow admins to reorder sections, hide or show sections, edit text, change images, preview changes, and publish.
+
+## About Page Editor
+- Page title and description
+- Banner image/video
+- Hotel introduction
+- Property information
+- Highlights
+- Facilities overview
+- Supporting images
+- Section visibility and ordering
+
+## Accommodation Page Editor
+- Accommodation headline and description
+- Room category details
+- Room images and gallery
+- Amenities and facilities
+- Occupancy information
+- Extra bed information
+- Booking CTA text and destination
+- Room enquiry instructions
+- Room feature lists
+- Page SEO and metadata
+
+Do not create fake physical room categories. The existing actual room category is Furnished AC Double Room. Stay purposes such as business, family, and group stay are enquiry types, not separate room categories.
+
+## Dining Page Editor
+- Dining headline and description
+- In-house multicuisine restaurant content
+- North Indian vegetarian, North Indian non-vegetarian, and Chinese cuisine descriptions
+- Dining images and videos
+- Room service information
+- Dining CTA
+- Section order and visibility
+
+## Platinum Cafe Editor
+- Cafe title and description
+- Images and video
+- Cafe highlights
+- Page layout and visibility
+- Contact or enquiry CTA
+
+## Hills Bar & Lounge Editor
+- Venue title and description
+- Images and videos
+- Venue highlights
+- Section layout
+- Enquiry/contact CTA
+
+## Facilities Page Editor
+- Facilities title and description
+- Facility groups and individual facilities
+- Facility icons and photos
+- Reordering
+- Visibility controls
+- Supporting descriptions
+
+## Banquet & Events Page Editor
+- Page headline
+- Banquet hall description
+- Banner image/video
+- Venue features
+- Suitable occasions
+- Event enquiry CTA
+- Event page layout
+- SEO content
+
+## Gallery Page Editor
+- Gallery title and intro
+- Categories
+- Category ordering
+- Image captions
+- Image visibility
+- Image ordering
+- Gallery layout
+- Featured gallery images
+- Gallery video entries
+
+## Location Page Editor
+- Location headline and description
+- Hotel address
+- Google Maps configuration
+- Directions CTA
+- Nearby landmarks
+- Distance/travel information
+- Location images
+- Map display settings
+
+## Contact Page Editor
+- Contact page headline
+- Description
+- Phone
+- WhatsApp
+- Email
+- Landline
+- Address
+- Contact form text
+- Reception information
+- Contact CTA labels
+
+## FAQ Editor
+- Add, edit, reorder, publish, hide, and delete FAQ items
+- Category-wise FAQ grouping
+- Question and answer fields
+- FAQ schema integration
+- Page SEO
+
+## Reviews & Trust Editor
+- Review platform names
+- Verified source links
+- Rating display
+- Review descriptions
+- Trust section visibility
+
+Never fabricate guest reviews, rating counts, testimonials, or platform endorsements.
+
+## Page SEO Editor
+Each public page must have its own:
+
+- SEO title
+- Meta description
+- Canonical URL
+- Social sharing title
+- Social sharing description
+- Social sharing image
+- Structured content settings
+- Indexing preferences
+- SEO preview
+- Page-specific schema configuration where appropriate
+
+Every editor must be connected to the actual public website page it controls.
+
+If the admin edits Home Page content, it must update the actual homepage. If the admin edits Gallery, it must update the actual Gallery page.
+
+Do not build disconnected CMS forms.
+
+# 4. CMS SAVE, PREVIEW, PUBLISH AND LIVE UPDATE WORKFLOW
+
+Implement a real publishing workflow.
+
+The CMS should support:
+
+- Edit draft
+- Save draft
+- Preview draft
+- Publish changes
+- Published version status
+- Last modified date/time
+- Modified by staff/admin
+- Unsaved changes indicator
+- Cancel changes
+- Restore last saved version
+- Revision history
+- Rollback to previous published version, when supported
+- Clear publishing confirmation
+
+Use a structured and maintainable content model.
+
+Avoid placing the entire website content into one huge unstructured Firestore document.
+
+Use page-specific and section-specific records with predictable IDs and validated schemas.
+
+Where possible, implement:
+
+- Draft content
+- Published content
+- Revision records
+- Atomic publish operation
+- Version number
+- Updated timestamp
+- Updated by user
+
+Public website visitors should only receive published content.
+
+CMS content must be validated before publishing so malformed content, invalid image references, or incomplete required fields cannot break the website.
+
+Do not require a visitor to refresh the website manually to receive newly published content. Public content should update naturally using a safe live-update strategy or cache revalidation.
+
+# 5. MEDIA MANAGER — PHOTOS, VIDEOS, SLIDESHOWS, BANNERS
+
+Build a complete Media Library and Media Manager.
+
+The admin must be able to upload and manage media from a computer or phone.
+
+Supported operations:
+
+- Upload multiple images
+- Upload supported videos
+- Upload via drag and drop
+- Upload through a mobile-friendly file picker
+- Preview before upload
+- Add title
+- Add alt text
+- Add caption
+- Add media description
+- Assign category
+- Assign page
+- Assign CMS section
+- Assign media slot
+- Set featured image
+- Set image order
+- Show or hide media
+- Replace image/video
+- Delete media after confirmation
+- Copy media reference
+- Search and filter media
+- View upload status
+- View media dimensions and file size
+- Manage existing hotel images
+- Use uploaded media in multiple CMS sections where permitted
+
+Create categories such as:
+
+- Hotel Exterior
+- Entrance
+- Guest Rooms
+- Dining
+- Platinum Cafe
+- Hills Bar & Lounge
+- Banquet Hall
+- Facilities
+- Events
+- Gallery
+- Homepage Hero
+- Website Banners
+- Videos
+- Other
+
+For every homepage slideshow:
+
+- Admin can add slides.
+- Admin can remove slides.
+- Admin can replace slide images.
+- Admin can reorder slides.
+- Admin can edit slide text.
+- Admin can set visibility.
+- Admin can set slide duration if appropriate.
+- Admin can choose slideshow transition.
+- Admin can preview the actual slideshow.
+
+Media must be stored in durable production storage, such as Firebase Storage or another correctly configured persistent storage provider.
+
+Do not store large original image/video files inside Firestore documents.
+
+Do not rely on Vercel serverless local filesystem for permanent uploads.
+
+Implement safe file type validation, file size limits, authorization, upload progress, clear errors, and secure storage paths.
+
+Optimize image delivery using suitable responsive image sizes and WebP/AVIF where supported.
+
+Do not replace authentic hotel photos with AI-generated or unrelated stock images.
+
+# 6. PUBLIC WEBSITE BOOK YOUR STAY WORKFLOW
+
+The public website must have a clear and functional “Book Your Stay” CTA.
+
+Whenever a visitor clicks Book Your Stay:
+
+- Navigate to a proper booking enquiry page or open a dedicated booking form view.
+- The form must be clean, readable, mobile responsive, and professionally designed.
+- Do not send users to a random contact page.
+- Do not create a fake instant-booking flow if real availability and payment are not connected.
+
+The booking enquiry form must include:
+
+## Guest Details
+- Full Name
+- Mobile Number
+- Email Address (optional)
+- Country code / phone formatting where practical
+
+## Stay Details
+- Check-in date
+- Check-out date
+- Adults
+- Children
+- Number of rooms
+- Stay purpose
+- Preferred room category
+- Special requirements
+
+## Stay Purpose
+- Individual Stay
+- Business / Corporate Visit
+- Family Stay
+- Group Stay
+
+## Additional Requirements
+- Early check-in request
+- Late check-out request
+- Extra bed request
+- Accessibility or other special requests
+- Notes for reception
+
+## Validation
+- Full name required
+- Valid mobile number required
+- Optional email must be validated
+- Check-out must be later than check-in
+- Past date handling must be sensible
+- Guest and room quantities must be valid
+- All required fields must be checked
+- Privacy consent must be included where personal information is collected
+
+Show helpful inline validation messages.
+
+The form must be responsive and easy to complete on mobile.
+
+# 7. IMPORTANT: SAVE BOOKING ENQUIRY BEFORE WHATSAPP REDIRECT
+
+When the visitor submits the booking enquiry form and clicks:
+
+**“Continue to WhatsApp”**
+
+The application must execute a reliable workflow:
+
+1. Validate the form on the client.
+2. Validate the payload again on the server.
+3. Generate a unique enquiry reference.
+4. Persist the complete enquiry in the database using a durable server-side operation.
+5. Confirm the record has successfully been saved.
+6. Record that the customer initiated the WhatsApp handoff.
+7. Store the WhatsApp handoff status and timestamp.
+8. Store the source page and enquiry type.
+9. Return the enquiry reference and a prefilled WhatsApp message.
+10. Open WhatsApp using the correct hotel number and prefilled message.
+11. Show a clear success state and reference number.
+
+The admin must receive the complete enquiry in the Guest Enquiries Inbox even if the customer later closes WhatsApp without sending the message.
+
+**Do not treat “Continue to WhatsApp” as proof that the customer sent the WhatsApp message.**
+
+Show separate, accurate statuses such as:
+
+- Enquiry Received
+- WhatsApp Handoff Initiated
+- Staff Contacted
+- Follow-up Required
+- Converted to Booking
+- Rejected / Closed
+
+The system must never claim that the guest has sent a WhatsApp message unless that is verified through a real integration.
+
+If WhatsApp is opened externally, clearly record only that the handoff was initiated.
+
+The WhatsApp message must include the complete enquiry summary and enquiry reference.
+
+Do not lose the enquiry if popup blocking occurs. Show a clickable WhatsApp fallback link or button.
+
+Do not clear the form or tell the visitor it succeeded until the enquiry has been safely recorded.
+
+Prevent duplicate submissions with idempotency or a safe duplicate detection mechanism.
+
+# 8. ADMIN GUEST ENQUIRIES INBOX
+
+Build a complete Guest Enquiries Inbox.
+
+Every public enquiry must be stored reliably and displayed in the Admin Console.
+
+Support all enquiry categories:
+
+- Room Reservation
+- Business / Corporate Stay
+- Family Stay
+- Group Stay
+- Dining Enquiry
+- Banquet & Events
+- General Contact
+
+Every enquiry record should include:
+
+- Unique reference number
+- Guest full name
+- Guest mobile number
+- Guest email, if provided
+- Enquiry category
+- Submission date and time
+- Check-in date, if applicable
+- Check-out date, if applicable
+- Number of rooms
+- Number of adults
+- Number of children
+- Stay purpose
+- Event type, if applicable
+- Preferred event date, if applicable
+- Expected event guest count, if applicable
+- Dining details, if applicable
+- Special requests
+- Complete customer message
+- Source page
+- WhatsApp handoff status
+- Enquiry status
+- Assigned staff member
+- Staff notes
+- Follow-up date
+- Last updated date/time
+
+The inbox must support:
+
+- Search by name
+- Search by phone
+- Search by reference
+- Search by category
+- Filter by status
+- Filter by date
+- Filter by staff member
+- Sort newest/oldest
+- Open full enquiry detail
+- Call guest
+- WhatsApp guest
+- Add staff notes
+- Assign staff
+- Update enquiry status
+- Set follow-up reminder
+- Convert enquiry to PMS booking
+- Archive enquiry
+- Export selected enquiries securely to CSV if authorized
+
+Use a professional table/list layout with a dedicated full enquiry details panel.
+
+# 9. CONVERT ENQUIRY TO PMS BOOKING
+
+When staff accepts a guest enquiry, provide a clear action:
+
+**“Convert to PMS Booking”**
+
+This must open a structured conversion form, not automatically create a booking without review.
+
+Pre-fill the form with all relevant enquiry information.
+
+Allow staff to:
+
+- Confirm guest details
+- Edit stay dates
+- Confirm number of rooms
+- Confirm adults and children
+- Select room category
+- Select one or more actual room numbers
+- Enter nightly tariff
+- Enter discount, if applicable
+- Enter additional charges, if applicable
+- Calculate total amount
+- Enter advance payment
+- Enter amount paid
+- Calculate balance
+- Select booking status
+- Add notes
+- Set reservation expiry if the booking is only on hold
+
+When staff confirms the conversion:
+
+- Create a PMS booking record.
+- Assign the selected room(s).
+- Update the room board.
+- Update the enquiry status to Converted.
+- Link the PMS booking ID to the enquiry record.
+- Preserve the original enquiry.
+- Display the booking reference.
+- Show a clear success notification.
+
+The entire conversion must be atomic or safely coordinated so it cannot create duplicate bookings or assign the same room to conflicting reservations.
+
+# 10. PMS — COMPLETE 40-ROOM MANAGEMENT SYSTEM
+
+Create a professional PMS for all 40 actual hotel rooms.
+
+The existing roster is:
+
+- Floor 1: Rooms 101–114
+- Floor 2: Rooms 201–213
+- Floor 3: Rooms 301–313
+
+The actual room category is Furnished AC Double Room.
+
+Do not invent room categories or fake room features.
+
+## Room Board
+
+Every room must have a dedicated room card or row.
+
+Each room must show:
+
+- Room number
+- Floor
+- Room category
+- Current status
+- Current booking reference
+- Guest name, if occupied
+- Check-in date
+- Check-out date
+- Nightly tariff
+- Housekeeping status
+- Reservation expiry, if applicable
+- Room notes
+- Current booking amount
+- Paid amount
+- Pending amount
+
+Room statuses:
+
+- Available
+- Reserved
+- Occupied
+- Housekeeping
+- Maintenance
+
+Housekeeping statuses:
+
+- Clean
+- Inspecting
+- Needs Cleaning
+
+Make the room board filterable by:
+
+- Floor
+- Status
+- Housekeeping status
+- Room number
+- Guest name
+- Availability date range
+
+Provide clear status colors but keep the visual design professional and accessible.
+
+## Room Detail Page / Drawer
+
+Clicking a room must open its complete detail panel.
+
+Show:
+
+- Room profile
+- Current status
+- Current guest
+- Active reservation
+- Current booking
+- Stay dates
+- Billing summary
+- Payment summary
+- Housekeeping history
+- Notes
+- Booking history
+- Room status timeline
+- Available actions
+
+Actions:
+
+- Mark Available
+- Mark Reserved
+- Mark Occupied / Check In
+- Check Out
+- Send to Housekeeping
+- Mark Clean
+- Mark Inspecting
+- Mark Needs Cleaning
+- Mark Maintenance
+- Edit room details
+- View booking
+- View guest folio
+
+Validate all status transitions.
+
+Do not allow staff to manually mark a room Available while an active booking or active stay still occupies it, unless a proper cancellation, checkout, or authorized override is performed.
+
+# 11. ROOM RESERVATION HOLD AND EXPIRY
+
+Implement a real reservation hold system.
+
+When a room is Reserved, staff must be able to optionally set:
+
+- Hold until date
+- Hold until time
+- Reservation notes
+- Guest reference
+- Booking reference
+
+The reservation expiry field should be optional.
+
+If no expiry is provided, the room remains Reserved until staff changes it or the reservation is converted/cancelled.
+
+If an expiry is set:
+
+- Display the expiry date/time.
+- Show an approaching-expiry warning.
+- Release the reservation automatically only through a reliable scheduled job or verified server-side expiry process.
+- If scheduled processing is unavailable, show the expiry state and allow a safe manual release workflow.
+- Never depend only on a browser timer to release a room.
+
+Expired reservations must not remain silently active.
+
+Maintain an audit history of reservation creation, extension, cancellation, and release.
+
+# 12. ROOM AVAILABILITY AND BOOKING CONFLICT PREVENTION
+
+This is a critical requirement.
+
+When staff attempts to assign a room to a booking:
+
+- Check room status.
+- Check active bookings.
+- Check the requested date range.
+- Check existing reservations.
+- Check occupied stays.
+- Check reservation hold expiry.
+- Check cancelled bookings are excluded.
+- Check checked-out stays are excluded when dates no longer conflict.
+
+A room must not be assigned to overlapping active bookings.
+
+For example, if Room 201 is occupied or reserved for an overlapping date range, staff must not be able to assign it to another active booking for those dates.
+
+Show a clear error message:
+
+“Room 201 is unavailable for the selected dates. Please choose another room or change the booking dates.”
+
+The server/database must enforce this conflict rule. Do not rely only on client-side checks.
+
+Use transaction-safe assignment or another concurrency-safe method so two staff members cannot simultaneously assign the same room to overlapping reservations.
+
+Support multi-room bookings safely.
+
+# 13. BOOKINGS, CHECK-IN, CHECK-OUT AND GUEST FOLIO
+
+Create a complete Booking Management page.
+
+Every booking must contain:
+
+- Booking reference
+- Guest name
+- Phone
+- Email
+- Booking source
+- Booking type
+- Room numbers
+- Stay dates
+- Number of guests
+- Number of nights
+- Nightly rate
+- Base room amount
+- Additional charges
+- Discount
+- Total booking amount
+- Advance payment
+- Total amount paid
+- Pending balance
+- Payment status
+- Booking status
+- Created by
+- Creation date
+- Notes
+
+Booking statuses:
+
+- Pending
+- Reserved
+- Confirmed
+- Checked In
+- Checked Out
+- Cancelled
+
+Support:
+
+- Create booking
+- Edit booking
+- View booking
+- Confirm booking
+- Assign rooms
+- Modify room assignment safely
+- Check in guest
+- Check out guest
+- Cancel booking
+- Add payment
+- Record partial payment
+- Record full payment
+- Add extra charges
+- Apply authorized discount
+- Print or download booking receipt/folio
+- View booking history
+
+Do not delete financial or booking records casually.
+
+Use cancellation and audit history instead of destructive deletion wherever appropriate.
+
+## Check-In Workflow
+
+When a guest checks in:
+
+- Validate the booking.
+- Confirm assigned rooms.
+- Confirm the room is available and ready.
+- Set booking status to Checked In.
+- Set assigned room status to Occupied.
+- Save check-in date and time.
+- Save staff member who performed the check-in.
+- Update PMS room board and dashboard.
+
+## Check-Out Workflow
+
+When a guest checks out:
+
+- Show full guest folio.
+- Show total charges.
+- Show payments.
+- Show pending balance.
+- Allow staff to record final payment.
+- Confirm checkout.
+- Set booking status to Checked Out.
+- Release the room from active occupancy.
+- Set housekeeping status to Needs Cleaning.
+- Update the room board.
+- Save checkout date/time and staff audit record.
+
+# 14. PER-ROOM REVENUE AND FINANCIAL TRACKING
+
+Each room must show its own financial summary.
+
+Show:
+
+- Total booked amount
+- Total collected amount
+- Total pending amount
+- Current stay amount
+- Current guest folio
+- Historical booking revenue
+- Number of completed stays
+- Number of active bookings
+
+The main PMS dashboard should show:
+
+- Total rooms
+- Available rooms
+- Reserved rooms
+- Occupied rooms
+- Rooms needing housekeeping
+- Rooms under maintenance
+- Occupancy percentage
+- Total active bookings
+- Today's check-ins
+- Today's check-outs
+- Upcoming arrivals
+- Upcoming departures
+- Total booking revenue
+- Total amount collected
+- Total outstanding balance
+- Revenue for selected date range
+- Revenue by room
+- Revenue by booking type
+- Revenue by day/week/month
+
+Financial calculations must be accurate.
+
+Define the rules for:
+
+- Room nights
+- Total stay amount
+- Discounts
+- Extra charges
+- Payments
+- Refunds, if implemented
+- Pending balances
+- Cancelled bookings
+- Revenue reporting
+
+Do not count cancelled bookings as realized revenue.
+
+Clearly distinguish:
+
+- Booking value
+- Revenue from completed stays
+- Amount collected
+- Outstanding receivables
+
+Do not label booking totals as actual collected revenue.
+
+Allow staff to filter financial reports by date range and export them securely.
+
+# 15. LIVE UPDATES — NO MANUAL REFRESH REQUIRED
+
+All authorized admin staff should see updates in near real time.
+
+Examples:
+
+- New enquiry arrives → inbox updates automatically.
+- Staff changes enquiry status → other logged-in staff see it.
+- New booking created → booking list updates.
+- Room assigned → room board updates.
+- Room status changed → other users see the new status.
+- Payment recorded → booking folio and revenue dashboard update.
+- Check-in completed → room status and occupancy update.
+- Check-out completed → room status, housekeeping, and booking status update.
+- CMS published → public website receives updated content.
+- Media uploaded → media library updates.
+
+Use Firebase Firestore realtime listeners or an appropriate reliable realtime architecture.
+
+Requirements:
+
+- Proper onSnapshot subscriptions where suitable.
+- Unsubscribe on component unmount.
+- Handle listener errors.
+- Handle offline/online state.
+- Show connection status.
+- Show last successful sync time.
+- Avoid duplicate subscriptions.
+- Avoid unnecessary database reads.
+- Avoid uncontrolled infinite listeners.
+- Do not require manual browser refresh for normal live updates.
+- Keep realtime updates consistent across staff devices.
+
+If offline, show a clear offline indicator and do not falsely claim changes have synced.
+
+# 16. ADMIN AUTHENTICATION AND STAFF ACCESS CONTROL
+
+Build a secure admin/staff access system.
+
+Support roles such as:
+
+- Owner / Super Admin
+- Manager
+- Reception Staff
+- Housekeeping Staff
+- Content Editor
+
+Use appropriate role-based access control.
+
+Example:
+
+Owner:
+- Full access
+- Website publishing
+- PMS
+- Financial reports
+- Staff management
+- Security settings
+
+Manager:
+- PMS and operational access
+- Bookings
+- Enquiries
+- Reports
+- Limited CMS publishing depending on permissions
+
+Reception:
+- Enquiries
+- Bookings
+- Room assignments
+- Check-in/check-out
+- Guest folios
+- Payments according to permission
+
+Housekeeping:
+- Room cleaning status
+- Room notes
+- Assigned housekeeping tasks
+
+Content Editor:
+- Website CMS
+- Media library
+- Preview and publishing according to assigned permissions
+
+Security requirements:
+
+- Secure authentication
+- Verified admin accounts
+- Server-side authorization
+- Firestore security rules
+- Secure session handling
+- Rate limiting
+- Input validation
+- Audit logs
+- Protection against privilege escalation
+- No hardcoded passwords
+- No exposed server secrets
+- No insecure localStorage authentication
+- No trusting a client-side role field
+- No public access to guest PII
+- No public access to financial records
+
+Use the existing Firebase integration where appropriate, but audit and correct its security rules.
+
+Do not allow any user to self-assign an admin role.
+
+If the current password login is retained, ensure its server-side credential storage and session mechanism are actually reliable in Vercel production. Do not depend on ephemeral serverless filesystem storage or per-instance secrets for durable authentication.
+
+Use environment variables and secure deployment configuration where necessary.
+
+# 17. STAFF AUDIT LOG AND CHANGE HISTORY
+
+Create an audit log for important operations.
+
+Track:
+
+- Admin/staff identity
+- Action performed
+- Entity affected
+- Old value, where appropriate
+- New value, where appropriate
+- Date and time
+- Reference number
+- Source of action
+
+Track at minimum:
+
+- Booking creation
+- Booking update
+- Room assignment
+- Room status changes
+- Reservation extension
+- Reservation expiry
+- Check-in
+- Check-out
+- Payment entry
+- Enquiry status change
+- Enquiry conversion
+- CMS publishing
+- Media upload/delete
+- Admin settings change
+- Staff account changes
+
+Do not expose sensitive credentials or full payment secrets in audit logs.
+
+# 18. ADMIN OVERVIEW & MONITORING
+
+Upgrade the existing Overview & Monitoring page.
+
+Include:
+
+- Website traffic overview
+- Guest enquiry overview
+- WhatsApp handoff leads
+- Call clicks
+- Enquiry conversion rate
+- PMS occupancy
+- Today's arrivals
+- Today's departures
+- Available rooms
+- Reserved rooms
+- Occupied rooms
+- Revenue summary
+- Pending balances
+- Website health
+- Cloud sync health
+- API health
+- Media storage health
+- Recent admin activity
+- Recent guest enquiries
+- Recent bookings
+- Top visited website pages
+
+Use real data from the system.
+
+Do not display fake analytics or placeholder numbers as if they were real.
+
+If a metric is not configured or has no data, show an accurate empty state.
+
+# 19. EVENTS AND PROMOTIONAL CONTENT MANAGEMENT
+
+The hotel must be able to create and manage event pages or event campaigns.
+
+Add a dedicated Events Management section in the admin.
+
+Allow:
+
+- Create event
+- Edit event
+- Delete or archive event
+- Publish/unpublish event
+- Event title
+- Event description
+- Event date
+- Event time
+- Event location
+- Event category
+- Event banner image
+- Event gallery
+- Event video
+- Event CTA
+- Event enquiry form
+- Expected guest count
+- Event requirements
+- Event status
+- SEO settings
+- Event page slug
+
+Allow event banners to be selected for:
+
+- Homepage
+- Banquet page
+- Events listing
+- Gallery
+- Promotional announcement
+
+Allow admin to schedule visibility if the deployment supports reliable scheduling.
+
+Events should be editable from the admin and automatically reflect on the public website once published.
+
+# 20. BACKEND AND DATABASE ARCHITECTURE
+
+Inspect the existing backend and database implementation.
+
+The current project includes Firebase, Firestore, server API handlers, and Vercel configuration.
+
+Improve the architecture so the system has a reliable source of truth.
+
+Suggested logical entities:
+
+- Admin Users
+- Staff Roles
+- Site Settings
+- CMS Pages
+- CMS Sections
+- CMS Drafts
+- CMS Published Versions
+- CMS Revision History
+- Media Assets
+- Gallery Categories
+- Events
+- Guest Enquiries
+- Enquiry Activity
+- PMS Rooms
+- PMS Bookings
+- Booking Room Assignments
+- Guest Folios
+- Payments
+- Housekeeping Tasks
+- Reservation Holds
+- Monitoring Events
+- Admin Audit Logs
+
+Use normalized, predictable IDs and appropriate indexes.
+
+Do not store entire booking lists or all 40 rooms in a single unstructured document.
+
+Use safe database transactions or concurrency-safe server logic for room allocation, booking conversion, payment updates, and check-in/check-out.
+
+Create or update the database schema, indexes, security rules, server API endpoints, and data validation as needed.
+
+Do not silently discard existing data.
+
+If a migration is required, implement a safe migration process with backup/export guidance.
+
+# 21. FIX VERCEL SERVERLESS PERSISTENCE ISSUES
+
+Inspect the entire project for code that writes permanent data to:
+
+- Local filesystem
+- Temporary server memory
+- Browser localStorage
+- sessionStorage
+- Static JSON files
+- Nonpersistent serverless directories
+
+Do not use these as the primary database for important production records.
+
+Ensure:
+
+- Guest enquiries persist durably.
+- PMS bookings persist durably.
+- Room statuses persist durably.
+- CMS published content persists durably.
+- Media uploads persist durably.
+- Admin accounts and session security work across serverless cold starts.
+- Live updates work across devices and sessions.
+
+Local draft storage may be used only for noncritical convenience and must be handled safely.
+
+Never store guest personal information in browser storage unless there is a clear, justified, privacy-safe reason and an appropriate retention policy.
+
+# 22. WEBSITE AND ADMIN DESIGN QUALITY
+
+The website and Admin Console should both look premium, authentic, and professionally designed.
+
+Do not use generic AI-generated UI patterns.
+
+Avoid:
+
+- Excessive gradients
+- Excessive rounded cards
+- Oversized meaningless dashboard cards
+- Random animations
+- Huge empty sections
+- Unnecessary icons everywhere
+- Inconsistent spacing
+- Fake data
+- Placeholder images
+- Repeated generic content
+- Cluttered admin forms
+- Poor typography
+- Inconsistent button styles
+- Broken responsive tables
+
+Use the existing hotel brand colors and design system where appropriate.
+
+Admin UI should prioritize clarity and speed for staff.
+
+Public website should preserve the hotel’s elegant hospitality identity.
+
+# 23. RESPONSIVE AND ACCESSIBLE ADMIN EXPERIENCE
+
+Make the Admin Console usable on:
+
+- Small mobile phones
+- Standard mobile phones
+- Large mobile phones
+- Tablets
+- Laptops
+- Desktop monitors
+- Wide screens
+
+Ensure:
+
+- No content clipping
+- No overlapping controls
+- No horizontal overflow on ordinary pages
+- Responsive tables with a usable mobile alternative
+- Touch-friendly buttons
+- Accessible form labels
+- Keyboard navigation
+- Visible focus states
+- Accessible modal/drawer behavior
+- Proper contrast
+- Screen-reader-friendly status labels
+- Reduced-motion support
+
+The PMS room board must remain usable on mobile, not simply shrink desktop cards.
+
+# 24. TECHNICAL QUALITY AND PERFORMANCE
+
+Preserve React + Vite + TypeScript unless a necessary change is justified.
+
+Requirements:
+
+- Reusable components
+- Clean separation of UI, services, data models, and server logic
+- Maintainable page-based CMS architecture
+- Type-safe forms
+- Type-safe API responses
+- Input validation
+- Error boundaries
+- Loading states
+- Lazy loading where appropriate
+- Optimized image handling
+- No unnecessary large dependencies
+- No broken routes
+- No unused mock components
+- No fake API success responses
+- No dead buttons
+- No unhandled errors
+- No unsafe casts hiding broken data
+- No duplicated booking logic across pages
+
+Keep the public website SEO-friendly and fast.
+
+Ensure admin-only pages and guest data are not exposed through public SEO indexing or static prerendering.
+
+# 25. TESTING — DO NOT SKIP
+
+After implementation, test the actual application.
+
+At minimum test:
+
+## CMS
+- Edit homepage headline
+- Save draft
+- Preview
+- Publish
+- Confirm public homepage updates
+- Edit About page
+- Edit Accommodation page
+- Edit Dining page
+- Edit Gallery
+- Edit Location
+- Edit Contact
+- Edit FAQ
+- Change page SEO settings
+- Upload image
+- Replace image
+- Reorder media
+- Hide/unhide media
+- Confirm uploaded media persists after deployment/reload
+
+## Enquiries
+- Submit a valid room enquiry
+- Submit invalid form
+- Submit dining enquiry
+- Submit banquet enquiry
+- Submit general contact enquiry
+- Confirm enquiry is saved server-side
+- Confirm it appears in admin inbox
+- Confirm WhatsApp handoff tracking
+- Confirm full form data and reference are preserved
+- Confirm no duplicate submission
+- Confirm enquiry remains recorded if WhatsApp does not open
+- Confirm staff can add notes and update status
+
+## PMS
+- Initialize 40 rooms
+- Create a booking
+- Assign a room
+- Confirm room status changes
+- Reserve a room with expiry
+- Extend reservation
+- Expire/release reservation
+- Attempt conflicting booking
+- Confirm conflict is rejected
+- Check in guest
+- Check out guest
+- Confirm housekeeping status
+- Record advance payment
+- Record partial payment
+- Record final payment
+- Confirm balance calculations
+- Confirm room-wise revenue
+- Confirm occupancy metrics
+- Confirm cancellation handling
+
+## Realtime
+- Open admin on two devices or browser sessions
+- Create enquiry on one session
+- Confirm inbox updates in other session
+- Update room status
+- Confirm room board updates
+- Record payment
+- Confirm financial dashboard updates
+- Publish CMS changes
+- Confirm public website updates
+
+## Security
+- Unauthenticated admin access
+- Unauthenticated guest data read
+- Non-admin CMS write
+- Unauthorized PMS update
+- Invalid payload
+- Duplicate booking
+- Invalid room assignment
+- Malicious file upload
+- Oversized upload
+- Unauthorized media deletion
+- Staff role permission tests
+
+## Deployment
+- Run TypeScript/lint checks
+- Run production build
+- Check API routes
+- Check Firebase config
+- Check environment variable requirements
+- Check Vercel configuration
+- Check route fallback and page refresh behavior
+- Check production persistence
+- Check cold-start behavior
+
+Fix errors before declaring completion.
+
+# 26. FINAL IMPLEMENTATION REQUIREMENTS
+
+Do not stop at creating the interface.
+
+Implement the actual:
+
+- Frontend
+- Admin routes
+- CMS page editors
+- CMS publishing logic
+- Database models
+- API endpoints
+- Realtime subscriptions
+- Media storage
+- Enquiry persistence
+- WhatsApp handoff tracking
+- PMS booking management
+- Room conflict protection
+- Reservation hold expiry
+- Check-in/check-out
+- Payment ledger
+- Revenue calculations
+- Authentication
+- Role permissions
+- Audit logs
+- Responsive design
+- Validation
+- Error handling
+- Deployment configuration
+
+If any required third-party service is missing configuration, build the integration correctly, document the required environment variables, and show a clear “Not Configured” status. Do not fake success.
+
+If the existing backend cannot safely support a requested feature, refactor or replace that specific implementation while preserving the rest of the codebase.
+
+Do not create unnecessary duplicate systems.
+
+Do not change the hotel’s verified business information without reason.
+
+Do not invent real-time availability or automatic booking confirmation for public guests unless the system truly supports it.
+
+**FINAL GOAL:**
+
+A hotel owner or authorized staff member should be able to manage the entire public website, homepage banners, every page’s content, images, videos, events, SEO, guest enquiries, room reservations, all 40 rooms, room status, guest check-in/check-out, room assignment, booking revenue, payments, pending balances, housekeeping, staff actions, and live operational updates entirely through the Admin Console.
+
+The application must be genuine, persistent, secure, clean, reliable, professionally designed, and fully functional.
+
+Start by deeply auditing the existing uploaded codebase. Then implement the complete system directly in the project. Do not merely return a plan or mockup.
+
+At the end, provide a concise implementation summary, list the files changed, explain any required Firebase/Vercel environment configuration, and report which tests actually passed or failed. Never claim a test passed if it was not executed.

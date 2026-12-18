@@ -8,6 +8,7 @@ import {
   MessageCircle,
 } from 'lucide-react';
 import { useSiteContent } from '../../context/SiteContentContext';
+import { confirmWhatsappHandoffStart } from '../../services/enquiryService';
 import { trackMonitoringEvent } from '../../services/monitoringService';
 import type { EnquiryApiResponse } from '../../types/hotel';
 
@@ -37,6 +38,11 @@ export function EnquiryConfirmationCard({
     }
   };
 
+  const handleWhatsAppClick = () => {
+    void confirmWhatsappHandoffStart(apiResponse.reference, apiResponse.handoffNonce);
+    void trackMonitoringEvent('whatsapp_click', '/enquiry-confirmation', apiResponse.reference);
+  };
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 16 }}
@@ -57,7 +63,9 @@ export function EnquiryConfirmationCard({
         </motion.div>
         <div className="min-w-0">
           <p className="font-accent italic text-base sm:text-lg text-[#8C7046]">
-            Enquiry Reference Recorded
+            {apiResponse.cloudPersisted
+              ? 'Enquiry Saved to Hotel Desk'
+              : 'Enquiry Reference Prepared'}
           </p>
           <h3 className="font-display text-xl sm:text-2xl text-[#202D29] mt-0.5">
             Ready to Send on WhatsApp
@@ -67,8 +75,9 @@ export function EnquiryConfirmationCard({
             <strong className="text-[#202D29] tabular-nums break-all">
               {apiResponse.reference}
             </strong>
-            . Click the button below to open WhatsApp with your details pre-filled,
-            then press <strong>Send</strong> inside WhatsApp to reach hotel reception.
+            . If WhatsApp did not open automatically, click the button below with your
+            details pre-filled, then press <strong>Send</strong> inside WhatsApp to
+            connect with reception.
           </p>
         </div>
       </div>
@@ -76,9 +85,10 @@ export function EnquiryConfirmationCard({
       <div className="bg-[#F2EEE5] border border-[#202D29]/10 p-3.5 sm:p-4 text-xs sm:text-sm text-[#242724] space-y-1.5">
         <p className="font-medium text-[#202D29]">Important Notice</p>
         <p className="text-[#525852] leading-relaxed">
-          WhatsApp does not send messages automatically, and opening WhatsApp does not
-          confirm a reservation. Our reception team will verify availability and share
-          applicable tariffs directly after receiving your message.
+          Your enquiry has been logged for reception follow-up. WhatsApp requires you
+          to tap Send inside the chat window, and submitting an enquiry does not
+          automatically confirm a room reservation. Our desk will confirm tariffs and
+          availability directly.
         </p>
         {apiResponse.emailAcknowledgement.requested && (
           <p className="pt-1.5 text-[#202D29] font-medium">
@@ -90,7 +100,7 @@ export function EnquiryConfirmationCard({
       <div className="flex flex-col min-[480px]:flex-row min-[480px]:flex-wrap gap-2.5 sm:gap-3">
         <a
           href={whatsappUrl}
-          onClick={() => void trackMonitoringEvent('whatsapp_click', '/enquiry-confirmation', apiResponse.reference)}
+          onClick={handleWhatsAppClick}
           target="_blank"
           rel="noopener noreferrer"
           className="w-full min-[480px]:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-3 bg-[#202D29] text-[#FCFAF6] text-sm font-medium hover:bg-[#2F413B] transition-colors"

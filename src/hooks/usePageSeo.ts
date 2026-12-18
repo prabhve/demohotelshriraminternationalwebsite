@@ -37,9 +37,8 @@ export function usePageSeo(pathname: string) {
       return;
     }
 
-    upsertMeta('name', 'robots', 'index, follow');
-
     const page = routeSeo[pathname] || routeSeo['/'];
+    upsertMeta('name', 'robots', page.noIndex ? 'noindex, nofollow' : 'index, follow');
     const origin = window.location.origin;
     const canonicalUrl = `${origin}${page.path === '/' ? '' : page.path}`;
     const fullOgImage = page.ogImage.startsWith('http') || page.ogImage.startsWith('data:')

@@ -1,60 +1,66 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   collection,
-  doc,
   limit,
   onSnapshot,
+  orderBy,
   query,
-  updateDoc,
-  type Timestamp,
 } from 'firebase/firestore';
 import {
   Activity,
-  ArrowUpRight,
+  AlertTriangle,
   BedDouble,
-  CalendarPlus,
-  Check,
+  CalendarClock,
+  CheckCircle2,
+  CreditCard,
+  Eye,
   Inbox,
-  MessageSquare,
+  Monitor,
+  PhoneCall,
   RefreshCw,
-  Search,
   Server,
+  Smartphone,
+  Sparkles,
+  Tablet,
 } from 'lucide-react';
 import { db } from '../../lib/firebase';
 import { useSiteContent } from '../../context/SiteContentContext';
+import {
+  buildCanonical40Rooms,
+  computeFinancialAnalytics,
+  getHoldExpiryState,
+} from '../../services/pmsService';
+import type { RolePermissions, AdminTabKey } from '../../utils/rbac';
 import type {
   EnquiryRecord,
   MonitoringEventRecord,
+  PmsBookingRecord,
   PmsRoomRecord,
 } from '../../types/admin';
 
-interface SystemHealthReport {
-  ok: boolean;
-  timestamp: string;
-  uptimeSeconds: number;
-  memoryRssMb: number;
-  nodeVersion: string;
-  smtpConfigured: boolean;
-  resendConfigured: boolean;
-  googleMapsConfigured: boolean;
-  adminPasscodeEnvConfigured: boolean;
-}
-
-export interface MonitoringTabProps {
+interface MonitoringTabProps {
   isCloudAuthed: boolean;
   serverToken: string | null;
-  onConvertEnquiryToPms: (enquiry: EnquiryRecord) => void;
+  permissions: RolePermissions;
+  onNavigateTab: (tab: AdminTabKey) => void;
+}
+
+interface HealthSnapshot {
+  ok?: boolean;
+  runtime?: string;
+  nodeVersion?: string;
+  emailConfigured?: boolean;
+  smtpConfigured?: boolean;
+  ephemeralFilesystem?: boolean;
+  hasEnvPasscode?: boolean;
+  timestamp?: string;
 }
 
 function toIsoDate(raw: unknown): string {
   if (!raw) return new Date().toISOString();
   if (typeof raw === 'string') return raw;
-  if (typeof raw === 'object' && 'toDate' in (raw as Timestamp)) {
-    try {
-      return (raw as Timestamp).toDate().toISOString();
-    } catch {
-      return new Date().toISOString();
-    }
+  if (typeof raw === 'object' && raw !== null && 'toDate' in raw) {
+    return (raw as { toDate: () => Date }).toDate().toISOString();
   }
   return new Date().toISOString();
 }
@@ -62,91 +68,61 @@ function toIsoDate(raw: unknown): string {
 export function MonitoringTab({
   isCloudAuthed,
   serverToken,
-  onConvertEnquiryToPms,
+  permissions,
+  onNavigateTab,
 }: MonitoringTabProps) {
-  const { buildQuickWhatsAppUrl, cloudConnected } = useSiteContent();
+  const { settings, events: siteEvents, isOnline, lastSyncAt } = useSiteContent();
 
-  const [events, setEvents] = useState<MonitoringEventRecord[]>([]);
+  const [telemetry, setTelemetry] = useState<MonitoringEventRecord[]>([]);
+  const [rooms, setRooms] = useState<PmsRoomRecord[]>(() =>
+    buildCanonical40Rooms(settings.defaultRoomTariff)
+  );
+  const [bookings, setBookings] = useState<PmsBookingRecord[]>([]);
   const [enquiries, setEnquiries] = useState<EnquiryRecord[]>([]);
-  const [rooms, setRooms] = useState<PmsRoomRecord[]>([]);
-  const [health, setHealth] = useState<SystemHealthReport | null>(null);
+  const [health, setHealth] = useState<HealthSnapshot | null>(null);
   const [healthLoading, setHealthLoading] = useState(false);
 
-  const [statusFilter, setStatusFilter] = useState<'all' | EnquiryRecord['status']>('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
-  const [savingEnquiryId, setSavingEnquiryId] = useState<string | null>(null);
-  const [notice, setNotice] = useState('');
-
-  const fetchServerHealth = useCallback(async () => {
-    if (!serverToken) return;
+  const loadHealth = async () => {
     setHealthLoading(true);
     try {
-      const res = await fetch('/api/admin/health', {
-        headers: { Authorization: `Bearer ${serverToken}` },
-      });
+      const headers: Record<string, string> = {};
+      if (serverToken) headers.Authorization = `Bearer ${serverToken}`;
+      const res = await fetch('/api/admin/health', { headers });
       if (res.ok) {
-        const data = (await res.json()) as SystemHealthReport;
-        if (data.ok) setHealth(data);
+        const json = (await res.json()) as HealthSnapshot;
+        setHealth(json);
       }
     } catch {
-      // Ignore if running in static preview without API runtime
+      // Optional node health endpoint
     } finally {
       setHealthLoading(false);
     }
-  }, [serverToken]);
+  };
 
   useEffect(() => {
-    void fetchServerHealth();
-  }, [fetchServerHealth]);
+    void loadHealth();
+  }, [serverToken]);
 
+  // Staff-readable subscriptions: monitoring_events & pms_rooms
   useEffect(() => {
     if (!isCloudAuthed) return;
 
-    const unsubEvents = onSnapshot(
-      query(collection(db, 'monitoring_events'), limit(150)),
+    const unsubTelemetry = onSnapshot(
+      query(collection(db, 'monitoring_events'), orderBy('createdAt', 'desc'), limit(200)),
       (snap) => {
         const list: MonitoringEventRecord[] = [];
         snap.forEach((docSnap) => {
-          const data = docSnap.data() as Record<string, unknown>;
+          const d = docSnap.data() as Record<string, unknown>;
           list.push({
             id: docSnap.id,
-            eventType: (data.eventType as MonitoringEventRecord['eventType']) || 'page_view',
-            path: typeof data.path === 'string' ? data.path : '/',
-            label: typeof data.label === 'string' ? data.label : '',
-            viewportClass:
-              (data.viewportClass as MonitoringEventRecord['viewportClass']) || 'desktop',
-            createdAt: toIsoDate(data.createdAt),
+            eventType: (d.eventType as MonitoringEventRecord['eventType']) || 'page_view',
+            path: String(d.path || '/'),
+            label: String(d.label || ''),
+            viewportClass: (d.viewportClass as MonitoringEventRecord['viewportClass']) || 'desktop',
+            createdAt: toIsoDate(d.createdAt),
           });
         });
-        list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-        setEvents(list);
-      },
-      () => {}
-    );
-
-    const unsubEnquiries = onSnapshot(
-      query(collection(db, 'enquiries'), limit(100)),
-      (snap) => {
-        const list: EnquiryRecord[] = [];
-        snap.forEach((docSnap) => {
-          const data = docSnap.data() as Record<string, unknown>;
-          list.push({
-            id: docSnap.id,
-            reference: typeof data.reference === 'string' ? data.reference : docSnap.id,
-            enquiryType: typeof data.enquiryType === 'string' ? data.enquiryType : 'Enquiry',
-            fullName: typeof data.fullName === 'string' ? data.fullName : 'Guest',
-            mobileNumber: typeof data.mobileNumber === 'string' ? data.mobileNumber : '',
-            email: typeof data.email === 'string' ? data.email : '',
-            summary: typeof data.summary === 'string' ? data.summary : '',
-            sourcePage: typeof data.sourcePage === 'string' ? data.sourcePage : '/',
-            status: (data.status as EnquiryRecord['status']) || 'new',
-            staffNotes: typeof data.staffNotes === 'string' ? data.staffNotes : '',
-            createdAt: toIsoDate(data.createdAt),
-          });
-        });
-        list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-        setEnquiries(list);
+        setTelemetry(list);
       },
       () => {}
     );
@@ -154,456 +130,497 @@ export function MonitoringTab({
     const unsubRooms = onSnapshot(
       query(collection(db, 'pms_rooms'), limit(60)),
       (snap) => {
+        if (snap.empty) {
+          setRooms(buildCanonical40Rooms(settings.defaultRoomTariff));
+          return;
+        }
         const list: PmsRoomRecord[] = [];
         snap.forEach((docSnap) => {
-          const data = docSnap.data() as Omit<PmsRoomRecord, 'id'>;
-          list.push({ id: docSnap.id, ...data });
+          list.push({ id: docSnap.id, ...(docSnap.data() as Omit<PmsRoomRecord, 'id'>) });
         });
+        list.sort((a, b) => a.roomNumber.localeCompare(b.roomNumber, undefined, { numeric: true }));
         setRooms(list);
       },
       () => {}
     );
 
     return () => {
-      unsubEvents();
-      unsubEnquiries();
+      unsubTelemetry();
       unsubRooms();
     };
-  }, [isCloudAuthed]);
+  }, [isCloudAuthed, settings.defaultRoomTariff]);
 
-  const metrics = useMemo(() => {
-    const pageViews = events.filter((e) => e.eventType === 'page_view').length;
-    const contactClicks = events.filter(
-      (e) => e.eventType === 'whatsapp_click' || e.eventType === 'call_click'
-    ).length;
-    const newEnquiries = enquiries.filter((e) => e.status === 'new').length;
-    const occupiedRooms = rooms.filter((r) => r.status === 'Occupied').length;
-    const totalRooms = rooms.length > 0 ? rooms.length : 40;
-
-    const routeCounts = new Map<string, number>();
-    const viewportCounts = { mobile: 0, tablet: 0, desktop: 0 };
-
-    for (const evt of events) {
-      viewportCounts[evt.viewportClass] = (viewportCounts[evt.viewportClass] || 0) + 1;
-      if (evt.eventType === 'page_view') {
-        routeCounts.set(evt.path, (routeCounts.get(evt.path) || 0) + 1);
-      }
+  // Reception/Manager/Owner only subscriptions: pms_bookings & enquiries
+  useEffect(() => {
+    if (!isCloudAuthed || !permissions.canManageBookings) {
+      setBookings([]);
+      setEnquiries([]);
+      return;
     }
 
-    const topRoutes = Array.from(routeCounts.entries())
+    const unsubBookings = onSnapshot(
+      query(collection(db, 'pms_bookings'), limit(250)),
+      (snap) => {
+        const list: PmsBookingRecord[] = [];
+        snap.forEach((docSnap) => {
+          list.push({ id: docSnap.id, ...(docSnap.data() as Omit<PmsBookingRecord, 'id'>) });
+        });
+        setBookings(list);
+      },
+      () => {}
+    );
+
+    const unsubEnq = onSnapshot(
+      query(collection(db, 'enquiries'), orderBy('createdAt', 'desc'), limit(200)),
+      (snap) => {
+        const list: EnquiryRecord[] = [];
+        snap.forEach((docSnap) => {
+          const d = docSnap.data() as Record<string, unknown>;
+          list.push({
+            id: docSnap.id,
+            reference: String(d.reference || ''),
+            enquiryType: String(d.enquiryType || 'Room Reservation'),
+            fullName: String(d.fullName || ''),
+            mobileNumber: String(d.mobileNumber || ''),
+            email: String(d.email || ''),
+            summary: String(d.summary || ''),
+            sourcePage: String(d.sourcePage || '/'),
+            status: (d.status as EnquiryRecord['status']) || 'enquiry_received',
+            whatsappHandoffStatus:
+              (d.whatsappHandoffStatus as EnquiryRecord['whatsappHandoffStatus']) ||
+              'not_initiated',
+            followUpDate: d.followUpDate ? String(d.followUpDate) : undefined,
+            staffNotes: String(d.staffNotes || ''),
+            createdAt: toIsoDate(d.createdAt),
+          });
+        });
+        setEnquiries(list);
+      },
+      () => {}
+    );
+
+    return () => {
+      unsubBookings();
+      unsubEnq();
+    };
+  }, [isCloudAuthed, permissions.canManageBookings]);
+
+  const metrics = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    const pageViews = telemetry.filter((t) => t.eventType === 'page_view').length;
+    const whatsappClicks = telemetry.filter((t) => t.eventType === 'whatsapp_click').length;
+    const callClicks = telemetry.filter((t) => t.eventType === 'call_click').length;
+
+    const totalRoomsCount = rooms.length || 40;
+    const occupiedRooms = rooms.filter((r) => r.status === 'Occupied').length;
+    const reservedRooms = rooms.filter((r) => r.status === 'Reserved').length;
+    const availableRooms = rooms.filter((r) => r.status === 'Available').length;
+    const dirtyRooms = rooms.filter(
+      (r) => r.housekeeping === 'Needs Cleaning' || r.status === 'Housekeeping'
+    );
+    const maintenanceRooms = rooms.filter((r) => r.status === 'Maintenance').length;
+
+    const todayCheckIns = bookings.filter(
+      (b) =>
+        b.checkInDate === today &&
+        (b.status === 'Confirmed' || b.status === 'Reserved' || b.status === 'Pending')
+    );
+    const todayCheckOuts = bookings.filter(
+      (b) => b.checkOutDate === today && b.status === 'Checked In'
+    );
+    const expiringHolds = bookings.filter((b) => {
+      if (b.status !== 'Reserved' && b.status !== 'Pending') return false;
+      const state = getHoldExpiryState(b.holdUntilDate, b.holdUntilTime);
+      return state === 'expired' || state === 'expiring_soon';
+    });
+
+    const openEnquiries = enquiries.filter(
+      (e) =>
+        e.status === 'enquiry_received' ||
+        e.status === 'whatsapp_handoff_initiated' ||
+        e.status === 'follow_up_required' ||
+        e.status === 'new'
+    );
+    const handoffInitiatedCount = enquiries.filter(
+      (e) => e.whatsappHandoffStatus === 'initiated'
+    ).length;
+    const convertedCount = enquiries.filter((e) => e.status === 'converted').length;
+    const conversionRate =
+      enquiries.length > 0 ? Math.round((convertedCount / enquiries.length) * 100) : 0;
+
+    const deviceCounts = { mobile: 0, tablet: 0, desktop: 0 };
+    const routeMap: Record<string, number> = {};
+    for (const evt of telemetry) {
+      deviceCounts[evt.viewportClass] = (deviceCounts[evt.viewportClass] || 0) + 1;
+      if (evt.eventType === 'page_view') {
+        routeMap[evt.path] = (routeMap[evt.path] || 0) + 1;
+      }
+    }
+    const topRoutes = Object.entries(routeMap)
       .sort((a, b) => b[1] - a[1])
       .slice(0, 6);
 
+    const financials = computeFinancialAnalytics(bookings, rooms);
+
     return {
+      today,
       pageViews,
-      contactClicks,
-      newEnquiries,
+      whatsappClicks,
+      callClicks,
+      totalRoomsCount,
       occupiedRooms,
-      totalRooms,
+      reservedRooms,
+      availableRooms,
+      dirtyRooms,
+      maintenanceRooms,
+      todayCheckIns,
+      todayCheckOuts,
+      expiringHolds,
+      openEnquiries,
+      handoffInitiatedCount,
+      convertedCount,
+      conversionRate,
+      deviceCounts,
       topRoutes,
-      viewportCounts,
+      financials,
     };
-  }, [events, enquiries, rooms]);
+  }, [bookings, enquiries, rooms, telemetry]);
 
-  const filteredEnquiries = useMemo(() => {
-    return enquiries.filter((item) => {
-      if (statusFilter !== 'all' && item.status !== statusFilter) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.trim().toLowerCase();
-        return (
-          item.fullName.toLowerCase().includes(q) ||
-          item.mobileNumber.toLowerCase().includes(q) ||
-          item.reference.toLowerCase().includes(q) ||
-          item.summary.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
-  }, [enquiries, statusFilter, searchQuery]);
-
-  const handleUpdateEnquiry = async (
-    enq: EnquiryRecord,
-    nextStatus: EnquiryRecord['status'],
-    nextNotes: string
-  ) => {
-    if (!isCloudAuthed) return;
-    setSavingEnquiryId(enq.id);
-    try {
-      // Strictly update only 'status' & 'staffNotes' per firestore.rules
-      await updateDoc(doc(db, 'enquiries', enq.id), {
-        status: nextStatus,
-        staffNotes: nextNotes.slice(0, 500),
-      });
-      setNotice(`Enquiry ${enq.reference} updated (${nextStatus}).`);
-    } finally {
-      setSavingEnquiryId(null);
-    }
-  };
+  const publishedEventsCount = siteEvents.filter((e) => e.status === 'published').length;
 
   return (
     <div className="space-y-6">
-      {/* KPI CARDS */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white border border-[#202D29]/12 p-4">
-          <div className="flex items-center justify-between text-xs text-[#6F7D70]">
-            <span>Tracked Page Views</span>
-            <Activity className="w-4 h-4 text-[#8C7046]" />
+      {!isCloudAuthed && (
+        <div className="p-4 bg-amber-50 border border-amber-200 text-xs text-amber-950 flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+          <div>
+            <p className="font-semibold">Cloud Read Access Not Linked</p>
+            <p className="mt-0.5 text-amber-900">
+              Sign in with Google Admin above to view live Firestore bookings, enquiries, and
+              room occupancy metrics.
+            </p>
           </div>
-          <p className="font-display text-2xl sm:text-3xl text-[#202D29] mt-1 tabular-nums">
-            {metrics.pageViews}
-          </p>
-          <p className="text-[11px] text-[#6F7D70] mt-1 tabular-nums">
-            {events.length} total live events
-          </p>
-        </div>
-
-        <div className="bg-white border border-[#202D29]/12 p-4">
-          <div className="flex items-center justify-between text-xs text-[#6F7D70]">
-            <span>Guest Enquiries</span>
-            <Inbox className="w-4 h-4 text-[#8C7046]" />
-          </div>
-          <p className="font-display text-2xl sm:text-3xl text-[#202D29] mt-1 tabular-nums">
-            {enquiries.length}
-          </p>
-          <p className="text-[11px] text-amber-800 mt-1 tabular-nums">
-            {metrics.newEnquiries} awaiting follow-up
-          </p>
-        </div>
-
-        <div className="bg-white border border-[#202D29]/12 p-4">
-          <div className="flex items-center justify-between text-xs text-[#6F7D70]">
-            <span>WhatsApp &amp; Call Leads</span>
-            <MessageSquare className="w-4 h-4 text-[#8C7046]" />
-          </div>
-          <p className="font-display text-2xl sm:text-3xl text-[#202D29] mt-1 tabular-nums">
-            {metrics.contactClicks}
-          </p>
-          <p className="text-[11px] text-[#6F7D70] mt-1">Direct reception taps</p>
-        </div>
-
-        <div className="bg-white border border-[#202D29]/12 p-4">
-          <div className="flex items-center justify-between text-xs text-[#6F7D70]">
-            <span>Rooms Occupied</span>
-            <BedDouble className="w-4 h-4 text-[#8C7046]" />
-          </div>
-          <p className="font-display text-2xl sm:text-3xl text-[#202D29] mt-1 tabular-nums">
-            {metrics.occupiedRooms} / {metrics.totalRooms}
-          </p>
-          <p className="text-[11px] text-[#6F7D70] mt-1">Live PMS occupancy</p>
-        </div>
-      </div>
-
-      {notice && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between gap-3">
-          <span className="inline-flex items-center gap-2">
-            <Check className="w-4 h-4" />
-            <span>{notice}</span>
-          </span>
-          <button
-            type="button"
-            onClick={() => setNotice('')}
-            className="text-emerald-800 hover:underline cursor-pointer"
-          >
-            Dismiss
-          </button>
         </div>
       )}
 
-      {/* TRAFFIC, DEVICE BREAKDOWN & SERVER HEALTH */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 bg-white border border-[#202D29]/12 p-5 space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-[#202D29]/10">
-            <h3 className="font-display text-lg text-[#202D29]">
-              Top Visited Pages &amp; Visitor Devices
-            </h3>
-            <span className="text-[11px] text-[#6F7D70]">
-              {isCloudAuthed ? 'Live Firestore Feed' : 'Sign in with Google for live feed'}
-            </span>
+      {/* Primary KPI Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <button
+          type="button"
+          onClick={() => permissions.allowedTabs.includes('pms') && onNavigateTab('pms')}
+          className="text-left bg-white border border-[#202D29]/12 p-4 hover:border-[#A88A5C] transition-colors cursor-pointer"
+        >
+          <div className="flex items-center justify-between text-xs text-[#6F7D70]">
+            <span>Room Occupancy ({metrics.totalRoomsCount})</span>
+            <BedDouble className="w-4 h-4 text-[#8C7046]" />
           </div>
+          <p className="mt-2 font-display text-2xl text-[#202D29] tabular-nums">
+            {metrics.occupiedRooms} Occupied · {metrics.reservedRooms} Held
+          </p>
+          <p className="mt-1 text-xs text-[#525852] tabular-nums">
+            {metrics.availableRooms} Ready · {metrics.dirtyRooms.length} Needs Cleaning ·{' '}
+            {metrics.maintenanceRooms} Maint.
+          </p>
+        </button>
 
-          {!isCloudAuthed ? (
-            <p className="text-xs text-[#525852] py-4">
-              Visitor traffic and guest enquiry logs require Cloud Database authentication. Use
-              the &ldquo;Connect Cloud Sync (Google Sign-In)&rdquo; button above to stream live
-              monitoring records.
-            </p>
-          ) : metrics.topRoutes.length === 0 ? (
-            <p className="text-xs text-[#6F7D70] py-4">
-              No page views recorded yet. Public visitor traffic automatically populates here.
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {metrics.topRoutes.map(([routePath, count]) => {
-                const pct = Math.max(
-                  8,
-                  Math.round((count / Math.max(1, metrics.pageViews)) * 100)
-                );
-                return (
-                  <div key={routePath} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-mono text-[#202D29]">{routePath}</span>
-                      <span className="text-[#525852] tabular-nums">{count} views</span>
-                    </div>
-                    <div className="h-2 bg-[#F2EEE5] overflow-hidden">
-                      <div
-                        className="h-full bg-[#202D29]"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-
-              <div className="pt-3 border-t border-[#202D29]/10 grid grid-cols-3 gap-2 text-center text-xs tabular-nums">
-                <div className="p-2.5 bg-[#FCFAF6] border border-[#202D29]/10">
-                  <p className="text-[#6F7D70]">Mobile</p>
-                  <p className="font-display text-lg text-[#202D29]">
-                    {metrics.viewportCounts.mobile}
-                  </p>
-                </div>
-                <div className="p-2.5 bg-[#FCFAF6] border border-[#202D29]/10">
-                  <p className="text-[#6F7D70]">Tablet</p>
-                  <p className="font-display text-lg text-[#202D29]">
-                    {metrics.viewportCounts.tablet}
-                  </p>
-                </div>
-                <div className="p-2.5 bg-[#FCFAF6] border border-[#202D29]/10">
-                  <p className="text-[#6F7D70]">Desktop</p>
-                  <p className="font-display text-lg text-[#202D29]">
-                    {metrics.viewportCounts.desktop}
-                  </p>
-                </div>
-              </div>
+        {permissions.canManageEnquiries ? (
+          <button
+            type="button"
+            onClick={() => onNavigateTab('enquiries')}
+            className="text-left bg-white border border-[#202D29]/12 p-4 hover:border-[#A88A5C] transition-colors cursor-pointer"
+          >
+            <div className="flex items-center justify-between text-xs text-[#6F7D70]">
+              <span>Enquiries &amp; WhatsApp Funnel</span>
+              <Inbox className="w-4 h-4 text-[#8C7046]" />
             </div>
-          )}
-        </div>
-
-        <div className="bg-white border border-[#202D29]/12 p-5 space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-[#202D29]/10">
-            <h3 className="font-display text-lg text-[#202D29] inline-flex items-center gap-2">
-              <Server className="w-4 h-4 text-[#8C7046]" />
-              <span>Website Health</span>
-            </h3>
-            <button
-              type="button"
-              onClick={() => void fetchServerHealth()}
-              disabled={healthLoading || !serverToken}
-              aria-label="Refresh system health"
-              className="w-8 h-8 border border-[#202D29]/15 inline-flex items-center justify-center text-[#202D29] hover:border-[#A88A5C] disabled:opacity-40 cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${healthLoading ? 'animate-spin' : ''}`} />
-            </button>
+            <p className="mt-2 font-display text-2xl text-[#202D29] tabular-nums">
+              {metrics.openEnquiries.length} Open / {enquiries.length} Total
+            </p>
+            <p className="mt-1 text-xs text-[#525852] tabular-nums">
+              {metrics.handoffInitiatedCount} WA Handoffs · {metrics.conversionRate}% Converted
+            </p>
+          </button>
+        ) : (
+          <div className="bg-white border border-[#202D29]/12 p-4">
+            <div className="flex items-center justify-between text-xs text-[#6F7D70]">
+              <span>Housekeeping Queue</span>
+              <Sparkles className="w-4 h-4 text-[#8C7046]" />
+            </div>
+            <p className="mt-2 font-display text-2xl text-[#202D29] tabular-nums">
+              {metrics.dirtyRooms.length} Rooms Pending
+            </p>
+            <p className="mt-1 text-xs text-[#525852]">
+              Updated live across all 3 property floors
+            </p>
           </div>
+        )}
 
-          <dl className="space-y-2.5 text-xs">
-            <div className="flex items-center justify-between">
-              <dt className="text-[#6F7D70]">Cloud CMS Stream</dt>
-              <dd className="font-medium text-[#202D29]">
-                {cloudConnected ? 'Connected' : 'Local Mode'}
-              </dd>
+        {permissions.canViewFinancials ? (
+          <button
+            type="button"
+            onClick={() => onNavigateTab('pms')}
+            className="text-left bg-white border border-[#202D29]/12 p-4 hover:border-[#A88A5C] transition-colors cursor-pointer"
+          >
+            <div className="flex items-center justify-between text-xs text-[#6F7D70]">
+              <span>Collected vs Outstanding</span>
+              <CreditCard className="w-4 h-4 text-[#8C7046]" />
             </div>
-            <div className="flex items-center justify-between">
-              <dt className="text-[#6F7D70]">Server API Runtime</dt>
-              <dd className="font-medium text-[#202D29] tabular-nums">
-                {health ? `Healthy (${health.nodeVersion})` : serverToken ? 'Checking...' : 'Static/Token Only'}
-              </dd>
+            <p className="mt-2 font-display text-2xl text-[#202D29] tabular-nums">
+              ₹{metrics.financials.totalCollected.toLocaleString('en-IN')}
+            </p>
+            <p className="mt-1 text-xs text-[#525852] tabular-nums">
+              Pending: ₹{metrics.financials.outstandingReceivables.toLocaleString('en-IN')} ·
+              Realized: ₹{metrics.financials.realizedRevenue.toLocaleString('en-IN')}
+            </p>
+          </button>
+        ) : (
+          <div className="bg-white border border-[#202D29]/12 p-4">
+            <div className="flex items-center justify-between text-xs text-[#6F7D70]">
+              <span>Published Events</span>
+              <CalendarClock className="w-4 h-4 text-[#8C7046]" />
             </div>
-            {health && (
-              <>
-                <div className="flex items-center justify-between">
-                  <dt className="text-[#6F7D70]">Process Uptime</dt>
-                  <dd className="font-medium text-[#202D29] tabular-nums">
-                    {Math.floor(health.uptimeSeconds / 60)}m {health.uptimeSeconds % 60}s
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between">
-                  <dt className="text-[#6F7D70]">Memory RSS</dt>
-                  <dd className="font-medium text-[#202D29] tabular-nums">
-                    {health.memoryRssMb} MB
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between">
-                  <dt className="text-[#6F7D70]">Email Notifications</dt>
-                  <dd className="font-medium text-[#202D29]">
-                    {health.smtpConfigured
-                      ? 'SMTP Active'
-                      : health.resendConfigured
-                        ? 'Resend Active'
-                        : 'WhatsApp Direct'}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between">
-                  <dt className="text-[#6F7D70]">Google Maps API Key</dt>
-                  <dd className="font-medium text-[#202D29]">
-                    {health.googleMapsConfigured ? 'Configured' : 'Interactive Embed Fallback'}
-                  </dd>
-                </div>
-              </>
-            )}
-          </dl>
+            <p className="mt-2 font-display text-2xl text-[#202D29] tabular-nums">
+              {publishedEventsCount} Live Events
+            </p>
+            <p className="mt-1 text-xs text-[#525852]">
+              Managed directly in the Events Manager
+            </p>
+          </div>
+        )}
+
+        <div className="bg-white border border-[#202D29]/12 p-4">
+          <div className="flex items-center justify-between text-xs text-[#6F7D70]">
+            <span>Website Traffic &amp; Leads</span>
+            <Eye className="w-4 h-4 text-[#8C7046]" />
+          </div>
+          <p className="mt-2 font-display text-2xl text-[#202D29] tabular-nums">
+            {metrics.pageViews} Page Views
+          </p>
+          <p className="mt-1 text-xs text-[#525852] tabular-nums">
+            {metrics.whatsappClicks} WA Taps · {metrics.callClicks} Phone Taps
+          </p>
         </div>
       </div>
 
-      {/* GUEST ENQUIRIES INBOX */}
-      <section className="bg-white border border-[#202D29]/12 p-5 space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-[#202D29]/10">
-          <div>
-            <h3 className="font-display text-xl text-[#202D29]">
-              Guest Enquiries Inbox ({filteredEnquiries.length})
-            </h3>
-            <p className="text-xs text-[#6F7D70]">
-              Track room, dining, banquet, and general contact enquiries submitted from the website.
-            </p>
+      {/* Operational Alerts & Today's Front Desk Movement */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="lg:col-span-2 bg-white border border-[#202D29]/12 p-5 space-y-4">
+          <div className="flex items-center justify-between border-b border-[#202D29]/10 pb-3">
+            <div>
+              <h2 className="font-display text-lg text-[#202D29]">
+                Today&apos;s Operations &amp; Alerts
+              </h2>
+              <p className="text-xs text-[#6F7D70] tabular-nums">Date: {metrics.today}</p>
+            </div>
+            {permissions.allowedTabs.includes('pms') && (
+              <button
+                type="button"
+                onClick={() => onNavigateTab('pms')}
+                className="px-3 py-1.5 border border-[#202D29]/20 text-xs font-medium text-[#202D29] hover:border-[#A88A5C] cursor-pointer"
+              >
+                Open PMS Board
+              </button>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={statusFilter}
-              onChange={(e) =>
-                setStatusFilter(e.target.value as 'all' | EnquiryRecord['status'])
-              }
-              className="h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/15 text-xs"
-            >
-              <option value="all">All Statuses</option>
-              <option value="new">New</option>
-              <option value="contacted">Contacted</option>
-              <option value="converted">Converted to PMS</option>
-              <option value="archived">Archived</option>
-            </select>
-
-            <div className="relative min-w-[200px]">
-              <Search className="w-3.5 h-3.5 text-[#6F7D70] absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search guest, phone, ref..."
-                className="w-full h-10 pl-8 pr-3 bg-[#FCFAF6] border border-[#202D29]/15 text-xs"
-              />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="p-3.5 bg-[#FCFAF6] border border-[#202D29]/10">
+              <p className="text-xs text-[#6F7D70]">Scheduled Arrivals Today</p>
+              <p className="mt-1 font-display text-xl text-[#202D29] tabular-nums">
+                {metrics.todayCheckIns.length}
+              </p>
+              <p className="text-[11px] text-[#525852] mt-1">
+                {metrics.todayCheckIns.length > 0
+                  ? metrics.todayCheckIns
+                      .slice(0, 2)
+                      .map((b) => b.guestName)
+                      .join(', ')
+                  : 'No pending arrivals due today'}
+              </p>
             </div>
+
+            <div className="p-3.5 bg-[#FCFAF6] border border-[#202D29]/10">
+              <p className="text-xs text-[#6F7D70]">Departures / Check-Outs Due</p>
+              <p className="mt-1 font-display text-xl text-[#202D29] tabular-nums">
+                {metrics.todayCheckOuts.length}
+              </p>
+              <p className="text-[11px] text-[#525852] mt-1">
+                {metrics.todayCheckOuts.length > 0
+                  ? metrics.todayCheckOuts
+                      .slice(0, 2)
+                      .map((b) => `Rm ${b.roomNumbers.join('/')}`)
+                      .join(', ')
+                  : 'No check-outs scheduled today'}
+              </p>
+            </div>
+
+            <div
+              className={`p-3.5 border ${
+                metrics.expiringHolds.length > 0
+                  ? 'bg-amber-50 border-amber-300'
+                  : 'bg-[#FCFAF6] border-[#202D29]/10'
+              }`}
+            >
+              <p className="text-xs text-[#6F7D70]">Expiring Reservation Holds</p>
+              <p className="mt-1 font-display text-xl text-[#202D29] tabular-nums">
+                {metrics.expiringHolds.length}
+              </p>
+              <p className="text-[11px] text-[#525852] mt-1">
+                {metrics.expiringHolds.length > 0
+                  ? 'Extend or release held rooms in PMS'
+                  : 'All active holds are within time'}
+              </p>
+            </div>
+          </div>
+
+          {/* Dirty Rooms Quick Strip */}
+          <div>
+            <p className="text-xs font-medium text-[#202D29] mb-2">
+              Rooms Awaiting Housekeeping ({metrics.dirtyRooms.length})
+            </p>
+            {metrics.dirtyRooms.length === 0 ? (
+              <p className="text-xs text-[#6F7D70] flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+                <span>All non-occupied rooms are Clean or Inspected.</span>
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {metrics.dirtyRooms.slice(0, 14).map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => onNavigateTab('pms')}
+                    className="px-2.5 py-1 bg-amber-50 border border-amber-300 text-xs font-mono text-amber-900 hover:bg-amber-100 cursor-pointer"
+                  >
+                    Room {r.roomNumber} · {r.housekeeping}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
-        {filteredEnquiries.length === 0 ? (
-          <p className="text-xs text-[#6F7D70] py-6 text-center">
-            {isCloudAuthed
-              ? 'No matching guest enquiries found yet.'
-              : 'Connect Cloud Sync (Google Sign-In) above to inspect incoming guest enquiries.'}
-          </p>
-        ) : (
-          <div className="space-y-3">
-            {filteredEnquiries.map((enq) => {
-              const currentNote =
-                draftNotes[enq.id] !== undefined ? draftNotes[enq.id] : enq.staffNotes;
-              const whatsappHref = buildQuickWhatsAppUrl(
-                `Regarding your ${enq.enquiryType} (${enq.reference}), our reception desk at Hotel Shri Ram International is happy to assist you.`
-              );
-
-              return (
-                <div
-                  key={enq.id}
-                  className="p-4 border border-[#202D29]/12 bg-[#FCFAF6] space-y-3"
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                        <span className="font-mono text-xs font-semibold text-[#202D29]">
-                          {enq.reference}
-                        </span>
-                        <span className="text-xs font-medium text-[#8C7046]">
-                          {enq.enquiryType}
-                        </span>
-                        <span className="text-[11px] text-[#6F7D70] tabular-nums">
-                          {new Date(enq.createdAt).toLocaleString('en-IN', {
-                            day: '2-digit',
-                            month: 'short',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                      </div>
-                      <p className="font-display text-lg text-[#202D29] mt-1">
-                        {enq.fullName}{' '}
-                        <span className="font-sans text-xs text-[#525852] tabular-nums">
-                          · {enq.mobileNumber}
-                          {enq.email ? ` · ${enq.email}` : ''}
-                        </span>
-                      </p>
-                    </div>
-
-                    <select
-                      aria-label={`Status for ${enq.reference}`}
-                      value={enq.status}
-                      disabled={savingEnquiryId === enq.id}
-                      onChange={(e) =>
-                        void handleUpdateEnquiry(
-                          enq,
-                          e.target.value as EnquiryRecord['status'],
-                          currentNote
-                        )
-                      }
-                      className="h-9 px-2.5 bg-white border border-[#202D29]/20 text-xs font-medium"
-                    >
-                      <option value="new">New</option>
-                      <option value="contacted">Contacted</option>
-                      <option value="converted">Converted</option>
-                      <option value="archived">Archived</option>
-                    </select>
-                  </div>
-
-                  <p className="text-xs sm:text-sm text-[#242724] leading-relaxed">
-                    {enq.summary}
-                  </p>
-
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-[#202D29]/10">
-                    <input
-                      type="text"
-                      value={currentNote}
-                      onChange={(e) =>
-                        setDraftNotes((prev) => ({ ...prev, [enq.id]: e.target.value }))
-                      }
-                      placeholder="Add reception follow-up note..."
-                      className="flex-1 h-9 px-3 bg-white border border-[#202D29]/15 text-xs"
-                    />
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={savingEnquiryId === enq.id}
-                        onClick={() =>
-                          void handleUpdateEnquiry(enq, enq.status, currentNote)
-                        }
-                        className="min-h-[36px] px-3 py-1.5 bg-[#202D29] text-[#FCFAF6] text-xs font-medium cursor-pointer"
-                      >
-                        Save Note
-                      </button>
-                      <a
-                        href={whatsappHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="min-h-[36px] px-3 py-1.5 border border-[#202D29]/20 bg-white text-xs font-medium text-[#202D29] inline-flex items-center gap-1 hover:border-[#A88A5C]"
-                      >
-                        <span>WhatsApp</span>
-                        <ArrowUpRight className="w-3.5 h-3.5" />
-                      </a>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await handleUpdateEnquiry(enq, 'converted', currentNote);
-                          onConvertEnquiryToPms(enq);
-                        }}
-                        className="min-h-[36px] px-3 py-1.5 bg-[#A88A5C] text-[#FCFAF6] text-xs font-medium inline-flex items-center gap-1 hover:bg-[#94774A] cursor-pointer"
-                      >
-                        <CalendarPlus className="w-3.5 h-3.5" />
-                        <span>Convert to PMS</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+        {/* Device Mix & Top Routes */}
+        <div className="bg-white border border-[#202D29]/12 p-5 space-y-5">
+          <div>
+            <h2 className="font-display text-lg text-[#202D29] pb-2 border-b border-[#202D29]/10">
+              Visitor Devices &amp; Pages
+            </h2>
+            <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+              <div className="p-2.5 bg-[#FCFAF6] border border-[#202D29]/10">
+                <Smartphone className="w-4 h-4 mx-auto text-[#8C7046]" />
+                <p className="text-xs text-[#6F7D70] mt-1">Mobile</p>
+                <p className="font-mono text-sm font-semibold text-[#202D29] tabular-nums">
+                  {metrics.deviceCounts.mobile}
+                </p>
+              </div>
+              <div className="p-2.5 bg-[#FCFAF6] border border-[#202D29]/10">
+                <Tablet className="w-4 h-4 mx-auto text-[#8C7046]" />
+                <p className="text-xs text-[#6F7D70] mt-1">Tablet</p>
+                <p className="font-mono text-sm font-semibold text-[#202D29] tabular-nums">
+                  {metrics.deviceCounts.tablet}
+                </p>
+              </div>
+              <div className="p-2.5 bg-[#FCFAF6] border border-[#202D29]/10">
+                <Monitor className="w-4 h-4 mx-auto text-[#8C7046]" />
+                <p className="text-xs text-[#6F7D70] mt-1">Desktop</p>
+                <p className="font-mono text-sm font-semibold text-[#202D29] tabular-nums">
+                  {metrics.deviceCounts.desktop}
+                </p>
+              </div>
+            </div>
           </div>
-        )}
-      </section>
+
+          <div>
+            <p className="text-xs font-medium text-[#202D29] mb-2">Most Visited Pages</p>
+            {metrics.topRoutes.length === 0 ? (
+              <p className="text-xs text-[#6F7D70]">
+                Page-view telemetry will populate as guests browse the site.
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {metrics.topRoutes.map(([routePath, count]) => (
+                  <div
+                    key={routePath}
+                    className="flex items-center justify-between text-xs py-1 border-b border-[#202D29]/8 last:border-b-0"
+                  >
+                    <span className="font-mono text-[#242724] truncate">{routePath}</span>
+                    <span className="font-mono text-[#6F7D70] tabular-nums">{count}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* System & Cloud Runtime Diagnostics */}
+      <div className="bg-white border border-[#202D29]/12 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#202D29]/10">
+          <div className="flex items-center gap-2">
+            <Server className="w-4 h-4 text-[#8C7046]" />
+            <h2 className="font-display text-lg text-[#202D29]">
+              Runtime &amp; Cloud Sync Diagnostics
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadHealth()}
+            disabled={healthLoading}
+            className="px-3 py-1.5 border border-[#202D29]/20 text-xs text-[#202D29] hover:border-[#A88A5C] inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${healthLoading ? 'animate-spin' : ''}`} />
+            <span>Refresh Check</span>
+          </button>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="p-3 bg-[#FCFAF6] border border-[#202D29]/10">
+            <p className="text-[#6F7D70]">Network &amp; Firestore Stream</p>
+            <p className="mt-1 font-medium text-[#202D29]">
+              {isOnline ? 'Online' : 'Offline'} · {isCloudAuthed ? 'Cloud Authed' : 'Read-Only'}
+            </p>
+            <p className="text-[11px] text-[#6F7D70] mt-0.5 truncate tabular-nums">
+              {lastSyncAt ? `Last sync: ${new Date(lastSyncAt).toLocaleTimeString()}` : 'Waiting'}
+            </p>
+          </div>
+
+          <div className="p-3 bg-[#FCFAF6] border border-[#202D29]/10">
+            <p className="text-[#6F7D70]">Server Runtime</p>
+            <p className="mt-1 font-medium text-[#202D29]">
+              {health ? `${health.runtime} (${health.nodeVersion || 'node'})` : 'Checking...'}
+            </p>
+            <p className="text-[11px] text-[#6F7D70] mt-0.5">
+              {health?.ephemeralFilesystem
+                ? 'Serverless FS (Media uses Firebase Storage)'
+                : 'Persistent Node server FS'}
+            </p>
+          </div>
+
+          <div className="p-3 bg-[#FCFAF6] border border-[#202D29]/10">
+            <p className="text-[#6F7D70]">Email Notifications</p>
+            <p className="mt-1 font-medium text-[#202D29]">
+              {health?.smtpConfigured || health?.emailConfigured
+                ? 'Resend / SMTP Active'
+                : 'WhatsApp + Cloud Inbox Primary'}
+            </p>
+            <p className="text-[11px] text-[#6F7D70] mt-0.5">
+              Reception alerts route to Cloud Enquiries Inbox
+            </p>
+          </div>
+
+          <div className="p-3 bg-[#FCFAF6] border border-[#202D29]/10">
+            <p className="text-[#6F7D70]">Direct Reception Channel</p>
+            <p className="mt-1 font-medium text-[#202D29] flex items-center gap-1.5 tabular-nums">
+              <PhoneCall className="w-3.5 h-3.5 text-[#8C7046]" />
+              <span>{settings.mobileDisplay}</span>
+            </p>
+            <p className="text-[11px] text-[#6F7D70] mt-0.5">
+              WhatsApp digits: +{settings.whatsappDigits}
+            </p>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

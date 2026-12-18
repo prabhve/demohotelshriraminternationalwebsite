@@ -1,304 +1,473 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   collection,
-  deleteDoc,
-  doc,
   limit,
   onSnapshot,
   query,
-  serverTimestamp,
-  setDoc,
 } from 'firebase/firestore';
 import {
+  AlertTriangle,
+  BarChart3,
   BedDouble,
-  CalendarPlus,
-  Check,
-  Edit3,
-  Loader2,
+  Calendar,
+  CalendarRange,
+  CheckCircle2,
+  ClipboardList,
+  CreditCard,
+  Download,
+  LogIn,
+  LogOut,
   Plus,
+  Printer,
+  RefreshCw,
   Search,
   Sparkles,
-  Trash2,
   X,
+  XCircle,
 } from 'lucide-react';
-import { auth, db, handleFirestoreError, OperationType } from '../../lib/firebase';
+import { db } from '../../lib/firebase';
 import { useSiteContent } from '../../context/SiteContentContext';
+import {
+  addExtraChargeTransaction,
+  addPaymentTransaction,
+  buildCanonical40Rooms,
+  cancelBookingTransaction,
+  checkInBookingTransaction,
+  checkOutBookingTransaction,
+  computeBookingFinancials,
+  computeFinancialAnalytics,
+  datesOverlap,
+  extendOrReleaseHoldTransaction,
+  findRoomConflicts,
+  getHoldExpiryState,
+  initializeRoomsInFirestore,
+  isActiveOccupancyStatus,
+  saveBookingTransaction,
+  updateRoomOperationalState,
+} from '../../services/pmsService';
+import type { RolePermissions } from '../../utils/rbac';
 import type {
   EnquiryRecord,
   PmsBookingRecord,
+  PmsBookingStatus,
   PmsHousekeepingStatus,
+  PmsPaymentEntry,
   PmsRoomRecord,
   PmsRoomStatus,
+  StaffRole,
 } from '../../types/admin';
 
-const LOCAL_ROOMS_KEY = 'sri_pms_rooms_local_v1';
-const LOCAL_BOOKINGS_KEY = 'sri_pms_bookings_local_v1';
-
-function buildInitial40Rooms(defaultTariff: number, category: string): PmsRoomRecord[] {
-  const rooms: PmsRoomRecord[] = [];
-  const floorSpecs = [
-    { floor: 1, start: 101, count: 14 },
-    { floor: 2, start: 201, count: 13 },
-    { floor: 3, start: 301, count: 13 },
-  ];
-  for (const spec of floorSpecs) {
-    for (let i = 0; i < spec.count; i++) {
-      const roomNumber = String(spec.start + i);
-      rooms.push({
-        id: `room-${roomNumber}`,
-        roomNumber,
-        floor: spec.floor,
-        category,
-        status: 'Available',
-        housekeeping: 'Clean',
-        tariff: defaultTariff,
-        currentGuestName: '',
-        currentBookingId: '',
-        notes: '',
-      });
-    }
-  }
-  return rooms;
-}
-
-const ROOM_STATUS_STYLE: Record<PmsRoomStatus, string> = {
-  Available: 'bg-emerald-50 border-emerald-300 text-emerald-900',
-  Occupied: 'bg-[#202D29] border-[#202D29] text-[#FCFAF6]',
-  Reserved: 'bg-amber-50 border-amber-300 text-amber-900',
-  Housekeeping: 'bg-sky-50 border-sky-300 text-sky-900',
-  Maintenance: 'bg-red-50 border-red-300 text-red-900',
-};
-
-export interface PmsTabProps {
+interface PmsTabProps {
   isCloudAuthed: boolean;
+  actorEmail: string;
+  actorRole: StaffRole;
+  permissions: RolePermissions;
   prefillEnquiry: EnquiryRecord | null;
   onClearPrefill: () => void;
 }
 
-export function PmsTab({ isCloudAuthed, prefillEnquiry, onClearPrefill }: PmsTabProps) {
+function addDaysIso(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+const ROOM_STATUS_STYLE: Record<PmsRoomStatus, string> = {
+  Available: 'bg-emerald-50 border-emerald-200 text-emerald-950',
+  Occupied: 'bg-[#202D29] border-[#202D29] text-[#FCFAF6]',
+  Reserved: 'bg-amber-50 border-amber-300 text-amber-950',
+  Housekeeping: 'bg-sky-50 border-sky-200 text-sky-950',
+  Maintenance: 'bg-red-50 border-red-200 text-red-950',
+};
+
+export function PmsTab({
+  isCloudAuthed,
+  actorEmail,
+  actorRole,
+  permissions,
+  prefillEnquiry,
+  onClearPrefill,
+}: PmsTabProps) {
   const { settings } = useSiteContent();
-  const [subView, setSubView] = useState<'rooms' | 'bookings'>(
-    prefillEnquiry ? 'bookings' : 'rooms'
+
+  const [subTab, setSubTab] = useState<'rooms' | 'bookings' | 'analytics'>('rooms');
+
+  const [rooms, setRooms] = useState<PmsRoomRecord[]>(() =>
+    buildCanonical40Rooms(settings.defaultRoomTariff)
   );
+  const [roomsExistInCloud, setRoomsExistInCloud] = useState(false);
+  const [bookings, setBookings] = useState<PmsBookingRecord[]>([]);
+  const [syncError, setSyncError] = useState('');
+  const [actionNotice, setActionNotice] = useState('');
 
-  const [rooms, setRooms] = useState<PmsRoomRecord[]>(() => {
-    try {
-      const raw = window.localStorage.getItem(LOCAL_ROOMS_KEY);
-      if (raw) return JSON.parse(raw) as PmsRoomRecord[];
-    } catch {
-      // ignore
-    }
-    return buildInitial40Rooms(settings.defaultRoomTariff, settings.roomCategory);
-  });
+  // Room Board Filters + Date Range Availability Checker
+  const [floorFilter, setFloorFilter] = useState<'all' | 1 | 2 | 3>('all');
+  const [roomStatusFilter, setRoomStatusFilter] = useState<string>('all');
+  const [availFrom, setAvailFrom] = useState('');
+  const [availTo, setAvailTo] = useState('');
 
-  const [bookings, setBookings] = useState<PmsBookingRecord[]>(() => {
-    try {
-      const raw = window.localStorage.getItem(LOCAL_BOOKINGS_KEY);
-      if (raw) return JSON.parse(raw) as PmsBookingRecord[];
-    } catch {
-      // ignore
-    }
-    return [];
-  });
+  // Bookings Filters
+  const [bookingSearch, setBookingSearch] = useState('');
+  const [bookingStatusFilter, setBookingStatusFilter] = useState<string>('active');
 
-  const [floorFilter, setFloorFilter] = useState<number | 'all'>('all');
-  const [statusFilter, setStatusFilter] = useState<PmsRoomStatus | 'all'>('all');
-  const [roomSearch, setRoomSearch] = useState('');
-  const [editingRoom, setEditingRoom] = useState<PmsRoomRecord | null>(null);
-  const [seedingRooms, setSeedingRooms] = useState(false);
+  // Room Detail Drawer
+  const [selectedRoom, setSelectedRoom] = useState<PmsRoomRecord | null>(null);
+  const [roomStatusEdit, setRoomStatusEdit] = useState<PmsRoomStatus>('Available');
+  const [roomHkEdit, setRoomHkEdit] = useState<PmsHousekeepingStatus>('Clean');
+  const [roomTariffEdit, setRoomTariffEdit] = useState<number>(2200);
+  const [roomNotesEdit, setRoomNotesEdit] = useState('');
+  const [savingRoom, setSavingRoom] = useState(false);
 
+  // Create / Edit Booking Modal
   const [bookingModalOpen, setBookingModalOpen] = useState(false);
-  const [editingBookingId, setEditingBookingId] = useState<string | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState('');
-
-  // Booking form state
-  const today = new Date().toISOString().split('T')[0];
-  const tomorrow = new Date(Date.now() + 86400000).toISOString().split('T')[0];
+  const [editingBooking, setEditingBooking] = useState<PmsBookingRecord | null>(null);
   const [bKind, setBKind] = useState<PmsBookingRecord['bookingKind']>('Room Stay');
+  const [bSource, setBSource] =
+    useState<NonNullable<PmsBookingRecord['bookingSource']>>('Walk-In');
   const [bGuestName, setBGuestName] = useState('');
   const [bGuestPhone, setBGuestPhone] = useState('');
   const [bGuestEmail, setBGuestEmail] = useState('');
+  const [bCheckIn, setBCheckIn] = useState(() => addDaysIso(0));
+  const [bCheckOut, setBCheckOut] = useState(() => addDaysIso(1));
   const [bRooms, setBRooms] = useState<string[]>([]);
-  const [bCheckIn, setBCheckIn] = useState(today);
-  const [bCheckOut, setBCheckOut] = useState(tomorrow);
   const [bGuestsCount, setBGuestsCount] = useState(2);
-  const [bStatus, setBStatus] = useState<PmsBookingRecord['status']>('Confirmed');
-  const [bTotal, setBTotal] = useState(settings.defaultRoomTariff);
-  const [bPaid, setBPaid] = useState(0);
+  const [bRate, setBRate] = useState(settings.defaultRoomTariff || 2200);
+  const [bDiscount, setBDiscount] = useState(0);
+  const [bAdvance, setBAdvance] = useState(0);
+  const [bAdvanceMethod, setBAdvanceMethod] = useState<PmsPaymentEntry['method']>('UPI');
+  const [bStatus, setBStatus] = useState<PmsBookingStatus>('Reserved');
+  const [bHoldDate, setBHoldDate] = useState('');
+  const [bHoldTime, setBHoldTime] = useState('18:00');
   const [bNotes, setBNotes] = useState('');
+  const [sourceEnquiryId, setSourceEnquiryId] = useState<string | undefined>(undefined);
+  const [sourceEnquiryRef, setSourceEnquiryRef] = useState<string | undefined>(undefined);
+  const [savingBooking, setSavingBooking] = useState(false);
 
+  // Guest Folio Drawer
+  const [folioBooking, setFolioBooking] = useState<PmsBookingRecord | null>(null);
+  const [newChargeLabel, setNewChargeLabel] = useState('');
+  const [newChargeAmt, setNewChargeAmt] = useState('');
+  const [newPayAmt, setNewPayAmt] = useState('');
+  const [newPayMethod, setNewPayMethod] = useState<PmsPaymentEntry['method']>('UPI');
+  const [newPayNote, setNewPayNote] = useState('');
+  const [cancelReason, setCancelReason] = useState('');
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [extendHoldDate, setExtendHoldDate] = useState('');
+  const [extendHoldTime, setExtendHoldTime] = useState('18:00');
+  const [folioBusy, setFolioBusy] = useState(false);
+
+  // Analytics date range
+  const [anaFrom, setAnaFrom] = useState('');
+  const [anaTo, setAnaTo] = useState('');
+
+  // Ensure legacy localStorage PII keys are purged on mount
+  useEffect(() => {
+    try {
+      window.localStorage.removeItem('sri_pms_rooms_local_v1');
+      window.localStorage.removeItem('sri_pms_bookings_local_v1');
+    } catch {
+      // Ignore storage restrictions
+    }
+  }, []);
+
+  // Firestore real-time subscriptions
   useEffect(() => {
     if (!isCloudAuthed) return;
+
     const unsubRooms = onSnapshot(
       query(collection(db, 'pms_rooms'), limit(60)),
       (snap) => {
-        if (!snap.empty) {
-          const next: PmsRoomRecord[] = [];
-          snap.forEach((d) => {
-            const data = d.data() as Omit<PmsRoomRecord, 'id'>;
-            next.push({ id: d.id, ...data });
-          });
-          next.sort((a, b) => a.roomNumber.localeCompare(b.roomNumber));
-          setRooms(next);
+        if (snap.empty) {
+          setRoomsExistInCloud(false);
+          setRooms(buildCanonical40Rooms(settings.defaultRoomTariff));
+          return;
         }
-      },
-      () => {}
-    );
-    const unsubBookings = onSnapshot(
-      query(collection(db, 'pms_bookings'), limit(120)),
-      (snap) => {
-        const next: PmsBookingRecord[] = [];
-        snap.forEach((d) => {
-          const data = d.data() as Omit<PmsBookingRecord, 'id'>;
-          next.push({ id: d.id, ...data });
+        setRoomsExistInCloud(true);
+        const list: PmsRoomRecord[] = [];
+        snap.forEach((docSnap) => {
+          list.push({ id: docSnap.id, ...(docSnap.data() as Omit<PmsRoomRecord, 'id'>) });
         });
-        next.sort((a, b) => (b.checkInDate || '').localeCompare(a.checkInDate || ''));
-        setBookings(next);
+        list.sort((a, b) => a.roomNumber.localeCompare(b.roomNumber, undefined, { numeric: true }));
+        setRooms(list);
       },
-      () => {}
+      (err) => setSyncError(err.message)
     );
+
+    let unsubBookings = () => {};
+    if (permissions.canManageBookings) {
+      unsubBookings = onSnapshot(
+        query(collection(db, 'pms_bookings'), limit(300)),
+        (snap) => {
+          const list: PmsBookingRecord[] = [];
+          snap.forEach((docSnap) => {
+            list.push({ id: docSnap.id, ...(docSnap.data() as Omit<PmsBookingRecord, 'id'>) });
+          });
+          list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          setBookings(list);
+          setFolioBooking((prev) => (prev ? list.find((b) => b.id === prev.id) || null : null));
+        },
+        (err) => setSyncError(err.message)
+      );
+    }
+
     return () => {
       unsubRooms();
       unsubBookings();
     };
-  }, [isCloudAuthed]);
+  }, [isCloudAuthed, permissions.canManageBookings, settings.defaultRoomTariff]);
 
-  // Handle Convert from Guest Enquiry prefill
+  // Handle prefill when converting from Enquiries Inbox
   useEffect(() => {
-    if (!prefillEnquiry) return;
-    setSubView('bookings');
-    setEditingBookingId(null);
+    if (!prefillEnquiry || !permissions.canManageBookings) return;
+    setEditingBooking(null);
     setBKind(
-      prefillEnquiry.enquiryType.toLowerCase().includes('banquet')
+      prefillEnquiry.enquiryType.includes('Banquet')
         ? 'Banquet Event'
-        : prefillEnquiry.enquiryType.toLowerCase().includes('group')
+        : prefillEnquiry.enquiryType.includes('Corporate') ||
+            prefillEnquiry.enquiryType.includes('Group')
           ? 'Corporate Group'
           : 'Room Stay'
     );
-    setBGuestName(prefillEnquiry.fullName);
-    setBGuestPhone(prefillEnquiry.mobileNumber);
+    setBSource('Website Enquiry');
+    setBGuestName(prefillEnquiry.fullName || '');
+    setBGuestPhone(prefillEnquiry.mobileNumber || '');
     setBGuestEmail(prefillEnquiry.email || '');
+    setBCheckIn(prefillEnquiry.checkInDate || prefillEnquiry.eventDate || addDaysIso(0));
+    setBCheckOut(prefillEnquiry.checkOutDate || addDaysIso(1));
     setBRooms([]);
-    setBCheckIn(today);
-    setBCheckOut(tomorrow);
-    setBGuestsCount(2);
-    setBStatus('Confirmed');
-    setBTotal(settings.defaultRoomTariff);
-    setBPaid(0);
-    setBNotes(`Converted from ${prefillEnquiry.reference}: ${prefillEnquiry.summary}`);
+    setBGuestsCount((prefillEnquiry.adults || 2) + (prefillEnquiry.children || 0));
+    setBRate(settings.defaultRoomTariff || 2200);
+    setBDiscount(0);
+    setBAdvance(0);
+    setBStatus('Reserved');
+    setBHoldDate(addDaysIso(0));
+    setBHoldTime('18:00');
+    setBNotes(prefillEnquiry.summary || '');
+    setSourceEnquiryId(prefillEnquiry.id);
+    setSourceEnquiryRef(prefillEnquiry.reference);
     setBookingModalOpen(true);
+    setSubTab('bookings');
     onClearPrefill();
-  }, [prefillEnquiry, onClearPrefill, settings.defaultRoomTariff, today, tomorrow]);
+  }, [onClearPrefill, permissions.canManageBookings, prefillEnquiry, settings.defaultRoomTariff]);
 
-  const persistRoomsLocal = (next: PmsRoomRecord[]) => {
-    setRooms(next);
+  const handleInitializeRooms = async () => {
+    setSyncError('');
     try {
-      window.localStorage.setItem(LOCAL_ROOMS_KEY, JSON.stringify(next));
-    } catch {
-      // ignore
+      await initializeRoomsInFirestore(
+        buildCanonical40Rooms(settings.defaultRoomTariff || 2200),
+        actorEmail,
+        actorRole
+      );
+      setActionNotice('Initialized all 40 canonical rooms (101–114, 201–213, 301–313) in Cloud PMS.');
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Room initialization failed.');
     }
   };
 
-  const persistBookingsLocal = (next: PmsBookingRecord[]) => {
-    setBookings(next);
-    try {
-      window.localStorage.setItem(LOCAL_BOOKINGS_KEY, JSON.stringify(next));
-    } catch {
-      // ignore
-    }
-  };
-
-  const saveRoomRecord = async (updated: PmsRoomRecord) => {
-    const nextList = rooms.map((r) => (r.id === updated.id ? updated : r));
-    persistRoomsLocal(nextList);
-
-    if (auth.currentUser) {
-      const { id: _id, ...roomPayload } = updated;
-      try {
-        await setDoc(doc(db, 'pms_rooms', updated.id), {
-          ...roomPayload,
-          updatedBy: auth.currentUser.uid,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `pms_rooms/${updated.id}`);
+  const busyRoomNumbersInRange = useMemo(() => {
+    if (!availFrom || !availTo || availFrom >= availTo) return new Set<string>();
+    const busy = new Set<string>();
+    for (const b of bookings) {
+      if (!isActiveOccupancyStatus(b.status)) continue;
+      if (datesOverlap(availFrom, availTo, b.checkInDate, b.checkOutDate)) {
+        for (const rNo of b.roomNumbers) busy.add(rNo);
       }
     }
+    return busy;
+  }, [availFrom, availTo, bookings]);
+
+  const filteredRooms = useMemo(() => {
+    return rooms.filter((r) => {
+      if (floorFilter !== 'all' && r.floor !== floorFilter) return false;
+      if (roomStatusFilter === 'dirty') {
+        return r.housekeeping === 'Needs Cleaning' || r.status === 'Housekeeping';
+      }
+      if (roomStatusFilter !== 'all' && r.status !== roomStatusFilter) return false;
+      return true;
+    });
+  }, [floorFilter, roomStatusFilter, rooms]);
+
+  const roomStats = useMemo(
+    () => ({
+      total: rooms.length,
+      available: rooms.filter((r) => r.status === 'Available').length,
+      occupied: rooms.filter((r) => r.status === 'Occupied').length,
+      reserved: rooms.filter((r) => r.status === 'Reserved').length,
+      housekeeping: rooms.filter(
+        (r) => r.status === 'Housekeeping' || r.housekeeping === 'Needs Cleaning'
+      ).length,
+      maintenance: rooms.filter((r) => r.status === 'Maintenance').length,
+    }),
+    [rooms]
+  );
+
+  const openRoomDrawer = (room: PmsRoomRecord) => {
+    setSelectedRoom(room);
+    setRoomStatusEdit(room.status);
+    setRoomHkEdit(room.housekeeping);
+    setRoomTariffEdit(room.tariff);
+    setRoomNotesEdit(room.notes || '');
+    setSyncError('');
   };
 
-  const handleSeedAll40Rooms = async () => {
-    setSeedingRooms(true);
-    const fresh = buildInitial40Rooms(settings.defaultRoomTariff, settings.roomCategory);
-    persistRoomsLocal(fresh);
+  const handleSaveRoom = async () => {
+    if (!selectedRoom || savingRoom) return;
+    setSavingRoom(true);
+    setSyncError('');
     try {
-      if (auth.currentUser) {
-        for (const room of fresh) {
-          const { id: _id, ...roomPayload } = room;
-          await setDoc(doc(db, 'pms_rooms', room.id), {
-            ...roomPayload,
-            updatedBy: auth.currentUser.uid,
-            updatedAt: serverTimestamp(),
-          });
-        }
-        setNotice('All 40 rooms (101–114, 201–213, 301–313) synced to Cloud PMS.');
-      } else {
-        setNotice('40-room roster initialized locally. Sign in with Google to sync to Cloud.');
-      }
+      await updateRoomOperationalState({
+        room: selectedRoom,
+        nextStatus: roomStatusEdit,
+        nextHousekeeping: roomHkEdit,
+        nextTariff: permissions.isHousekeepingOnly ? selectedRoom.tariff : roomTariffEdit,
+        nextNotes: roomNotesEdit,
+        activeBookings: bookings,
+        actorEmail,
+        actorRole,
+      });
+      setActionNotice(`Updated Room ${selectedRoom.roomNumber}.`);
+      setSelectedRoom(null);
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Room update failed.');
     } finally {
-      setSeedingRooms(false);
+      setSavingRoom(false);
     }
   };
 
-  const openNewBooking = () => {
-    setEditingBookingId(null);
+  const openNewBookingModal = (preselectRoomNo?: string) => {
+    setEditingBooking(null);
     setBKind('Room Stay');
+    setBSource('Walk-In');
     setBGuestName('');
     setBGuestPhone('');
     setBGuestEmail('');
-    setBRooms([]);
-    setBCheckIn(today);
-    setBCheckOut(tomorrow);
+    setBCheckIn(addDaysIso(0));
+    setBCheckOut(addDaysIso(1));
+    setBRooms(preselectRoomNo ? [preselectRoomNo] : []);
     setBGuestsCount(2);
-    setBStatus('Confirmed');
-    setBTotal(settings.defaultRoomTariff);
-    setBPaid(0);
+    setBRate(settings.defaultRoomTariff || 2200);
+    setBDiscount(0);
+    setBAdvance(0);
+    setBStatus('Reserved');
+    setBHoldDate(addDaysIso(0));
+    setBHoldTime('18:00');
     setBNotes('');
+    setSourceEnquiryId(undefined);
+    setSourceEnquiryRef(undefined);
+    setSyncError('');
     setBookingModalOpen(true);
   };
 
-  const openEditBooking = (booking: PmsBookingRecord) => {
-    setEditingBookingId(booking.id);
+  const openEditBookingModal = (booking: PmsBookingRecord) => {
+    setEditingBooking(booking);
     setBKind(booking.bookingKind);
+    setBSource(booking.bookingSource || 'Walk-In');
     setBGuestName(booking.guestName);
     setBGuestPhone(booking.guestPhone);
-    setBGuestEmail(booking.guestEmail);
-    setBRooms(booking.roomNumbers || []);
+    setBGuestEmail(booking.guestEmail || '');
     setBCheckIn(booking.checkInDate);
     setBCheckOut(booking.checkOutDate);
+    setBRooms([...booking.roomNumbers]);
     setBGuestsCount(booking.guestsCount);
+    setBRate(booking.nightlyRate);
+    setBDiscount(booking.discountAmount || 0);
+    setBAdvance(booking.advanceAmount || 0);
     setBStatus(booking.status);
-    setBTotal(booking.totalAmount);
-    setBPaid(booking.paidAmount);
-    setBNotes(booking.notes);
+    setBHoldDate(booking.holdUntilDate || '');
+    setBHoldTime(booking.holdUntilTime || '18:00');
+    setBNotes(booking.notes || '');
+    setSourceEnquiryId(booking.sourceEnquiryId);
+    setSourceEnquiryRef(booking.sourceEnquiryRef);
+    setSyncError('');
     setBookingModalOpen(true);
   };
+
+  const modalConflicts = useMemo(() => {
+    if (!bookingModalOpen || bRooms.length === 0 || !isActiveOccupancyStatus(bStatus)) return [];
+    return findRoomConflicts({
+      rooms,
+      bookings,
+      requestedRooms: bRooms,
+      checkInDate: bCheckIn,
+      checkOutDate: bCheckOut,
+      excludeBookingId: editingBooking?.id,
+    });
+  }, [bCheckIn, bCheckOut, bRooms, bStatus, bookingModalOpen, bookings, editingBooking?.id, rooms]);
+
+  const modalPreviewFinancials = useMemo(() => {
+    return computeBookingFinancials({
+      checkInDate: bCheckIn,
+      checkOutDate: bCheckOut,
+      roomCount: Math.max(1, bRooms.length),
+      nightlyRate: bRate,
+      extraCharges: editingBooking?.extraCharges,
+      extraChargesAmountOverride: editingBooking?.extraChargesAmount || 0,
+      discountAmount: bDiscount,
+      payments: editingBooking
+        ? editingBooking.payments
+        : bAdvance > 0
+          ? [
+              {
+                id: 'adv',
+                amount: bAdvance,
+                method: bAdvanceMethod,
+                recordedBy: actorEmail,
+                recordedAt: new Date().toISOString(),
+              },
+            ]
+          : [],
+      paidAmountOverride: editingBooking ? editingBooking.paidAmount : bAdvance,
+    });
+  }, [actorEmail, bAdvance, bAdvanceMethod, bCheckIn, bCheckOut, bDiscount, bRate, bRooms.length, editingBooking]);
 
   const handleSaveBooking = async (e: FormEvent) => {
     e.preventDefault();
-    if (!bGuestName.trim() || !bGuestPhone.trim()) return;
-    setSaving(true);
+    if (savingBooking) return;
+    setSyncError('');
+
+    if (bGuestName.trim().length < 2) {
+      setSyncError('Guest name must be at least 2 characters.');
+      return;
+    }
+    if (bGuestPhone.trim().length < 6) {
+      setSyncError('Enter a valid guest phone number.');
+      return;
+    }
+    if (bCheckOut <= bCheckIn) {
+      setSyncError('Check-out date must be after check-in date.');
+      return;
+    }
+    if (modalConflicts.length > 0) {
+      setSyncError(modalConflicts[0]);
+      return;
+    }
+
+    setSavingBooking(true);
     try {
-      const id = editingBookingId || `bk-${Date.now()}`;
-      const existing = bookings.find((b) => b.id === id);
-      const paymentStatus: PmsBookingRecord['paymentStatus'] =
-        bPaid <= 0 ? 'Unpaid' : bPaid >= bTotal ? 'Paid' : 'Partial';
+      const id = editingBooking?.id || `bkg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const reference =
+        editingBooking?.reference || `PMS-${String(Date.now()).slice(-6)}`;
+
+      const initialPayments: PmsPaymentEntry[] = editingBooking?.payments
+        ? editingBooking.payments
+        : bAdvance > 0
+          ? [
+              {
+                id: `pay-${Date.now()}`,
+                amount: bAdvance,
+                method: bAdvanceMethod,
+                note: 'Advance at booking creation',
+                recordedBy: actorEmail,
+                recordedAt: new Date().toISOString(),
+              },
+            ]
+          : [];
+
       const record: PmsBookingRecord = {
         id,
-        reference:
-          existing?.reference || `PMS-${new Date().getFullYear().toString().slice(-2)}${String(Date.now()).slice(-5)}`,
+        reference,
         bookingKind: bKind,
+        bookingSource: bSource,
         guestName: bGuestName.trim(),
         guestPhone: bGuestPhone.trim(),
         guestEmail: bGuestEmail.trim(),
@@ -306,749 +475,1366 @@ export function PmsTab({ isCloudAuthed, prefillEnquiry, onClearPrefill }: PmsTab
         checkInDate: bCheckIn,
         checkOutDate: bCheckOut,
         guestsCount: bGuestsCount,
+        nights: modalPreviewFinancials.nights,
+        nightlyRate: modalPreviewFinancials.nightlyRate,
+        baseAmount: modalPreviewFinancials.baseAmount,
+        extraChargesAmount: modalPreviewFinancials.extraChargesAmount,
+        discountAmount: modalPreviewFinancials.discountAmount,
+        totalAmount: modalPreviewFinancials.totalAmount,
+        advanceAmount: editingBooking ? editingBooking.advanceAmount : bAdvance,
+        paidAmount: modalPreviewFinancials.paidAmount,
+        balanceAmount: modalPreviewFinancials.balanceAmount,
+        paymentStatus: modalPreviewFinancials.paymentStatus,
+        payments: initialPayments,
+        extraCharges: editingBooking?.extraCharges || [],
         status: bStatus,
-        totalAmount: Number(bTotal) || 0,
-        paidAmount: Number(bPaid) || 0,
-        paymentStatus,
-        notes: bNotes.trim(),
-        createdAt: existing?.createdAt || new Date().toISOString(),
+        holdUntilDate:
+          bStatus === 'Reserved' || bStatus === 'Pending' ? bHoldDate : '',
+        holdUntilTime:
+          bStatus === 'Reserved' || bStatus === 'Pending' ? bHoldTime : '',
+        ...(sourceEnquiryId ? { sourceEnquiryId } : {}),
+        ...(sourceEnquiryRef ? { sourceEnquiryRef } : {}),
+        notes: bNotes.trim().slice(0, 600),
       };
 
-      const nextBookings = existing
-        ? bookings.map((b) => (b.id === id ? record : b))
-        : [record, ...bookings];
-      persistBookingsLocal(nextBookings);
+      await saveBookingTransaction({
+        booking: record,
+        existingBooking: editingBooking,
+        allRooms: rooms,
+        allBookings: bookings,
+        actorEmail,
+        actorRole,
+        sourceEnquiryId: editingBooking ? undefined : sourceEnquiryId,
+      });
 
-      if (auth.currentUser) {
-        const { id: _id, ...bookingPayload } = record;
-        await setDoc(doc(db, 'pms_bookings', id), {
-          ...bookingPayload,
-          createdBy: auth.currentUser.uid,
-          updatedAt: serverTimestamp(),
-        });
-      }
-
-      // Sync room board status automatically for assigned rooms
-      if (bRooms.length > 0) {
-        for (const rNum of bRooms) {
-          const roomObj = rooms.find((r) => r.roomNumber === rNum);
-          if (!roomObj) continue;
-          if (bStatus === 'Checked In') {
-            await saveRoomRecord({
-              ...roomObj,
-              status: 'Occupied',
-              currentGuestName: record.guestName,
-              currentBookingId: record.reference,
-            });
-          } else if (bStatus === 'Confirmed') {
-            await saveRoomRecord({
-              ...roomObj,
-              status: 'Reserved',
-              currentGuestName: record.guestName,
-              currentBookingId: record.reference,
-            });
-          } else if (bStatus === 'Checked Out') {
-            await saveRoomRecord({
-              ...roomObj,
-              status: 'Housekeeping',
-              housekeeping: 'Needs Cleaning',
-              currentGuestName: '',
-              currentBookingId: '',
-            });
-          }
-        }
-      }
-
+      setActionNotice(`Saved booking ${reference} for ${record.guestName}.`);
       setBookingModalOpen(false);
-      setNotice(`Booking ${record.reference} saved.`);
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Failed to save booking.');
     } finally {
-      setSaving(false);
+      setSavingBooking(false);
     }
   };
 
-  const handleDeleteBooking = async (bookingId: string) => {
-    persistBookingsLocal(bookings.filter((b) => b.id !== bookingId));
-    setConfirmDeleteId(null);
-    if (auth.currentUser) {
-      await deleteDoc(doc(db, 'pms_bookings', bookingId));
-    }
-  };
-
-  const counts = useMemo(() => {
-    return {
-      total: rooms.length,
-      available: rooms.filter((r) => r.status === 'Available').length,
-      occupied: rooms.filter((r) => r.status === 'Occupied').length,
-      reserved: rooms.filter((r) => r.status === 'Reserved').length,
-      attention: rooms.filter((r) => r.status === 'Housekeeping' || r.status === 'Maintenance')
-        .length,
-    };
-  }, [rooms]);
-
-  const visibleRooms = useMemo(() => {
-    return rooms.filter((r) => {
-      if (floorFilter !== 'all' && r.floor !== floorFilter) return false;
-      if (statusFilter !== 'all' && r.status !== statusFilter) return false;
-      if (roomSearch.trim()) {
-        const q = roomSearch.trim().toLowerCase();
-        if (
-          !r.roomNumber.toLowerCase().includes(q) &&
-          !r.currentGuestName.toLowerCase().includes(q)
-        ) {
-          return false;
-        }
+  const filteredBookings = useMemo(() => {
+    const q = bookingSearch.trim().toLowerCase();
+    return bookings.filter((b) => {
+      if (bookingStatusFilter === 'active') {
+        if (!isActiveOccupancyStatus(b.status)) return false;
+      } else if (bookingStatusFilter !== 'all' && b.status !== bookingStatusFilter) {
+        return false;
       }
-      return true;
+      if (!q) return true;
+      return (
+        b.reference.toLowerCase().includes(q) ||
+        b.guestName.toLowerCase().includes(q) ||
+        b.guestPhone.toLowerCase().includes(q) ||
+        b.roomNumbers.join(',').toLowerCase().includes(q)
+      );
     });
-  }, [rooms, floorFilter, statusFilter, roomSearch]);
+  }, [bookingSearch, bookingStatusFilter, bookings]);
+
+  const analytics = useMemo(
+    () => computeFinancialAnalytics(bookings, rooms, anaFrom || undefined, anaTo || undefined),
+    [anaFrom, anaTo, bookings, rooms]
+  );
+
+  const exportBookingsCsv = () => {
+    if (!permissions.canExportCsv) return;
+    const headers = [
+      'Reference',
+      'Status',
+      'Kind',
+      'Guest Name',
+      'Phone',
+      'Rooms',
+      'Check In',
+      'Check Out',
+      'Nights',
+      'Total INR',
+      'Paid INR',
+      'Balance INR',
+      'Payment Status',
+    ];
+    const rows = filteredBookings.map((b) => [
+      b.reference,
+      b.status,
+      b.bookingKind,
+      b.guestName,
+      b.guestPhone,
+      b.roomNumbers.join(' / '),
+      b.checkInDate,
+      b.checkOutDate,
+      String(b.nights),
+      String(b.totalAmount),
+      String(b.paidAmount),
+      String(b.balanceAmount),
+      b.paymentStatus,
+    ]);
+    const csv = [headers, ...rows]
+      .map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `sri-pms-ledger-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
-    <div className="space-y-6">
-      {/* KPI Overview */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        <KpiCard label="Total Inventory" value={counts.total} />
-        <KpiCard label="Available" value={counts.available} tone="emerald" />
-        <KpiCard label="Occupied" value={counts.occupied} tone="dark" />
-        <KpiCard label="Reserved" value={counts.reserved} tone="amber" />
-        <KpiCard label="Housekeeping / Maint." value={counts.attention} tone="slate" />
-      </div>
+    <div className="space-y-5">
+      {!isCloudAuthed && (
+        <div className="p-4 bg-amber-50 border border-amber-200 text-xs text-amber-950 flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+          <span>
+            Google Cloud Auth is required to load live PMS rooms, prevent overlapping reservations,
+            and process guest check-ins/check-outs.
+          </span>
+        </div>
+      )}
 
-      {/* Mode Switch + Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#202D29]/12">
-        <div className="flex items-center gap-1.5">
+      {syncError && (
+        <div className="p-3 bg-red-50 border border-red-200 text-xs text-red-800">{syncError}</div>
+      )}
+      {actionNotice && (
+        <div className="p-3 bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+          <span>{actionNotice}</span>
+        </div>
+      )}
+
+      {/* Top Sub-Navigation & Primary Action */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#202D29]/12 pb-3">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setSubView('rooms')}
-            className={`min-h-[42px] px-4 py-2 text-xs font-medium inline-flex items-center gap-2 cursor-pointer ${
-              subView === 'rooms'
+            onClick={() => setSubTab('rooms')}
+            className={`min-h-[40px] px-4 py-2 text-xs font-medium inline-flex items-center gap-2 cursor-pointer ${
+              subTab === 'rooms'
                 ? 'bg-[#202D29] text-[#FCFAF6]'
-                : 'bg-white border border-[#202D29]/15 text-[#242724]'
+                : 'bg-white border border-[#202D29]/15 text-[#202D29]'
             }`}
           >
             <BedDouble className="w-4 h-4" />
-            <span>40-Room Board</span>
+            <span>40-Room Board ({roomStats.total})</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setSubView('bookings')}
-            className={`min-h-[42px] px-4 py-2 text-xs font-medium inline-flex items-center gap-2 cursor-pointer ${
-              subView === 'bookings'
-                ? 'bg-[#202D29] text-[#FCFAF6]'
-                : 'bg-white border border-[#202D29]/15 text-[#242724]'
-            }`}
-          >
-            <CalendarPlus className="w-4 h-4" />
-            <span>Bookings &amp; Check-ins ({bookings.length})</span>
-          </button>
+
+          {permissions.canManageBookings && (
+            <button
+              type="button"
+              onClick={() => setSubTab('bookings')}
+              className={`min-h-[40px] px-4 py-2 text-xs font-medium inline-flex items-center gap-2 cursor-pointer ${
+                subTab === 'bookings'
+                  ? 'bg-[#202D29] text-[#FCFAF6]'
+                  : 'bg-white border border-[#202D29]/15 text-[#202D29]'
+              }`}
+            >
+              <ClipboardList className="w-4 h-4" />
+              <span>Bookings &amp; Folios ({bookings.length})</span>
+            </button>
+          )}
+
+          {permissions.canViewFinancials && (
+            <button
+              type="button"
+              onClick={() => setSubTab('analytics')}
+              className={`min-h-[40px] px-4 py-2 text-xs font-medium inline-flex items-center gap-2 cursor-pointer ${
+                subTab === 'analytics'
+                  ? 'bg-[#202D29] text-[#FCFAF6]'
+                  : 'bg-white border border-[#202D29]/15 text-[#202D29]'
+              }`}
+            >
+              <BarChart3 className="w-4 h-4" />
+              <span>Financial Ledger</span>
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {subView === 'rooms' && (
+          {!roomsExistInCloud && isCloudAuthed && permissions.canManageBookings && (
             <button
               type="button"
-              disabled={seedingRooms}
-              onClick={() => void handleSeedAll40Rooms()}
-              className="min-h-[42px] px-3.5 py-2 border border-[#202D29]/20 bg-white text-xs font-medium text-[#202D29] hover:border-[#A88A5C] inline-flex items-center gap-1.5 cursor-pointer"
+              onClick={() => void handleInitializeRooms()}
+              className="min-h-[40px] px-3.5 bg-[#A88A5C] text-[#FCFAF6] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
             >
-              {seedingRooms ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Sparkles className="w-3.5 h-3.5 text-[#8C7046]" />
-              )}
-              <span>Initialize / Sync 40 Rooms</span>
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Initialize 40 Cloud Rooms</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={openNewBooking}
-            className="min-h-[42px] px-4 py-2 bg-[#A88A5C] text-[#FCFAF6] text-xs font-medium hover:bg-[#94774A] inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>New Booking / Walk-in</span>
-          </button>
+
+          {permissions.canManageBookings && (
+            <button
+              type="button"
+              onClick={() => openNewBookingModal()}
+              className="min-h-[40px] px-4 bg-[#202D29] text-[#FCFAF6] text-xs font-medium hover:bg-[#2F413B] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>New Booking</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {notice && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between gap-3">
-          <span className="inline-flex items-center gap-2">
-            <Check className="w-4 h-4" />
-            <span>{notice}</span>
-          </span>
-          <button
-            type="button"
-            onClick={() => setNotice('')}
-            className="text-emerald-800 hover:underline cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {/* ROOM BOARD */}
-      {subView === 'rooms' && (
+      {/* SUBTAB 1: 40-ROOM BOARD */}
+      {subTab === 'rooms' && (
         <div className="space-y-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(['all', 1, 2, 3] as const).map((fl) => (
-                <button
-                  key={String(fl)}
-                  type="button"
-                  onClick={() => setFloorFilter(fl)}
-                  className={`min-h-[38px] px-3 py-1.5 text-xs font-medium cursor-pointer ${
-                    floorFilter === fl
-                      ? 'bg-[#202D29] text-[#FCFAF6]'
-                      : 'bg-white border border-[#202D29]/15 text-[#242724]'
-                  }`}
-                >
-                  {fl === 'all' ? 'All Floors' : `Floor ${fl}`}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as PmsRoomStatus | 'all')}
-                className="h-10 px-3 bg-white border border-[#202D29]/15 text-xs text-[#242724]"
-              >
-                <option value="all">All Statuses</option>
-                <option value="Available">Available</option>
-                <option value="Occupied">Occupied</option>
-                <option value="Reserved">Reserved</option>
-                <option value="Housekeeping">Housekeeping</option>
-                <option value="Maintenance">Maintenance</option>
-              </select>
-
-              <div className="relative flex-1 min-w-[180px]">
-                <Search className="w-3.5 h-3.5 text-[#6F7D70] absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={roomSearch}
-                  onChange={(e) => setRoomSearch(e.target.value)}
-                  placeholder="Room # or guest name"
-                  className="w-full h-10 pl-8 pr-3 bg-white border border-[#202D29]/15 text-xs text-[#242724]"
-                />
+          {/* Status Summary + Date-Range Availability Checker */}
+          <div className="bg-white border border-[#202D29]/12 p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-1 bg-emerald-50 border border-emerald-200 tabular-nums">
+                  {roomStats.available} Available
+                </span>
+                <span className="px-2.5 py-1 bg-[#202D29] text-[#FCFAF6] tabular-nums">
+                  {roomStats.occupied} Occupied
+                </span>
+                <span className="px-2.5 py-1 bg-amber-50 border border-amber-300 tabular-nums">
+                  {roomStats.reserved} Reserved
+                </span>
+                <span className="px-2.5 py-1 bg-sky-50 border border-sky-200 tabular-nums">
+                  {roomStats.housekeeping} Housekeeping
+                </span>
+                <span className="px-2.5 py-1 bg-red-50 border border-red-200 tabular-nums">
+                  {roomStats.maintenance} Maintenance
+                </span>
               </div>
-            </div>
-          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {visibleRooms.map((room) => (
-              <div
-                key={room.id}
-                className="bg-white border border-[#202D29]/12 p-4 flex flex-col justify-between gap-3"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-display text-lg text-[#202D29] tabular-nums">
-                        Room {room.roomNumber}
-                      </p>
-                      <p className="text-[11px] text-[#6F7D70] tabular-nums">
-                        Floor {room.floor} · ₹{room.tariff.toLocaleString('en-IN')}/night
-                      </p>
-                    </div>
-                    <span
-                      className={`px-2 py-0.5 text-[11px] font-medium border ${ROOM_STATUS_STYLE[room.status]}`}
-                    >
-                      {room.status}
-                    </span>
-                  </div>
-
-                  <div className="mt-3 pt-2.5 border-t border-[#202D29]/10 text-xs space-y-1">
-                    <p className="text-[#525852]">
-                      Housekeeping: <strong className="text-[#202D29]">{room.housekeeping}</strong>
-                    </p>
-                    {room.currentGuestName ? (
-                      <p className="text-[#202D29] truncate">
-                        Guest: <strong>{room.currentGuestName}</strong>
-                      </p>
-                    ) : (
-                      <p className="text-[#6F7D70]">No active guest assigned</p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#202D29]/10">
-                  <select
-                    aria-label={`Status for room ${room.roomNumber}`}
-                    value={room.status}
-                    onChange={(e) =>
-                      void saveRoomRecord({
-                        ...room,
-                        status: e.target.value as PmsRoomStatus,
-                      })
-                    }
-                    className="h-9 px-2 bg-[#FCFAF6] border border-[#202D29]/15 text-xs flex-1 min-w-0"
-                  >
-                    <option value="Available">Available</option>
-                    <option value="Occupied">Occupied</option>
-                    <option value="Reserved">Reserved</option>
-                    <option value="Housekeeping">Housekeeping</option>
-                    <option value="Maintenance">Maintenance</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => setEditingRoom(room)}
-                    className="h-9 px-2.5 border border-[#202D29]/20 text-xs text-[#202D29] hover:border-[#A88A5C] inline-flex items-center gap-1 cursor-pointer shrink-0"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>Edit</span>
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* BOOKINGS & EVENTS LEDGER */}
-      {subView === 'bookings' && (
-        <div className="bg-white border border-[#202D29]/12 overflow-hidden">
-          {bookings.length === 0 ? (
-            <div className="p-8 sm:p-12 text-center space-y-3">
-              <p className="font-display text-xl text-[#202D29]">No PMS Bookings Recorded Yet</p>
-              <p className="text-xs sm:text-sm text-[#525852] max-w-md mx-auto">
-                Create a room check-in, banquet reservation, or convert an incoming guest enquiry
-                directly from Monitoring.
-              </p>
-              <button
-                type="button"
-                onClick={openNewBooking}
-                className="min-h-[42px] px-4 py-2 bg-[#202D29] text-[#FCFAF6] text-xs font-medium inline-flex items-center gap-2 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Log First Booking</span>
-              </button>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs sm:text-sm">
-                <thead>
-                  <tr className="bg-[#F6F4EF] border-b border-[#202D29]/12 text-[11px] uppercase tracking-wider text-[#525852]">
-                    <th className="py-3 px-4">Ref / Type</th>
-                    <th className="py-3 px-4">Guest</th>
-                    <th className="py-3 px-4">Dates &amp; Rooms</th>
-                    <th className="py-3 px-4 text-right">Billing</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#202D29]/10">
-                  {bookings.map((bk) => (
-                    <tr key={bk.id} className="hover:bg-[#FCFAF6]">
-                      <td className="py-3 px-4 align-top">
-                        <p className="font-mono text-xs font-semibold text-[#202D29] tabular-nums">
-                          {bk.reference}
-                        </p>
-                        <p className="text-[11px] text-[#6F7D70] mt-0.5">{bk.bookingKind}</p>
-                      </td>
-                      <td className="py-3 px-4 align-top">
-                        <p className="font-medium text-[#202D29]">{bk.guestName}</p>
-                        <p className="text-xs text-[#525852] tabular-nums">{bk.guestPhone}</p>
-                      </td>
-                      <td className="py-3 px-4 align-top tabular-nums">
-                        <p className="text-xs text-[#202D29]">
-                          {bk.checkInDate} → {bk.checkOutDate}
-                        </p>
-                        <p className="text-[11px] text-[#6F7D70] mt-0.5">
-                          {bk.roomNumbers.length > 0
-                            ? `Rooms: ${bk.roomNumbers.join(', ')}`
-                            : 'No room assigned yet'}
-                        </p>
-                      </td>
-                      <td className="py-3 px-4 align-top text-right tabular-nums">
-                        <p className="font-medium text-[#202D29]">
-                          ₹{bk.totalAmount.toLocaleString('en-IN')}
-                        </p>
-                        <p className="text-[11px] text-[#6F7D70]">
-                          Paid ₹{bk.paidAmount.toLocaleString('en-IN')} · {bk.paymentStatus}
-                        </p>
-                      </td>
-                      <td className="py-3 px-4 align-top">
-                        <span className="text-xs font-medium text-[#202D29]">{bk.status}</span>
-                      </td>
-                      <td className="py-3 px-4 align-top text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => openEditBooking(bk)}
-                            className="min-h-[34px] px-2.5 border border-[#202D29]/20 text-xs hover:border-[#A88A5C] cursor-pointer"
-                          >
-                            Manage
-                          </button>
-                          {confirmDeleteId === bk.id ? (
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteBooking(bk.id)}
-                              className="min-h-[34px] px-2.5 bg-red-700 text-white text-xs cursor-pointer"
-                            >
-                              Confirm
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(bk.id)}
-                              aria-label="Delete booking"
-                              className="min-h-[34px] px-2 border border-red-200 text-red-700 hover:bg-red-50 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* EDIT ROOM DRAWER / MODAL */}
-      {editingRoom && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
-          <div className="bg-white border border-[#202D29]/15 max-w-md w-full p-5 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-[#202D29]/10">
-              <h3 className="font-display text-xl text-[#202D29]">
-                Room {editingRoom.roomNumber} · Floor {editingRoom.floor}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setEditingRoom(null)}
-                className="w-9 h-9 inline-flex items-center justify-center text-[#525852] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-[#525852] mb-1">Status</label>
+              <div className="flex flex-wrap items-center gap-2">
                 <select
-                  value={editingRoom.status}
+                  value={floorFilter === 'all' ? 'all' : String(floorFilter)}
                   onChange={(e) =>
-                    setEditingRoom({ ...editingRoom, status: e.target.value as PmsRoomStatus })
+                    setFloorFilter(
+                      e.target.value === 'all' ? 'all' : (Number(e.target.value) as 1 | 2 | 3)
+                    )
                   }
-                  className="w-full h-10 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20 text-sm"
+                  className="h-9 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20"
                 >
+                  <option value="all">All 3 Floors (40 Rooms)</option>
+                  <option value="1">Floor 1 (101–114)</option>
+                  <option value="2">Floor 2 (201–213)</option>
+                  <option value="3">Floor 3 (301–313)</option>
+                </select>
+
+                <select
+                  value={roomStatusFilter}
+                  onChange={(e) => setRoomStatusFilter(e.target.value)}
+                  className="h-9 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20"
+                >
+                  <option value="all">All Room States</option>
                   <option value="Available">Available</option>
                   <option value="Occupied">Occupied</option>
                   <option value="Reserved">Reserved</option>
                   <option value="Housekeeping">Housekeeping</option>
+                  <option value="dirty">Needs Cleaning (All)</option>
                   <option value="Maintenance">Maintenance</option>
                 </select>
               </div>
-              <div>
-                <label className="block text-xs font-medium text-[#525852] mb-1">
-                  Housekeeping
-                </label>
-                <select
-                  value={editingRoom.housekeeping}
-                  onChange={(e) =>
-                    setEditingRoom({
-                      ...editingRoom,
-                      housekeeping: e.target.value as PmsHousekeepingStatus,
-                    })
-                  }
-                  className="w-full h-10 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20 text-sm"
-                >
-                  <option value="Clean">Clean</option>
-                  <option value="Inspecting">Inspecting</option>
-                  <option value="Needs Cleaning">Needs Cleaning</option>
-                </select>
-              </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-[#525852] mb-1">
-                  Nightly Tariff (INR)
-                </label>
+            {permissions.canManageBookings && (
+              <div className="pt-3 border-t border-[#202D29]/10 flex flex-wrap items-center gap-3 text-xs">
+                <span className="font-medium text-[#202D29] inline-flex items-center gap-1.5">
+                  <CalendarRange className="w-4 h-4 text-[#8C7046]" />
+                  <span>Date-Range Availability Checker:</span>
+                </span>
                 <input
-                  type="number"
-                  value={editingRoom.tariff}
-                  onChange={(e) =>
-                    setEditingRoom({
-                      ...editingRoom,
-                      tariff: Math.max(0, Number(e.target.value) || 0),
-                    })
-                  }
-                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20 text-sm tabular-nums"
+                  type="date"
+                  value={availFrom}
+                  onChange={(e) => setAvailFrom(e.target.value)}
+                  aria-label="Availability check-in date"
+                  className="h-9 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20"
                 />
+                <span className="text-[#6F7D70]">to</span>
+                <input
+                  type="date"
+                  value={availTo}
+                  onChange={(e) => setAvailTo(e.target.value)}
+                  aria-label="Availability check-out date"
+                  className="h-9 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20"
+                />
+                {(availFrom || availTo) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAvailFrom('');
+                      setAvailTo('');
+                    }}
+                    className="px-2.5 h-9 border border-[#202D29]/20 text-[11px] cursor-pointer"
+                  >
+                    Clear Dates
+                  </button>
+                )}
+                {availFrom && availTo && availFrom < availTo && (
+                  <span className="text-[#525852] tabular-nums">
+                    {rooms.length - busyRoomNumbersInRange.size} of {rooms.length} rooms open for
+                    these dates
+                  </span>
+                )}
               </div>
-              <div>
-                <label className="block text-xs font-medium text-[#525852] mb-1">
-                  Current Guest Name
-                </label>
+            )}
+          </div>
+
+          {/* 40-Room Grid */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-8 gap-3">
+            {filteredRooms.map((room) => {
+              const busyForCheckedRange = busyRoomNumbersInRange.has(room.roomNumber);
+              const holdState =
+                room.status === 'Reserved'
+                  ? getHoldExpiryState(room.holdUntilDate, room.holdUntilTime)
+                  : 'none';
+              return (
+                <button
+                  key={room.id}
+                  type="button"
+                  onClick={() => openRoomDrawer(room)}
+                  className={`p-3 border text-left transition-colors flex flex-col justify-between min-h-[112px] cursor-pointer ${
+                    ROOM_STATUS_STYLE[room.status]
+                  } ${busyForCheckedRange ? 'ring-2 ring-red-500' : ''}`}
+                >
+                  <div className="flex items-start justify-between gap-1">
+                    <span className="font-mono text-base font-bold tabular-nums">
+                      {room.roomNumber}
+                    </span>
+                    <span className="text-[10px] opacity-80">F{room.floor}</span>
+                  </div>
+
+                  <div className="space-y-0.5 text-[11px]">
+                    <p className="font-medium truncate">{room.status}</p>
+                    <p className="text-[10px] opacity-85 truncate">{room.housekeeping}</p>
+                    {room.currentGuestName && !permissions.isHousekeepingOnly && (
+                      <p className="text-[10px] font-medium truncate pt-0.5">
+                        {room.currentGuestName}
+                      </p>
+                    )}
+                    {holdState === 'expired' && (
+                      <p className="text-[10px] text-red-700 font-semibold">Hold Expired</p>
+                    )}
+                    {holdState === 'expiring_soon' && (
+                      <p className="text-[10px] text-amber-800 font-semibold">Expiring Soon</p>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* SUBTAB 2: BOOKINGS & GUEST FOLIOS */}
+      {subTab === 'bookings' && permissions.canManageBookings && (
+        <div className="space-y-4">
+          <div className="bg-white border border-[#202D29]/12 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative w-60">
+                <Search className="w-3.5 h-3.5 text-[#6F7D70] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  value={editingRoom.currentGuestName}
-                  onChange={(e) =>
-                    setEditingRoom({ ...editingRoom, currentGuestName: e.target.value })
-                  }
-                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20 text-sm"
+                  value={bookingSearch}
+                  onChange={(e) => setBookingSearch(e.target.value)}
+                  placeholder="Guest name, ref, phone, room..."
+                  className="w-full h-9 pl-8 pr-3 bg-[#FCFAF6] border border-[#202D29]/20"
                 />
               </div>
+
+              <select
+                value={bookingStatusFilter}
+                onChange={(e) => setBookingStatusFilter(e.target.value)}
+                className="h-9 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20"
+              >
+                <option value="active">Active &amp; Upcoming Stays</option>
+                <option value="all">All Bookings</option>
+                <option value="Pending">Pending</option>
+                <option value="Reserved">Reserved</option>
+                <option value="Confirmed">Confirmed</option>
+                <option value="Checked In">Checked In</option>
+                <option value="Checked Out">Checked Out</option>
+                <option value="Cancelled">Cancelled</option>
+              </select>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-[#525852] mb-1">Notes</label>
-              <textarea
-                rows={2}
-                value={editingRoom.notes}
-                onChange={(e) => setEditingRoom({ ...editingRoom, notes: e.target.value })}
-                className="w-full p-2.5 bg-[#FCFAF6] border border-[#202D29]/20 text-sm"
+            {permissions.canExportCsv && (
+              <button
+                type="button"
+                onClick={exportBookingsCsv}
+                className="h-9 px-3 border border-[#202D29]/20 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export CSV</span>
+              </button>
+            )}
+          </div>
+
+          <div className="bg-white border border-[#202D29]/12 overflow-x-auto">
+            {filteredBookings.length === 0 ? (
+              <div className="p-10 text-center space-y-2">
+                <p className="font-display text-lg text-[#202D29]">No bookings found</p>
+                <p className="text-xs text-[#6F7D70]">
+                  Create a new walk-in reservation or convert an enquiry from the Enquiries Inbox.
+                </p>
+              </div>
+            ) : (
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-[#202D29]/15 bg-[#FCFAF6] text-[#6F7D70]">
+                    <th className="py-2.5 px-3 font-medium">Ref &amp; Guest</th>
+                    <th className="py-2.5 px-3 font-medium">Dates &amp; Rooms</th>
+                    <th className="py-2.5 px-3 font-medium">Status</th>
+                    <th className="py-2.5 px-3 font-medium text-right">Folio (INR)</th>
+                    <th className="py-2.5 px-3 font-medium text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#202D29]/10">
+                  {filteredBookings.map((b) => {
+                    const holdState =
+                      b.status === 'Reserved' || b.status === 'Pending'
+                        ? getHoldExpiryState(b.holdUntilDate, b.holdUntilTime)
+                        : 'none';
+                    return (
+                      <tr key={b.id} className="hover:bg-[#FCFAF6]">
+                        <td className="py-3 px-3">
+                          <p className="font-mono text-[11px] text-[#8C7046]">{b.reference}</p>
+                          <p className="font-medium text-[#202D29]">{b.guestName}</p>
+                          <p className="font-mono text-[11px] text-[#6F7D70] tabular-nums">
+                            {b.guestPhone}
+                          </p>
+                        </td>
+                        <td className="py-3 px-3 tabular-nums">
+                          <p className="text-[#202D29]">
+                            {b.checkInDate} → {b.checkOutDate} ({b.nights}N)
+                          </p>
+                          <p className="text-[11px] text-[#6F7D70]">
+                            Rooms:{' '}
+                            <span className="font-mono text-[#202D29]">
+                              {b.roomNumbers.length > 0 ? b.roomNumbers.join(', ') : 'Unassigned'}
+                            </span>{' '}
+                            · {b.bookingKind}
+                          </p>
+                        </td>
+                        <td className="py-3 px-3">
+                          <span className="px-2 py-0.5 border border-[#202D29]/15 bg-[#F6F4EF] text-[11px] font-medium">
+                            {b.status}
+                          </span>
+                          {holdState === 'expired' && (
+                            <p className="text-[10px] text-red-700 mt-1">Hold expired</p>
+                          )}
+                          {holdState === 'expiring_soon' && (
+                            <p className="text-[10px] text-amber-800 mt-1">Hold expiring soon</p>
+                          )}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums">
+                          <p className="text-[#202D29] font-medium">
+                            ₹{b.totalAmount.toLocaleString('en-IN')}
+                          </p>
+                          <p className="text-[11px] text-[#6F7D70]">
+                            Paid ₹{b.paidAmount.toLocaleString('en-IN')} · Bal ₹
+                            {b.balanceAmount.toLocaleString('en-IN')}
+                          </p>
+                        </td>
+                        <td className="py-3 px-3 text-right">
+                          <div className="inline-flex flex-wrap justify-end gap-1.5">
+                            {(b.status === 'Reserved' ||
+                              b.status === 'Confirmed' ||
+                              b.status === 'Pending') && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void checkInBookingTransaction({
+                                    booking: b,
+                                    allRooms: rooms,
+                                    actorEmail,
+                                    actorRole,
+                                  }).catch((err: Error) => setSyncError(err.message))
+                                }
+                                className="px-2.5 py-1.5 bg-[#202D29] text-[#FCFAF6] text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <LogIn className="w-3 h-3" />
+                                <span>Check In</span>
+                              </button>
+                            )}
+                            {b.status === 'Checked In' && (
+                              <button
+                                type="button"
+                                onClick={() => setFolioBooking(b)}
+                                className="px-2.5 py-1.5 bg-[#A88A5C] text-[#FCFAF6] text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <LogOut className="w-3 h-3" />
+                                <span>Settle &amp; Check Out</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setFolioBooking(b)}
+                              className="px-2.5 py-1.5 border border-[#202D29]/20 text-[11px] cursor-pointer"
+                            >
+                              Folio
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditBookingModal(b)}
+                              className="px-2.5 py-1.5 border border-[#202D29]/20 text-[11px] cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* SUBTAB 3: FINANCIAL ANALYTICS */}
+      {subTab === 'analytics' && permissions.canViewFinancials && (
+        <div className="space-y-5">
+          <div className="bg-white border border-[#202D29]/12 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <Calendar className="w-4 h-4 text-[#8C7046]" />
+              <span>Filter Check-In Date Range:</span>
+              <input
+                type="date"
+                value={anaFrom}
+                onChange={(e) => setAnaFrom(e.target.value)}
+                className="h-9 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20"
               />
+              <span>to</span>
+              <input
+                type="date"
+                value={anaTo}
+                onChange={(e) => setAnaTo(e.target.value)}
+                className="h-9 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20"
+              />
+              {(anaFrom || anaTo) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAnaFrom('');
+                    setAnaTo('');
+                  }}
+                  className="px-2.5 h-9 border border-[#202D29]/20 cursor-pointer"
+                >
+                  Reset
+                </button>
+              )}
             </div>
+            <span className="text-[11px] text-[#6F7D70]">
+              Cancelled bookings ({analytics.cancelledCount}) are excluded from revenue totals.
+            </span>
+          </div>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setEditingRoom(null)}
-                className="min-h-[40px] px-4 py-2 border border-[#202D29]/20 text-xs cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  await saveRoomRecord(editingRoom);
-                  setEditingRoom(null);
-                  setNotice(`Room ${editingRoom.roomNumber} updated.`);
-                }}
-                className="min-h-[40px] px-4 py-2 bg-[#202D29] text-[#FCFAF6] text-xs font-medium cursor-pointer"
-              >
-                Save Room
-              </button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white border border-[#202D29]/12 p-4">
+              <p className="text-xs text-[#6F7D70]">Total Booked Value (Active + Done)</p>
+              <p className="mt-1 font-display text-2xl text-[#202D29] tabular-nums">
+                ₹{analytics.totalBookedValue.toLocaleString('en-IN')}
+              </p>
+            </div>
+            <div className="bg-white border border-[#202D29]/12 p-4">
+              <p className="text-xs text-[#6F7D70]">Realized Revenue (Checked Out)</p>
+              <p className="mt-1 font-display text-2xl text-[#202D29] tabular-nums">
+                ₹{analytics.realizedRevenue.toLocaleString('en-IN')}
+              </p>
+            </div>
+            <div className="bg-white border border-[#202D29]/12 p-4">
+              <p className="text-xs text-[#6F7D70]">Collected Payments</p>
+              <p className="mt-1 font-display text-2xl text-emerald-900 tabular-nums">
+                ₹{analytics.totalCollected.toLocaleString('en-IN')}
+              </p>
+            </div>
+            <div className="bg-white border border-[#202D29]/12 p-4">
+              <p className="text-xs text-[#6F7D70]">Outstanding Receivables</p>
+              <p className="mt-1 font-display text-2xl text-amber-900 tabular-nums">
+                ₹{analytics.outstandingReceivables.toLocaleString('en-IN')}
+              </p>
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#202D29]/12 p-5">
+            <h3 className="font-display text-lg text-[#202D29] pb-3 border-b border-[#202D29]/10">
+              Revenue by Booking Category
+            </h3>
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              {Object.entries(analytics.revenueByKind).map(([kind, stats]) => (
+                <div key={kind} className="p-3 bg-[#FCFAF6] border border-[#202D29]/10">
+                  <p className="font-medium text-[#202D29]">{kind}</p>
+                  <p className="text-[#6F7D70] mt-1 tabular-nums">{stats.count} bookings</p>
+                  <p className="font-mono text-[#202D29] mt-1 tabular-nums">
+                    Booked: ₹{stats.bookedValue.toLocaleString('en-IN')} · Paid: ₹
+                    {stats.collected.toLocaleString('en-IN')}
+                  </p>
+                </div>
+              ))}
             </div>
           </div>
         </div>
       )}
 
-      {/* BOOKING MODAL */}
-      {bookingModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4 overflow-y-auto">
-          <form
-            onSubmit={handleSaveBooking}
-            className="bg-white border border-[#202D29]/15 max-w-2xl w-full p-5 sm:p-6 space-y-4 my-auto"
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-[#202D29]/10">
-              <h3 className="font-display text-xl text-[#202D29]">
-                {editingBookingId ? 'Update PMS Booking' : 'Create Room / Banquet Booking'}
-              </h3>
+      {/* ROOM DETAIL DRAWER */}
+      {selectedRoom && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex justify-end">
+          <div className="bg-white w-full max-w-md h-full overflow-y-auto p-6 space-y-5 text-xs">
+            <div className="flex items-start justify-between pb-3 border-b border-[#202D29]/10">
+              <div>
+                <p className="text-[#8C7046] font-mono">Floor {selectedRoom.floor}</p>
+                <h3 className="font-display text-2xl text-[#202D29]">
+                  Room {selectedRoom.roomNumber}
+                </h3>
+                <p className="text-[#6F7D70]">{selectedRoom.category}</p>
+              </div>
               <button
                 type="button"
-                onClick={() => setBookingModalOpen(false)}
-                className="w-9 h-9 inline-flex items-center justify-center text-[#525852] cursor-pointer"
+                onClick={() => setSelectedRoom(null)}
+                className="w-8 h-8 border border-[#202D29]/15 inline-flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {selectedRoom.currentGuestName && !permissions.isHousekeepingOnly && (
+              <div className="p-3.5 bg-[#F2EEE5] border border-[#A88A5C]/40">
+                <p className="text-[#6F7D70]">Currently Assigned Guest</p>
+                <p className="font-medium text-[#202D29] text-sm mt-0.5">
+                  {selectedRoom.currentGuestName}
+                </p>
+              </div>
+            )}
+
+            <div className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-[#525852] mb-1">Booking Type</label>
+                <label className="block font-medium text-[#242724] mb-1">
+                  Housekeeping State
+                </label>
                 <select
-                  value={bKind}
-                  onChange={(e) => setBKind(e.target.value as PmsBookingRecord['bookingKind'])}
-                  className="w-full h-10 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20 text-sm"
+                  value={roomHkEdit}
+                  onChange={(e) => {
+                    const nextHk = e.target.value as PmsHousekeepingStatus;
+                    setRoomHkEdit(nextHk);
+                    if (
+                      permissions.isHousekeepingOnly &&
+                      nextHk === 'Clean' &&
+                      roomStatusEdit === 'Housekeeping'
+                    ) {
+                      setRoomStatusEdit('Available');
+                    }
+                  }}
+                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20"
                 >
-                  <option value="Room Stay">Room Stay</option>
-                  <option value="Banquet Event">Banquet Event</option>
-                  <option value="Corporate Group">Corporate Group</option>
+                  <option value="Clean">Clean &amp; Inspected Ready</option>
+                  <option value="Inspecting">Inspecting</option>
+                  <option value="Needs Cleaning">Needs Cleaning</option>
                 </select>
               </div>
+
               <div>
-                <label className="block text-xs font-medium text-[#525852] mb-1">Status</label>
+                <label className="block font-medium text-[#242724] mb-1">
+                  Operational Room Status
+                </label>
                 <select
-                  value={bStatus}
-                  onChange={(e) => setBStatus(e.target.value as PmsBookingRecord['status'])}
-                  className="w-full h-10 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20 text-sm"
+                  value={roomStatusEdit}
+                  onChange={(e) => setRoomStatusEdit(e.target.value as PmsRoomStatus)}
+                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20"
                 >
-                  <option value="Pending">Pending</option>
-                  <option value="Confirmed">Confirmed</option>
-                  <option value="Checked In">Checked In</option>
-                  <option value="Checked Out">Checked Out</option>
-                  <option value="Cancelled">Cancelled</option>
+                  <option value="Available">Available</option>
+                  <option value="Housekeeping">Housekeeping Hold</option>
+                  <option value="Maintenance">Under Maintenance</option>
+                  {!permissions.isHousekeepingOnly && (
+                    <>
+                      <option value="Reserved">Reserved</option>
+                      <option value="Occupied">Occupied</option>
+                    </>
+                  )}
                 </select>
               </div>
+
+              {!permissions.isHousekeepingOnly && (
+                <div>
+                  <label className="block font-medium text-[#242724] mb-1">
+                    Nightly Room Tariff (INR)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={roomTariffEdit}
+                    onChange={(e) => setRoomTariffEdit(Number(e.target.value) || 0)}
+                    className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20 tabular-nums"
+                  />
+                </div>
+              )}
+
               <div>
-                <label className="block text-xs font-medium text-[#525852] mb-1">Guests Count</label>
-                <input
-                  type="number"
-                  min={1}
-                  value={bGuestsCount}
-                  onChange={(e) => setBGuestsCount(Math.max(1, Number(e.target.value) || 1))}
-                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20 text-sm tabular-nums"
+                <label className="block font-medium text-[#242724] mb-1">
+                  Room / Maintenance Notes
+                </label>
+                <textarea
+                  rows={3}
+                  value={roomNotesEdit}
+                  onChange={(e) => setRoomNotesEdit(e.target.value)}
+                  className="w-full p-2.5 bg-[#FCFAF6] border border-[#202D29]/20"
                 />
               </div>
+
+              <button
+                type="button"
+                onClick={() => void handleSaveRoom()}
+                disabled={savingRoom}
+                className="w-full min-h-[42px] bg-[#202D29] text-[#FCFAF6] font-medium cursor-pointer"
+              >
+                {savingRoom ? 'Updating Room...' : 'Save Room State'}
+              </button>
+
+              {permissions.canManageBookings && selectedRoom.status === 'Available' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const rNo = selectedRoom.roomNumber;
+                    setSelectedRoom(null);
+                    openNewBookingModal(rNo);
+                  }}
+                  className="w-full min-h-[42px] border border-[#A88A5C] text-[#202D29] font-medium cursor-pointer"
+                >
+                  Create Walk-In / Reservation for Room {selectedRoom.roomNumber}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* BOOKING CREATE / EDIT MODAL */}
+      {bookingModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => void handleSaveBooking(e)}
+            className="bg-white border border-[#202D29]/15 max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-[#202D29]/10">
+              <div>
+                <h3 className="font-display text-xl text-[#202D29]">
+                  {editingBooking ? `Edit Booking ${editingBooking.reference}` : 'Create PMS Booking'}
+                </h3>
+                {sourceEnquiryRef && (
+                  <p className="text-[11px] text-[#8C7046] mt-0.5">
+                    Converting Enquiry {sourceEnquiryRef}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setBookingModalOpen(false)}
+                className="w-8 h-8 border border-[#202D29]/15 inline-flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {modalConflicts.length > 0 && (
+              <div className="p-3 bg-red-50 border border-red-300 text-red-900">
+                {modalConflicts[0]}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[#525852] mb-1">Guest Name *</label>
+                <label className="block font-medium mb-1">Guest Full Name *</label>
                 <input
                   type="text"
                   required
                   value={bGuestName}
                   onChange={(e) => setBGuestName(e.target.value)}
-                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20 text-sm"
+                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#525852] mb-1">Mobile *</label>
+                <label className="block font-medium mb-1">Mobile Number *</label>
                 <input
                   type="tel"
                   required
                   value={bGuestPhone}
                   onChange={(e) => setBGuestPhone(e.target.value)}
-                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20 text-sm tabular-nums"
+                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20"
+                />
+              </div>
+              <div>
+                <label className="block font-medium mb-1">Email (Optional)</label>
+                <input
+                  type="email"
+                  value={bGuestEmail}
+                  onChange={(e) => setBGuestEmail(e.target.value)}
+                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[#525852] mb-1">
-                  Check-in Date
-                </label>
+                <label className="block font-medium mb-1">Check-In Date</label>
                 <input
                   type="date"
                   value={bCheckIn}
                   onChange={(e) => setBCheckIn(e.target.value)}
-                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20 text-sm tabular-nums"
+                  className="w-full h-10 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#525852] mb-1">
-                  Check-out Date
-                </label>
+                <label className="block font-medium mb-1">Check-Out Date</label>
                 <input
                   type="date"
                   value={bCheckOut}
                   onChange={(e) => setBCheckOut(e.target.value)}
-                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20 text-sm tabular-nums"
+                  className="w-full h-10 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20"
                 />
+              </div>
+              <div>
+                <label className="block font-medium mb-1">Booking Kind</label>
+                <select
+                  value={bKind}
+                  onChange={(e) =>
+                    setBKind(e.target.value as PmsBookingRecord['bookingKind'])
+                  }
+                  className="w-full h-10 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20"
+                >
+                  <option value="Room Stay">Room Stay</option>
+                  <option value="Corporate Group">Corporate Group</option>
+                  <option value="Banquet Event">Banquet Event</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-medium mb-1">Booking Status</label>
+                <select
+                  value={bStatus}
+                  onChange={(e) => setBStatus(e.target.value as PmsBookingStatus)}
+                  className="w-full h-10 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20"
+                >
+                  <option value="Pending">Pending Hold</option>
+                  <option value="Reserved">Reserved</option>
+                  <option value="Confirmed">Confirmed</option>
+                  <option value="Checked In">Checked In Now</option>
+                </select>
               </div>
             </div>
 
+            {(bStatus === 'Reserved' || bStatus === 'Pending') && (
+              <div className="p-3 bg-amber-50 border border-amber-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-amber-950 mb-1">
+                    Hold Expiry Date (Optional)
+                  </label>
+                  <input
+                    type="date"
+                    value={bHoldDate}
+                    onChange={(e) => setBHoldDate(e.target.value)}
+                    className="w-full h-9 px-2.5 bg-white border border-amber-300"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-amber-950 mb-1">
+                    Hold Cutoff Time
+                  </label>
+                  <input
+                    type="time"
+                    value={bHoldTime}
+                    onChange={(e) => setBHoldTime(e.target.value)}
+                    className="w-full h-9 px-2.5 bg-white border border-amber-300"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Room Selection Grid */}
             <div>
-              <label className="block text-xs font-medium text-[#525852] mb-1.5">
-                Assign Rooms ({bRooms.length} selected)
-              </label>
-              <div className="max-h-32 overflow-y-auto p-2 bg-[#FCFAF6] border border-[#202D29]/15 grid grid-cols-5 sm:grid-cols-8 gap-1.5">
-                {rooms.map((rm) => {
-                  const selected = bRooms.includes(rm.roomNumber);
+              <p className="font-medium mb-1.5">
+                Assign Rooms ({bRooms.length} selected) — unavailable rooms for chosen dates are
+                blocked automatically
+              </p>
+              <div className="grid grid-cols-5 sm:grid-cols-8 gap-1.5 max-h-44 overflow-y-auto p-2 bg-[#FCFAF6] border border-[#202D29]/15">
+                {rooms.map((r) => {
+                  const chosen = bRooms.includes(r.roomNumber);
+                  const conflict =
+                    !chosen &&
+                    findRoomConflicts({
+                      rooms: [r],
+                      bookings,
+                      requestedRooms: [r.roomNumber],
+                      checkInDate: bCheckIn,
+                      checkOutDate: bCheckOut,
+                      excludeBookingId: editingBooking?.id,
+                    }).length > 0;
+
                   return (
                     <button
-                      key={rm.id}
+                      key={r.roomNumber}
                       type="button"
+                      disabled={conflict}
                       onClick={() =>
-                        setBRooms(
-                          selected
-                            ? bRooms.filter((n) => n !== rm.roomNumber)
-                            : [...bRooms, rm.roomNumber]
+                        setBRooms((prev) =>
+                          prev.includes(r.roomNumber)
+                            ? prev.filter((x) => x !== r.roomNumber)
+                            : [...prev, r.roomNumber]
                         )
                       }
-                      className={`h-8 text-xs font-mono cursor-pointer border ${
-                        selected
+                      className={`h-9 font-mono text-xs border cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                        chosen
                           ? 'bg-[#202D29] text-[#FCFAF6] border-[#202D29]'
-                          : 'bg-white text-[#242724] border-[#202D29]/15 hover:border-[#A88A5C]'
+                          : conflict
+                            ? 'bg-red-50 border-red-200 text-red-700'
+                            : 'bg-white border-[#202D29]/20 text-[#202D29]'
                       }`}
                     >
-                      {rm.roomNumber}
+                      {r.roomNumber}
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div>
-                <label className="block text-xs font-medium text-[#525852] mb-1">
-                  Total Amount (INR)
-                </label>
+                <label className="block font-medium mb-1">Nightly Rate (₹)</label>
                 <input
                   type="number"
                   min={0}
-                  value={bTotal}
-                  onChange={(e) => setBTotal(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20 text-sm tabular-nums"
+                  value={bRate}
+                  onChange={(e) => setBRate(Number(e.target.value) || 0)}
+                  className="w-full h-10 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20 tabular-nums"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-[#525852] mb-1">
-                  Paid Amount (INR)
-                </label>
+                <label className="block font-medium mb-1">Guests Count</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={bGuestsCount}
+                  onChange={(e) => setBGuestsCount(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-full h-10 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20 tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block font-medium mb-1">Discount (₹)</label>
                 <input
                   type="number"
                   min={0}
-                  value={bPaid}
-                  onChange={(e) => setBPaid(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20 text-sm tabular-nums"
+                  value={bDiscount}
+                  onChange={(e) => setBDiscount(Math.max(0, Number(e.target.value) || 0))}
+                  className="w-full h-10 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20 tabular-nums"
                 />
               </div>
+              {!editingBooking && (
+                <div>
+                  <label className="block font-medium mb-1">Advance Paid (₹)</label>
+                  <div className="flex gap-1">
+                    <input
+                      type="number"
+                      min={0}
+                      value={bAdvance}
+                      onChange={(e) => setBAdvance(Math.max(0, Number(e.target.value) || 0))}
+                      className="w-full h-10 px-2 bg-[#FCFAF6] border border-[#202D29]/20 tabular-nums"
+                    />
+                    <select
+                      value={bAdvanceMethod}
+                      onChange={(e) =>
+                        setBAdvanceMethod(e.target.value as PmsPaymentEntry['method'])
+                      }
+                      aria-label="Advance payment mode"
+                      className="h-10 px-1.5 bg-[#FCFAF6] border border-[#202D29]/20"
+                    >
+                      <option value="UPI">UPI</option>
+                      <option value="Cash">Cash</option>
+                      <option value="Card">Card</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="p-3 bg-[#F2EEE5] border border-[#A88A5C]/40 flex flex-wrap justify-between gap-2 tabular-nums">
+              <span>
+                {modalPreviewFinancials.nights} night(s) × {Math.max(1, bRooms.length)} room(s)
+              </span>
+              <span className="font-semibold text-[#202D29]">
+                Total ₹{modalPreviewFinancials.totalAmount.toLocaleString('en-IN')} · Balance ₹
+                {modalPreviewFinancials.balanceAmount.toLocaleString('en-IN')}
+              </span>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#525852] mb-1">Booking Notes</label>
+              <label className="block font-medium mb-1">Booking Notes</label>
               <textarea
                 rows={2}
                 value={bNotes}
                 onChange={(e) => setBNotes(e.target.value)}
-                className="w-full p-2.5 bg-[#FCFAF6] border border-[#202D29]/20 text-sm"
+                className="w-full p-2.5 bg-[#FCFAF6] border border-[#202D29]/20"
               />
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-[#202D29]/10">
+            <div className="flex justify-end gap-2 pt-3 border-t border-[#202D29]/10">
               <button
                 type="button"
                 onClick={() => setBookingModalOpen(false)}
-                className="min-h-[40px] px-4 py-2 border border-[#202D29]/20 text-xs cursor-pointer"
+                className="px-4 h-10 border border-[#202D29]/20 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                disabled={saving}
-                className="min-h-[40px] px-5 py-2 bg-[#202D29] text-[#FCFAF6] text-xs font-medium inline-flex items-center gap-2 cursor-pointer"
+                disabled={savingBooking || modalConflicts.length > 0}
+                className="px-5 h-10 bg-[#202D29] text-[#FCFAF6] font-medium disabled:opacity-50 cursor-pointer"
               >
-                {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Save Booking</span>
+                {savingBooking ? 'Saving Transaction...' : 'Save Booking'}
               </button>
             </div>
           </form>
         </div>
       )}
-    </div>
-  );
-}
 
-function KpiCard({
-  label,
-  value,
-  tone = 'default',
-}: {
-  label: string;
-  value: number;
-  tone?: 'default' | 'emerald' | 'dark' | 'amber' | 'slate';
-}) {
-  const accent =
-    tone === 'emerald'
-      ? 'text-emerald-700'
-      : tone === 'amber'
-        ? 'text-amber-700'
-        : tone === 'dark'
-          ? 'text-[#202D29]'
-          : 'text-[#525852]';
+      {/* GUEST FOLIO, PAYMENTS & CHECK-IN/OUT DRAWER */}
+      {folioBooking && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex justify-end">
+          <div className="bg-white w-full max-w-lg h-full overflow-y-auto p-6 space-y-5 text-xs">
+            <div className="flex items-start justify-between pb-3 border-b border-[#202D29]/10">
+              <div>
+                <p className="font-mono text-[#8C7046]">{folioBooking.reference}</p>
+                <h3 className="font-display text-2xl text-[#202D29]">
+                  {folioBooking.guestName}
+                </h3>
+                <p className="text-[#6F7D70] tabular-nums">
+                  Rooms: {folioBooking.roomNumbers.join(', ') || 'None'} ·{' '}
+                  {folioBooking.checkInDate} → {folioBooking.checkOutDate}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  title="Print Guest Folio"
+                  className="w-8 h-8 border border-[#202D29]/15 inline-flex items-center justify-center cursor-pointer"
+                >
+                  <Printer className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFolioBooking(null);
+                    setConfirmCancel(false);
+                  }}
+                  className="w-8 h-8 border border-[#202D29]/15 inline-flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
 
-  return (
-    <div className="bg-white border border-[#202D29]/12 p-4">
-      <p className="text-xs text-[#6F7D70]">{label}</p>
-      <p className={`font-display text-2xl sm:text-3xl mt-1 tabular-nums ${accent}`}>{value}</p>
+            {/* Financial Totals */}
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="p-3 bg-[#FCFAF6] border border-[#202D29]/10">
+                <p className="text-[#6F7D70]">Total Folio</p>
+                <p className="font-mono text-base font-bold text-[#202D29] tabular-nums">
+                  ₹{folioBooking.totalAmount.toLocaleString('en-IN')}
+                </p>
+              </div>
+              <div className="p-3 bg-emerald-50 border border-emerald-200">
+                <p className="text-emerald-900">Collected</p>
+                <p className="font-mono text-base font-bold text-emerald-950 tabular-nums">
+                  ₹{folioBooking.paidAmount.toLocaleString('en-IN')}
+                </p>
+              </div>
+              <div className="p-3 bg-amber-50 border border-amber-200">
+                <p className="text-amber-900">Balance Due</p>
+                <p className="font-mono text-base font-bold text-amber-950 tabular-nums">
+                  ₹{folioBooking.balanceAmount.toLocaleString('en-IN')}
+                </p>
+              </div>
+            </div>
+
+            {/* Extra Charges & Payments History */}
+            <div className="space-y-2 border-t border-[#202D29]/10 pt-3">
+              <p className="font-medium text-[#202D29]">Add Room Service / Extra Charge</p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newChargeLabel}
+                  onChange={(e) => setNewChargeLabel(e.target.value)}
+                  placeholder="e.g. Room Dining / Extra Bed / Laundry"
+                  className="flex-1 h-9 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  value={newChargeAmt}
+                  onChange={(e) => setNewChargeAmt(e.target.value)}
+                  placeholder="₹"
+                  className="w-24 h-9 px-2 bg-[#FCFAF6] border border-[#202D29]/20 tabular-nums"
+                />
+                <button
+                  type="button"
+                  disabled={folioBusy || !newChargeLabel.trim() || !Number(newChargeAmt)}
+                  onClick={async () => {
+                    setFolioBusy(true);
+                    try {
+                      await addExtraChargeTransaction({
+                        booking: folioBooking,
+                        charge: {
+                          id: `chg-${Date.now()}`,
+                          label: newChargeLabel.trim(),
+                          amount: Number(newChargeAmt),
+                          addedBy: actorEmail,
+                          addedAt: new Date().toISOString(),
+                        },
+                        actorEmail,
+                        actorRole,
+                      });
+                      setNewChargeLabel('');
+                      setNewChargeAmt('');
+                    } finally {
+                      setFolioBusy(false);
+                    }
+                  }}
+                  className="px-3 h-9 bg-[#202D29] text-[#FCFAF6] disabled:opacity-45 cursor-pointer"
+                >
+                  Add
+                </button>
+              </div>
+              {(folioBooking.extraCharges || []).length > 0 && (
+                <div className="text-[11px] text-[#525852] space-y-1 pt-1">
+                  {folioBooking.extraCharges?.map((c) => (
+                    <div key={c.id} className="flex justify-between">
+                      <span>{c.label}</span>
+                      <span className="font-mono tabular-nums">₹{c.amount}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2 border-t border-[#202D29]/10 pt-3">
+              <p className="font-medium text-[#202D29] flex items-center gap-1.5">
+                <CreditCard className="w-3.5 h-3.5 text-[#8C7046]" />
+                <span>Record Payment</span>
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  value={newPayAmt}
+                  onChange={(e) => setNewPayAmt(e.target.value)}
+                  placeholder="Amount ₹"
+                  className="h-9 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20 tabular-nums"
+                />
+                <select
+                  value={newPayMethod}
+                  onChange={(e) =>
+                    setNewPayMethod(e.target.value as PmsPaymentEntry['method'])
+                  }
+                  className="h-9 px-2 bg-[#FCFAF6] border border-[#202D29]/20"
+                >
+                  <option value="UPI">UPI</option>
+                  <option value="Cash">Cash</option>
+                  <option value="Card">Card</option>
+                  <option value="Bank Transfer">Bank Transfer</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={folioBusy || !Number(newPayAmt)}
+                  onClick={async () => {
+                    setFolioBusy(true);
+                    try {
+                      await addPaymentTransaction({
+                        booking: folioBooking,
+                        payment: {
+                          id: `pay-${Date.now()}`,
+                          amount: Number(newPayAmt),
+                          method: newPayMethod,
+                          note: newPayNote.trim() || undefined,
+                          recordedBy: actorEmail,
+                          recordedAt: new Date().toISOString(),
+                        },
+                        actorEmail,
+                        actorRole,
+                      });
+                      setNewPayAmt('');
+                      setNewPayNote('');
+                    } finally {
+                      setFolioBusy(false);
+                    }
+                  }}
+                  className="h-9 bg-emerald-800 text-white disabled:opacity-45 cursor-pointer"
+                >
+                  Record Pay
+                </button>
+              </div>
+              <input
+                type="text"
+                value={newPayNote}
+                onChange={(e) => setNewPayNote(e.target.value)}
+                placeholder="Transaction ref / note (optional)"
+                className="w-full h-9 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20"
+              />
+              {(folioBooking.payments || []).length > 0 && (
+                <div className="text-[11px] text-[#525852] space-y-1 pt-1">
+                  {folioBooking.payments?.map((p) => (
+                    <div key={p.id} className="flex justify-between">
+                      <span>
+                        {p.method} ({new Date(p.recordedAt).toLocaleDateString()})
+                      </span>
+                      <span className="font-mono tabular-nums text-emerald-800">
+                        +₹{p.amount}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Hold Expiry Management */}
+            {(folioBooking.status === 'Reserved' || folioBooking.status === 'Pending') && (
+              <div className="p-3 bg-amber-50 border border-amber-200 space-y-2">
+                <p className="font-medium text-amber-950">Reservation Hold Control</p>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="date"
+                    value={extendHoldDate || folioBooking.holdUntilDate || addDaysIso(0)}
+                    onChange={(e) => setExtendHoldDate(e.target.value)}
+                    className="h-9 px-2 bg-white border border-amber-300"
+                  />
+                  <input
+                    type="time"
+                    value={extendHoldTime}
+                    onChange={(e) => setExtendHoldTime(e.target.value)}
+                    className="h-9 px-2 bg-white border border-amber-300"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void extendOrReleaseHoldTransaction({
+                        booking: folioBooking,
+                        allRooms: rooms,
+                        mode: 'extend',
+                        nextHoldDate: extendHoldDate || addDaysIso(1),
+                        nextHoldTime: extendHoldTime,
+                        actorEmail,
+                        actorRole,
+                      })
+                    }
+                    className="px-3 h-9 bg-[#202D29] text-[#FCFAF6] cursor-pointer"
+                  >
+                    Extend Hold
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void extendOrReleaseHoldTransaction({
+                        booking: folioBooking,
+                        allRooms: rooms,
+                        mode: 'release',
+                        actorEmail,
+                        actorRole,
+                      })
+                    }
+                    className="px-3 h-9 border border-red-400 text-red-800 cursor-pointer"
+                  >
+                    Release Rooms
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Lifecycle Transitions */}
+            <div className="space-y-2.5 pt-3 border-t border-[#202D29]/10">
+              {(folioBooking.status === 'Reserved' ||
+                folioBooking.status === 'Confirmed' ||
+                folioBooking.status === 'Pending') && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void checkInBookingTransaction({
+                      booking: folioBooking,
+                      allRooms: rooms,
+                      actorEmail,
+                      actorRole,
+                    }).catch((err: Error) => setSyncError(err.message))
+                  }
+                  className="w-full min-h-[42px] bg-[#202D29] text-[#FCFAF6] font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <LogIn className="w-4 h-4" />
+                  <span>Check In Guest Now</span>
+                </button>
+              )}
+
+              {folioBooking.status === 'Checked In' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void checkOutBookingTransaction({
+                      booking: folioBooking,
+                      allRooms: rooms,
+                      actorEmail,
+                      actorRole,
+                    }).catch((err: Error) => setSyncError(err.message))
+                  }
+                  className="w-full min-h-[42px] bg-[#A88A5C] text-[#FCFAF6] font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>Complete Check-Out &amp; Send Rooms to Housekeeping</span>
+                </button>
+              )}
+
+              {folioBooking.status !== 'Cancelled' && folioBooking.status !== 'Checked Out' && (
+                <>
+                  {!confirmCancel ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmCancel(true)}
+                      className="w-full min-h-[38px] border border-red-300 text-red-800 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <XCircle className="w-4 h-4" />
+                      <span>Cancel Booking &amp; Free Rooms</span>
+                    </button>
+                  ) : (
+                    <div className="p-3 bg-red-50 border border-red-200 space-y-2">
+                      <input
+                        type="text"
+                        value={cancelReason}
+                        onChange={(e) => setCancelReason(e.target.value)}
+                        placeholder="Cancellation reason..."
+                        className="w-full h-9 px-2.5 bg-white border border-red-300"
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await cancelBookingTransaction({
+                              booking: folioBooking,
+                              allRooms: rooms,
+                              reason: cancelReason,
+                              actorEmail,
+                              actorRole,
+                            });
+                            setConfirmCancel(false);
+                          }}
+                          className="flex-1 h-9 bg-red-700 text-white cursor-pointer"
+                        >
+                          Confirm Cancellation
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmCancel(false)}
+                          className="px-3 h-9 border border-[#202D29]/20 cursor-pointer"
+                        >
+                          Back
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

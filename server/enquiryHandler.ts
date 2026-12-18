@@ -5,6 +5,12 @@ const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000; // 10 minutes
 const RATE_LIMIT_MAX_REQUESTS = 15;
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 
+const IDEMPOTENCY_TTL_MS = 10 * 60 * 1000;
+const recentSubmissions = new Map<
+  string,
+  { reference: string; receivedAt: string; emailAcknowledgement: EmailSendResult; expiresAt: number }
+>();
+
 const VALID_ENQUIRY_TYPES = new Set([
   'Room Reservation',
   'Business / Corporate Stay',
@@ -58,12 +64,18 @@ function isValidDateString(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
 }
 
+function getYesterdayUtcIso(): string {
+  const d = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  return d.toISOString().slice(0, 10);
+}
+
 export interface ProcessEnquiryResult {
   statusCode: number;
   body: {
     ok: boolean;
     reference?: string;
     receivedAt?: string;
+    deduplicated?: boolean;
     emailAcknowledgement?: EmailSendResult;
     error?: string;
     fieldErrors?: Record<string, string>;
@@ -102,6 +114,27 @@ export async function processEnquiryRequest(
     };
   }
 
+  const clientSubmissionId = cleanString(input.clientSubmissionId, 64);
+  if (clientSubmissionId) {
+    const now = Date.now();
+    for (const [k, v] of recentSubmissions.entries()) {
+      if (now > v.expiresAt) recentSubmissions.delete(k);
+    }
+    const existing = recentSubmissions.get(clientSubmissionId);
+    if (existing && now <= existing.expiresAt) {
+      return {
+        statusCode: 200,
+        body: {
+          ok: true,
+          reference: existing.reference,
+          receivedAt: existing.receivedAt,
+          deduplicated: true,
+          emailAcknowledgement: existing.emailAcknowledgement,
+        },
+      };
+    }
+  }
+
   const enquiryType = cleanString(input.enquiryType, 60);
   const fullName = cleanString(input.fullName, 120);
   const mobileNumber = cleanString(input.mobileNumber, 30);
@@ -129,6 +162,7 @@ export async function processEnquiryRequest(
     fieldErrors.email = 'Please provide a valid email address or leave blank.';
   }
 
+  const earliestAllowedDate = getYesterdayUtcIso();
   const summaryRows: Array<{ label: string; value: string }> = [
     { label: 'Enquiry Type', value: enquiryType },
   ];
@@ -146,9 +180,14 @@ export async function processEnquiryRequest(
     const numberOfRooms = Number(input.numberOfRooms);
     const stayPurpose = cleanString(input.stayPurpose, 60);
     const specialRequests = cleanString(input.specialRequests, 1000);
+    const earlyCheckIn = input.earlyCheckIn === true;
+    const lateCheckOut = input.lateCheckOut === true;
+    const extraBed = input.extraBed === true;
 
     if (!isValidDateString(checkInDate)) {
       fieldErrors.checkInDate = 'Select a valid check-in date.';
+    } else if (checkInDate < earliestAllowedDate) {
+      fieldErrors.checkInDate = 'Check-in date cannot be in the past.';
     }
     if (!isValidDateString(checkOutDate)) {
       fieldErrors.checkOutDate = 'Select a valid check-out date.';
@@ -181,6 +220,14 @@ export async function processEnquiryRequest(
       { label: 'Number of Rooms', value: String(numberOfRooms) },
       { label: 'Stay Purpose', value: stayPurpose }
     );
+    const extras = [
+      earlyCheckIn ? 'Early check-in request' : '',
+      lateCheckOut ? 'Late check-out request' : '',
+      extraBed ? 'Extra bed request' : '',
+    ].filter(Boolean);
+    if (extras.length > 0) {
+      summaryRows.push({ label: 'Requested Add-ons', value: extras.join(', ') });
+    }
     if (specialRequests) {
       summaryRows.push({ label: 'Special Requests', value: specialRequests });
     }
@@ -195,6 +242,8 @@ export async function processEnquiryRequest(
     }
     if (!isValidDateString(eventDate)) {
       fieldErrors.eventDate = 'Select a valid preferred event date.';
+    } else if (eventDate < earliestAllowedDate) {
+      fieldErrors.eventDate = 'Event date cannot be in the past.';
     }
     if (expectedGuestCount.length < 1) {
       fieldErrors.expectedGuestCount = 'Enter your expected guest count.';
@@ -218,8 +267,12 @@ export async function processEnquiryRequest(
     if (message.length < 6) {
       fieldErrors.message = 'Please share a brief note about your dining enquiry.';
     }
-    if (preferredDate && !isValidDateString(preferredDate)) {
-      fieldErrors.preferredDate = 'Select a valid preferred date.';
+    if (preferredDate) {
+      if (!isValidDateString(preferredDate)) {
+        fieldErrors.preferredDate = 'Select a valid preferred date.';
+      } else if (preferredDate < earliestAllowedDate) {
+        fieldErrors.preferredDate = 'Preferred date cannot be in the past.';
+      }
     }
 
     summaryRows.push({ label: 'Dining Space', value: diningVenue });
@@ -237,8 +290,12 @@ export async function processEnquiryRequest(
     if (message.length < 6) {
       fieldErrors.message = 'Please include your enquiry details.';
     }
-    if (preferredDate && !isValidDateString(preferredDate)) {
-      fieldErrors.preferredDate = 'Select a valid preferred date.';
+    if (preferredDate) {
+      if (!isValidDateString(preferredDate)) {
+        fieldErrors.preferredDate = 'Select a valid preferred date.';
+      } else if (preferredDate < earliestAllowedDate) {
+        fieldErrors.preferredDate = 'Preferred date cannot be in the past.';
+      }
     }
 
     if (subject) summaryRows.push({ label: 'Subject', value: subject });
@@ -278,6 +335,15 @@ export async function processEnquiryRequest(
     });
   }
 
+  if (clientSubmissionId) {
+    recentSubmissions.set(clientSubmissionId, {
+      reference,
+      receivedAt,
+      emailAcknowledgement,
+      expiresAt: Date.now() + IDEMPOTENCY_TTL_MS,
+    });
+  }
+
   // Structured non-PII server log
   console.info(
     JSON.stringify({
@@ -295,6 +361,7 @@ export async function processEnquiryRequest(
       ok: true,
       reference,
       receivedAt,
+      deduplicated: false,
       emailAcknowledgement,
     },
   };

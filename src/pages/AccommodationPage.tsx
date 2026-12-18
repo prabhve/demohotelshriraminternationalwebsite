@@ -10,7 +10,7 @@ import { RoomEnquiryForm } from '../components/forms';
 import { TiltCard } from '../components/interactions/TiltCard';
 
 export default function AccommodationPage() {
-  const { hotelConfig, stayPurposes, routeSeo } = useSiteContent();
+  const { hotelConfig, stayPurposes, pageCopy, routeSeo } = useSiteContent();
   const [selectedPurpose, setSelectedPurpose] = useState<StayPurpose>('Individual Stay');
 
   const handleSelectPurpose = (purpose: StayPurpose) => {
@@ -24,10 +24,10 @@ export default function AccommodationPage() {
   return (
     <>
       <PageHeader
-        kicker="Accommodation in Anpara"
-        title={`${hotelConfig.property.totalRooms} ${hotelConfig.property.roomCategory}s`}
-        description="Thoughtfully maintained rooms across three elevator-served floors, designed for comfortable individual, corporate, family, and group stays at Auri More, NH-75."
-        breadcrumbs={routeSeo['/accommodation']?.breadcrumbs || [{ label: 'Home', path: '/' }, { label: 'Accommodation', path: '/accommodation' }]}
+        kicker={pageCopy.accommodation.headerKicker}
+        title={pageCopy.accommodation.headerTitle}
+        description={pageCopy.accommodation.headerDescription}
+        breadcrumbs={routeSeo['/accommodation']?.breadcrumbs || [{ name: 'Home', path: '/' }, { name: 'Accommodation', path: '/accommodation' }]}
       />
 
       {/* Interactive Room Explorer Showcase */}
@@ -42,15 +42,14 @@ export default function AccommodationPage() {
         <div className="sri-container">
           <Reveal className="max-w-2xl mb-8 sm:mb-12">
             <p className="font-accent italic text-lg sm:text-xl text-[#8C7046]">
-              Enquiry Preferences
+              {pageCopy.accommodation.sectionKicker || 'Enquiry Preferences'}
             </p>
             <h2 className="sri-section-title font-display text-[#202D29] mt-1">
-              Enquire by Stay Purpose
+              {pageCopy.accommodation.sectionHeadline || 'Enquire by Stay Purpose'}
             </h2>
             <p className="mt-3 text-sm sm:text-base text-[#525852] leading-relaxed">
-              All stays are hosted in our {hotelConfig.property.roomCategory}. Select
-              your stay purpose below so reception can assist with appropriate room
-              allocation, extra bedding, or multi-room coordination.
+              {pageCopy.accommodation.sectionDescription ||
+                `All stays are hosted in our ${hotelConfig.property.roomCategory}. Select your stay purpose below so reception can assist with appropriate room allocation, extra bedding, or multi-room coordination.`}
             </p>
           </Reveal>
 

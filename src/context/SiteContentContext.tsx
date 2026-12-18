@@ -7,15 +7,19 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   limit,
   onSnapshot,
   query,
   serverTimestamp,
   setDoc,
+  where,
+  writeBatch,
 } from 'firebase/firestore';
 import { HOTEL_CONFIG } from '../config/hotel';
 import {
@@ -34,6 +38,7 @@ import {
 } from '../data/hotelContent';
 import { ROUTE_SEO } from '../data/seoMetadata';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { recordAuditLog } from '../services/auditService';
 import {
   buildQuickWhatsAppUrl as rawBuildQuickWhatsAppUrl,
   buildWhatsAppUrl as rawBuildWhatsAppUrl,
@@ -43,20 +48,27 @@ import type {
   AboutCopyContent,
   BanquetCopyContent,
   BanquetFeatureItem,
+  CmsRevisionRecord,
   DiningVenueItem,
   EditableSeoMap,
   EditableSiteSettings,
+  EventRecord,
   ExternalTrustProfileItem,
   FacilityGroupItem,
   FaqItem,
   GalleryAssetRecord,
+  HeroSlideshowConfig,
   HomeCopyContent,
+  HomeSectionConfig,
   ImageSlotKey,
   LandmarkItem,
+  PageCopyMap,
   QuickHighlightItem,
   RoomFacilityItem,
+  StaffRole,
   StayPurposeItem,
 } from '../types/admin';
+import { ADMIN_AUTHORIZED_EMAIL } from '../types/admin';
 
 export const DEFAULT_SITE_SETTINGS: EditableSiteSettings = {
   name: HOTEL_CONFIG.name,
@@ -94,6 +106,7 @@ export const DEFAULT_SITE_SETTINGS: EditableSiteSettings = {
   googleMapsRating: HOTEL_CONFIG.externalDirectoryMetrics.googleMaps.rating,
   googleMapsReviewsLabel: HOTEL_CONFIG.externalDirectoryMetrics.googleMaps.reviewsLabel,
   justdialRating: HOTEL_CONFIG.externalDirectoryMetrics.justdial.rating,
+  trustSectionVisible: true,
 };
 
 export const DEFAULT_HOME_COPY: HomeCopyContent = {
@@ -102,6 +115,9 @@ export const DEFAULT_HOME_COPY: HomeCopyContent = {
   heroSecondaryPhrase: 'Comfort • Hospitality • Convenience',
   heroDescription:
     'Discover a welcoming stay at Auri More, NH-75 in Anpara, bringing together 40 AC guest rooms, multicuisine dining, Platinum Cafe, Hills Bar & Lounge, and indoor banquet spaces.',
+  heroPrimaryCtaLabel: 'Enquire for a Stay',
+  heroPrimaryCtaPath: '/contact',
+  heroSecondaryCtaLabel: 'Explore Dining & Banquet',
   introKicker: 'A Composed Address on National Highway 75',
   introHeadline: 'Practical Hospitality for Travellers, Families, and Visiting Teams',
   introPara1:
@@ -157,6 +173,173 @@ export const DEFAULT_BANQUET_COPY: BanquetCopyContent = {
   ],
 };
 
+export const DEFAULT_PAGE_COPY: PageCopyMap = {
+  accommodation: {
+    headerKicker: 'Accommodation',
+    headerTitle: '40 Furnished AC Guest Rooms',
+    headerDescription:
+      'Air-conditioned double rooms across three elevator-served floors at Auri More, tailored for solo corporate travellers, families, and group delegations.',
+    sectionKicker: 'Single Verified Category',
+    sectionHeadline: 'Furnished AC Double Room',
+    sectionDescription:
+      'Practical air-conditioned comfort with intercom support, en-suite bath, Wi-Fi access, daily housekeeping, and 24-hour room service.',
+    ctaLabel: 'Request Availability',
+    ctaPath: '/contact',
+  },
+  dining: {
+    headerKicker: 'Dining & Lounge',
+    headerTitle: 'Multicuisine Kitchen, Cafe & Lounge',
+    headerDescription:
+      'Enjoy freshly prepared North Indian and Chinese dining alongside ground-floor Platinum Cafe and Hills Bar & Lounge under one roof.',
+    sectionKicker: 'Culinary Spaces',
+    sectionHeadline: 'Three Distinct Hospitality Venues',
+    sectionDescription:
+      'Whether ordering in-room meals during an extended work assignment or meeting friends downstairs, our dining team serves everyday comfort cleanly.',
+    ctaLabel: 'Enquire for Table or Group Dining',
+    ctaPath: '/contact',
+  },
+  facilities: {
+    headerKicker: 'Facilities & Services',
+    headerTitle: 'Everyday Essentials for Work & Family Stays',
+    headerDescription:
+      'Thoughtfully organized property amenities supporting comfortable rest, seamless transit, generator backup, and event hosting in Anpara.',
+    sectionKicker: 'Property Standards',
+    sectionHeadline: 'Reliable Support Across All Three Floors',
+    sectionDescription:
+      'From covered entry and vehicle parking to elevator access, laundry, and 24-hour reception assistance.',
+    ctaLabel: 'Plan Your Stay',
+    ctaPath: '/contact',
+  },
+  gallery: {
+    headerKicker: 'Photo & Video Gallery',
+    headerTitle: 'Explore Our Property Visually',
+    headerDescription:
+      'Browse real photographs and video highlights of our NH-75 hotel facade, entrance portico, furnished AC rooms, cafe, lounge, and banquet hall.',
+    sectionKicker: 'Property Showcase',
+    sectionHeadline: 'Visual Walkthrough of Hotel Shri Ram International',
+    sectionDescription:
+      'All media displayed here represents our actual Auri More property in Anpara, Sonbhadra.',
+    ctaLabel: 'Enquire About a Stay',
+    ctaPath: '/contact',
+  },
+  location: {
+    headerKicker: 'Location & Directions',
+    headerTitle: 'Auri More · NH-75 · Anpara, Sonbhadra',
+    headerDescription:
+      'Directly beside Anpara Police Station on National Highway 75 and roughly 1 km from Anpara Railway Station for effortless arrival.',
+    sectionKicker: 'Regional Connectivity',
+    sectionHeadline: 'Gateway to Anpara, Singrauli & Obra Power Belt',
+    sectionDescription:
+      'Verify landmark distances and driving routes directly on Google Maps before travelling.',
+    ctaLabel: 'Open Enquiry Form',
+    ctaPath: '/contact',
+  },
+  contact: {
+    headerKicker: 'Reservations & Contact',
+    headerTitle: 'Speak Directly with Reception',
+    headerDescription:
+      'Share your room dates, dining requests, or banquet requirements. Enquiries are logged securely and handed off directly to our reception desk.',
+    sectionKicker: 'Direct Reception Desk',
+    sectionHeadline: 'Room Availability, Dining & Banquet Desk',
+    sectionDescription:
+      'Tariffs and room allocations are confirmed directly by our reception desk to ensure accurate rates for your dates.',
+    ctaLabel: 'Call Reception',
+    ctaPath: 'tel:+919598614567',
+  },
+  faq: {
+    headerKicker: 'Guest Information',
+    headerTitle: 'Frequently Asked Questions',
+    headerDescription:
+      'Clear answers regarding check-in/out timings, ID requirements, room inventory, dining facilities, parking, and banquet bookings.',
+    sectionKicker: 'Quick Clarity',
+    sectionHeadline: 'Everything to Know Before Arrival',
+    sectionDescription:
+      'Need further clarification? Reach our reception desk directly by phone or WhatsApp.',
+    ctaLabel: 'Contact Reception',
+    ctaPath: '/contact',
+  },
+};
+
+export const DEFAULT_HERO_SLIDESHOW: HeroSlideshowConfig = {
+  autoPlay: true,
+  durationMs: 6500,
+  transition: 'crossfade',
+  slides: [
+    {
+      id: 'hero-facade',
+      mediaType: 'image',
+      src: HOTEL_IMAGES.facadeBanner.src,
+      alt: HOTEL_IMAGES.facadeBanner.alt,
+      label: 'Property Facade',
+      caption: 'Three-storey hospitality address on National Highway 75 at Auri More, Anpara.',
+      ctaLabel: 'Book Your Stay',
+      ctaPath: '/contact',
+      objectPosition: '50% 42%',
+      visible: true,
+      sortOrder: 0,
+      width: HOTEL_IMAGES.facadeBanner.width,
+      height: HOTEL_IMAGES.facadeBanner.height,
+    },
+    {
+      id: 'hero-entrance',
+      mediaType: 'image',
+      src: HOTEL_IMAGES.gateEntrance.src,
+      alt: HOTEL_IMAGES.gateEntrance.alt,
+      label: 'Auri More Entrance',
+      caption: 'Welcoming covered portico with direct vehicle arrival and reception access.',
+      ctaLabel: 'View Location',
+      ctaPath: '/location',
+      objectPosition: '50% 45%',
+      visible: true,
+      sortOrder: 1,
+      width: HOTEL_IMAGES.gateEntrance.width,
+      height: HOTEL_IMAGES.gateEntrance.height,
+    },
+    {
+      id: 'hero-room',
+      mediaType: 'image',
+      src: HOTEL_IMAGES.guestRoom.src,
+      alt: HOTEL_IMAGES.guestRoom.alt,
+      label: '40 AC Guest Rooms',
+      caption: 'Furnished air-conditioned double rooms across three elevator-served floors.',
+      ctaLabel: 'Explore Rooms',
+      ctaPath: '/accommodation',
+      objectPosition: '50% 50%',
+      visible: true,
+      sortOrder: 2,
+      width: HOTEL_IMAGES.guestRoom.width,
+      height: HOTEL_IMAGES.guestRoom.height,
+    },
+    {
+      id: 'hero-banquet',
+      mediaType: 'image',
+      src: HOTEL_IMAGES.banquetHall.src,
+      alt: HOTEL_IMAGES.banquetHall.alt,
+      label: 'Banquet & Conferences',
+      caption: 'Indoor air-conditioned banquet hall for celebrations and corporate gatherings.',
+      ctaLabel: 'Explore Banquet Hall',
+      ctaPath: '/banquet',
+      objectPosition: '50% 50%',
+      visible: true,
+      sortOrder: 3,
+      width: HOTEL_IMAGES.banquetHall.width,
+      height: HOTEL_IMAGES.banquetHall.height,
+    },
+  ],
+};
+
+export const DEFAULT_HOME_SECTIONS: HomeSectionConfig[] = [
+  { id: 'highlights', label: 'Quick Highlights Strip', visible: true, order: 0 },
+  { id: 'bookingBar', label: 'Availability & Stay Strip', visible: true, order: 1 },
+  { id: 'intro', label: 'Property Introduction', visible: true, order: 2 },
+  { id: 'roomExplorer', label: 'Accommodation Explorer', visible: true, order: 3 },
+  { id: 'dining', label: 'Dining & Lounge Preview', visible: true, order: 4 },
+  { id: 'banquet', label: 'Banquet & Events Preview', visible: true, order: 5 },
+  { id: 'events', label: 'Upcoming Events & Gatherings', visible: true, order: 6 },
+  { id: 'location', label: 'Location & Directions', visible: true, order: 7 },
+  { id: 'trust', label: 'Verified External Profiles', visible: true, order: 8 },
+];
+
 const SLOT_BY_ID: Record<string, ImageSlotKey> = {
   'facade-banner': 'facadeBanner',
   'exterior-vertical': 'exteriorVertical',
@@ -169,6 +352,7 @@ const SLOT_BY_ID: Record<string, ImageSlotKey> = {
 
 export const DEFAULT_GALLERY_ASSETS: GalleryAssetRecord[] = GALLERY_ITEMS.map((item, idx) => ({
   ...item,
+  mediaType: item.mediaType || 'image',
   slotKey: SLOT_BY_ID[item.id] || 'galleryOnly',
   sortOrder: idx,
   visible: true,
@@ -188,46 +372,15 @@ export const DEFAULT_DINING_VENUES: DiningVenueItem[] = DINING_VENUES.map((v) =>
         ? 'hillsBarLounge'
         : null,
   placeholderNote: 'placeholderNote' in v ? v.placeholderNote : undefined,
+  visible: true,
 }));
 
-const LOCAL_OVERRIDE_STORAGE_KEY = 'sri_cms_local_overrides_v1';
-
-interface LocalOverrides {
-  settings?: EditableSiteSettings;
-  homeCopy?: HomeCopyContent;
-  aboutCopy?: AboutCopyContent;
-  banquetCopy?: BanquetCopyContent;
-  quickHighlights?: QuickHighlightItem[];
-  roomFacilities?: RoomFacilityItem[];
-  stayPurposes?: StayPurposeItem[];
-  diningVenues?: DiningVenueItem[];
-  banquetEventTypes?: string[];
-  banquetFeatures?: BanquetFeatureItem[];
-  facilityGroups?: FacilityGroupItem[];
-  nearbyLandmarks?: LandmarkItem[];
-  externalTrustProfiles?: ExternalTrustProfileItem[];
-  faqItems?: FaqItem[];
-  routeSeo?: EditableSeoMap;
-  galleryAssets?: GalleryAssetRecord[];
-}
-
-function readLocalOverrides(): LocalOverrides {
-  if (typeof window === 'undefined') return {};
-  try {
-    const raw = window.localStorage.getItem(LOCAL_OVERRIDE_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as LocalOverrides) : {};
-  } catch {
-    return {};
+function unwrapBlockPayload<T>(raw: unknown, isList: boolean): T | undefined {
+  if (!raw) return undefined;
+  if (isList && typeof raw === 'object' && 'items' in (raw as Record<string, unknown>)) {
+    return (raw as { items: T }).items;
   }
-}
-
-function writeLocalOverrides(next: LocalOverrides): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(LOCAL_OVERRIDE_STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // Ignore storage quota errors cleanly
-  }
+  return raw as T;
 }
 
 export interface SiteContentContextValue {
@@ -282,9 +435,12 @@ export interface SiteContentContextValue {
   images: Record<Exclude<ImageSlotKey, 'galleryOnly'>, GalleryAssetRecord>;
   galleryItems: GalleryAssetRecord[];
   allGalleryAssets: GalleryAssetRecord[];
+  heroSlideshow: HeroSlideshowConfig;
+  homeSections: HomeSectionConfig[];
   homeCopy: HomeCopyContent;
   aboutCopy: AboutCopyContent;
   banquetCopy: BanquetCopyContent;
+  pageCopy: PageCopyMap;
   quickHighlights: QuickHighlightItem[];
   roomFacilities: RoomFacilityItem[];
   stayPurposes: StayPurposeItem[];
@@ -296,31 +452,122 @@ export interface SiteContentContextValue {
   externalTrustProfiles: ExternalTrustProfileItem[];
   faqItems: FaqItem[];
   routeSeo: EditableSeoMap;
+  events: EventRecord[];
+  publishedEvents: EventRecord[];
+  draftBlocks: Record<string, unknown>;
+  draftSectionKeys: string[];
+  publishedBlocks: Record<string, unknown>;
+  revisions: CmsRevisionRecord[];
+  isPreviewMode: boolean;
+  canPreviewDrafts: boolean;
+  setPreviewMode: (enabled: boolean) => void;
   cloudConnected: boolean;
+  isOnline: boolean;
+  lastSyncAt: string | null;
+  firebaseUser: User | null;
+  staffRole: StaffRole | null;
   buildWhatsAppUrl: (message: string) => string;
   buildQuickWhatsAppUrl: (greeting: string) => string;
   saveSiteSettings: (next: EditableSiteSettings) => Promise<{ syncedToCloud: boolean }>;
-  saveCmsSection: <T>(sectionKey: string, payload: T) => Promise<{ syncedToCloud: boolean }>;
+  saveCmsSection: <T>(sectionKey: string, payload: T, options?: { note?: string }) => Promise<{ syncedToCloud: boolean }>;
+  saveDraftSection: <T>(sectionKey: string, payload: T) => Promise<{ syncedToCloud: boolean }>;
+  discardDraftSection: (sectionKey: string) => Promise<void>;
+  publishSection: (sectionKey: string, note?: string) => Promise<{ syncedToCloud: boolean }>;
+  publishAllDrafts: (note?: string) => Promise<{ count: number }>;
+  rollbackToRevision: (revision: CmsRevisionRecord) => Promise<{ syncedToCloud: boolean }>;
   saveGalleryAsset: (asset: GalleryAssetRecord) => Promise<{ syncedToCloud: boolean }>;
+  reorderGalleryAssets: (orderedIds: string[]) => Promise<void>;
   removeGalleryAsset: (assetId: string) => Promise<{ syncedToCloud: boolean }>;
-  resetLocalOverrides: () => void;
+  saveEvent: (event: EventRecord) => Promise<{ syncedToCloud: boolean }>;
+  deleteEvent: (eventId: string) => Promise<{ syncedToCloud: boolean }>;
 }
 
 const SiteContentContext = createContext<SiteContentContextValue | null>(null);
 
 export function SiteContentProvider({ children }: { children: ReactNode }) {
-  const [localOverrides, setLocalOverrides] = useState<LocalOverrides>(() => readLocalOverrides());
-  const [cloudSettings, setCloudSettings] = useState<EditableSiteSettings | null>(null);
-  const [cloudBlocks, setCloudBlocks] = useState<Record<string, unknown>>({});
-  const [cloudGallery, setCloudGallery] = useState<GalleryAssetRecord[] | null>(null);
-  const [cloudConnected, setCloudConnected] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(() => auth.currentUser);
+  const [staffRole, setStaffRole] = useState<StaffRole | null>(null);
 
-  // Sync live Firestore public CMS state
+  const [cloudSettings, setCloudSettings] = useState<EditableSiteSettings | null>(null);
+  const [publishedBlocks, setPublishedBlocks] = useState<Record<string, unknown>>({});
+  const [blockVersions, setBlockVersions] = useState<Record<string, number>>({});
+  const [draftBlocks, setDraftBlocks] = useState<Record<string, unknown>>({});
+  const [revisions, setRevisions] = useState<CmsRevisionRecord[]>([]);
+  const [cloudGallery, setCloudGallery] = useState<GalleryAssetRecord[] | null>(null);
+  const [publishedEvents, setPublishedEvents] = useState<EventRecord[]>([]);
+  const [staffEvents, setStaffEvents] = useState<EventRecord[]>([]);
+
+  const [cloudConnected, setCloudConnected] = useState(false);
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+
+  const [isPreviewMode, setPreviewModeState] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('preview') === 'draft';
+  });
+
+  // Track browser connectivity status
   useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  // Track Firebase auth & resolved staff role
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      setFirebaseUser(user);
+      if (!user) {
+        setStaffRole(null);
+        return;
+      }
+      const normalizedEmail = (user.email || '').trim().toLowerCase();
+      if (normalizedEmail === ADMIN_AUTHORIZED_EMAIL.toLowerCase() && user.emailVerified) {
+        setStaffRole('owner');
+        return;
+      }
+      try {
+        const snap = await getDoc(doc(db, 'admins', user.uid));
+        if (snap.exists()) {
+          const data = snap.data() as { role?: StaffRole; active?: boolean };
+          if (data.active && data.role) {
+            setStaffRole(data.role);
+            return;
+          }
+        }
+      } catch {
+        // Not an active staff record
+      }
+      setStaffRole(null);
+    });
+    return () => unsub();
+  }, []);
+
+  const canManageCms = useMemo(
+    () =>
+      Boolean(firebaseUser?.emailVerified) &&
+      (staffRole === 'owner' || staffRole === 'manager' || staffRole === 'editor'),
+    [firebaseUser, staffRole]
+  );
+
+  // Sync live Firestore public CMS state (site_settings, cms_blocks, gallery_assets, published events)
+  useEffect(() => {
+    const markSync = () => {
+      setCloudConnected(true);
+      setLastSyncAt(new Date().toISOString());
+    };
+
     const unsubSettings = onSnapshot(
       doc(db, 'site_settings', 'hotelProfile'),
       (snap) => {
-        setCloudConnected(true);
+        markSync();
         if (snap.exists()) {
           setCloudSettings(snap.data() as EditableSiteSettings);
         }
@@ -331,27 +578,34 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
     );
 
     const unsubBlocks = onSnapshot(
-      query(collection(db, 'cms_blocks'), limit(35)),
+      query(collection(db, 'cms_blocks'), limit(50)),
       (snap) => {
-        setCloudConnected(true);
+        markSync();
         const map: Record<string, unknown> = {};
+        const vers: Record<string, number> = {};
         snap.forEach((docSnap) => {
-          const data = docSnap.data() as { sectionKey?: string; payload?: unknown };
+          const data = docSnap.data() as {
+            sectionKey?: string;
+            payload?: unknown;
+            version?: number;
+          };
           if (data.sectionKey && data.payload !== undefined) {
             map[data.sectionKey] = data.payload;
+            vers[data.sectionKey] = data.version || 1;
           }
         });
-        setCloudBlocks(map);
+        setPublishedBlocks(map);
+        setBlockVersions(vers);
       },
       () => {
-        // Keep seamless static/local defaults on error
+        // Retain defaults safely
       }
     );
 
     const unsubGallery = onSnapshot(
-      query(collection(db, 'gallery_assets'), limit(60)),
+      query(collection(db, 'gallery_assets'), limit(120)),
       (snap) => {
-        setCloudConnected(true);
+        markSync();
         if (!snap.empty) {
           const list: GalleryAssetRecord[] = [];
           snap.forEach((docSnap) => {
@@ -362,7 +616,23 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
         }
       },
       () => {
-        // Keep defaults cleanly
+        // Retain defaults safely
+      }
+    );
+
+    const unsubPubEvents = onSnapshot(
+      query(collection(db, 'events'), where('status', '==', 'published'), limit(40)),
+      (snap) => {
+        markSync();
+        const list: EventRecord[] = [];
+        snap.forEach((docSnap) => {
+          list.push(docSnap.data() as EventRecord);
+        });
+        list.sort((a, b) => (a.eventDate || '').localeCompare(b.eventDate || ''));
+        setPublishedEvents(list);
+      },
+      () => {
+        setPublishedEvents([]);
       }
     );
 
@@ -370,19 +640,116 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
       unsubSettings();
       unsubBlocks();
       unsubGallery();
+      unsubPubEvents();
     };
   }, []);
+
+  // Staff-only live subscriptions (cms_drafts, cms_revisions, full events list)
+  useEffect(() => {
+    if (!canManageCms) {
+      setDraftBlocks({});
+      setRevisions([]);
+      setStaffEvents([]);
+      return;
+    }
+
+    const unsubDrafts = onSnapshot(
+      query(collection(db, 'cms_drafts'), limit(50)),
+      (snap) => {
+        const map: Record<string, unknown> = {};
+        snap.forEach((docSnap) => {
+          const data = docSnap.data() as { sectionKey?: string; payload?: unknown };
+          if (data.sectionKey && data.payload !== undefined) {
+            map[data.sectionKey] = data.payload;
+          }
+        });
+        setDraftBlocks(map);
+      },
+      () => {}
+    );
+
+    const unsubRevs = onSnapshot(
+      query(collection(db, 'cms_revisions'), limit(80)),
+      (snap) => {
+        const list: CmsRevisionRecord[] = [];
+        snap.forEach((docSnap) => {
+          const raw = docSnap.data() as Record<string, unknown>;
+          const pubTs = raw.publishedAt as { toDate?: () => Date } | string | undefined;
+          const publishedAt =
+            typeof pubTs === 'string'
+              ? pubTs
+              : pubTs?.toDate
+                ? pubTs.toDate().toISOString()
+                : new Date().toISOString();
+          list.push({
+            id: docSnap.id,
+            sectionKey: String(raw.sectionKey || ''),
+            version: Number(raw.version || 1),
+            payload: (raw.payload as Record<string, unknown>) || {},
+            publishedBy: String(raw.publishedBy || ''),
+            publishedAt,
+            note: raw.note ? String(raw.note) : undefined,
+          });
+        });
+        list.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+        setRevisions(list);
+      },
+      () => {}
+    );
+
+    const unsubAllEvents = onSnapshot(
+      query(collection(db, 'events'), limit(80)),
+      (snap) => {
+        const list: EventRecord[] = [];
+        snap.forEach((docSnap) => {
+          list.push(docSnap.data() as EventRecord);
+        });
+        list.sort((a, b) => (b.eventDate || '').localeCompare(a.eventDate || ''));
+        setStaffEvents(list);
+      },
+      () => {}
+    );
+
+    return () => {
+      unsubDrafts();
+      unsubRevs();
+      unsubAllEvents();
+    };
+  }, [canManageCms]);
+
+  const setPreviewMode = useCallback((enabled: boolean) => {
+    setPreviewModeState(enabled);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (enabled) {
+        url.searchParams.set('preview', 'draft');
+      } else {
+        url.searchParams.delete('preview');
+      }
+      window.history.replaceState({}, '', url.toString());
+    }
+  }, []);
+
+  const canPreviewDrafts = canManageCms;
+  const effectivePreview = isPreviewMode && canPreviewDrafts;
+
+  // Effective blocks used to render the site (published + optional drafts when previewing)
+  const activeBlocks = useMemo(() => {
+    if (!effectivePreview) return publishedBlocks;
+    return {
+      ...publishedBlocks,
+      ...draftBlocks,
+    };
+  }, [draftBlocks, effectivePreview, publishedBlocks]);
 
   const settings: EditableSiteSettings = useMemo(
     () => ({
       ...DEFAULT_SITE_SETTINGS,
-      ...(localOverrides.settings || {}),
       ...(cloudSettings || {}),
     }),
-    [cloudSettings, localOverrides.settings]
+    [cloudSettings]
   );
 
-  // Keep global WhatsApp helper synced with Admin settings
   useEffect(() => {
     setLiveWhatsAppDigits(settings.whatsappDigits);
   }, [settings.whatsappDigits]);
@@ -453,11 +820,8 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
 
   const allGalleryAssets: GalleryAssetRecord[] = useMemo(() => {
     if (cloudGallery && cloudGallery.length > 0) return cloudGallery;
-    if (localOverrides.galleryAssets && localOverrides.galleryAssets.length > 0) {
-      return [...localOverrides.galleryAssets].sort((a, b) => a.sortOrder - b.sortOrder);
-    }
     return DEFAULT_GALLERY_ASSETS;
-  }, [cloudGallery, localOverrides.galleryAssets]);
+  }, [cloudGallery]);
 
   const galleryItems = useMemo(
     () => allGalleryAssets.filter((item) => item.visible !== false),
@@ -466,11 +830,13 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
 
   const images = useMemo(() => {
     const bySlot = (slotKey: Exclude<ImageSlotKey, 'galleryOnly'>, fallback: typeof HOTEL_IMAGES.facadeBanner) => {
-      const matched = allGalleryAssets.find((item) => item.slotKey === slotKey && item.visible !== false)
-        || allGalleryAssets.find((item) => item.slotKey === slotKey);
+      const matched =
+        allGalleryAssets.find((item) => item.slotKey === slotKey && item.visible !== false) ||
+        allGalleryAssets.find((item) => item.slotKey === slotKey);
       return (
         matched || {
           ...fallback,
+          mediaType: 'image' as const,
           slotKey,
           sortOrder: 0,
           visible: true,
@@ -489,255 +855,510 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
     };
   }, [allGalleryAssets]);
 
+  const heroSlideshow: HeroSlideshowConfig = useMemo(() => {
+    const raw = unwrapBlockPayload<Partial<HeroSlideshowConfig>>(activeBlocks.heroSlideshow, false);
+    if (!raw) return DEFAULT_HERO_SLIDESHOW;
+    return {
+      autoPlay: raw.autoPlay ?? DEFAULT_HERO_SLIDESHOW.autoPlay,
+      durationMs: raw.durationMs ?? DEFAULT_HERO_SLIDESHOW.durationMs,
+      transition: raw.transition ?? DEFAULT_HERO_SLIDESHOW.transition,
+      slides: Array.isArray(raw.slides) && raw.slides.length > 0 ? raw.slides : DEFAULT_HERO_SLIDESHOW.slides,
+    };
+  }, [activeBlocks.heroSlideshow]);
+
+  const homeSections: HomeSectionConfig[] = useMemo(() => {
+    const raw = unwrapBlockPayload<HomeSectionConfig[]>(activeBlocks.homeSections, true);
+    if (!Array.isArray(raw) || raw.length === 0) return DEFAULT_HOME_SECTIONS;
+    const known = new Map(raw.map((s) => [s.id, s]));
+    return DEFAULT_HOME_SECTIONS.map((def) => known.get(def.id) || def).sort((a, b) => a.order - b.order);
+  }, [activeBlocks.homeSections]);
+
   const homeCopy: HomeCopyContent = useMemo(
     () => ({
       ...DEFAULT_HOME_COPY,
-      ...(localOverrides.homeCopy || {}),
-      ...((cloudBlocks.homeCopy as Partial<HomeCopyContent> | undefined) || {}),
+      ...(unwrapBlockPayload<Partial<HomeCopyContent>>(activeBlocks.homeCopy, false) || {}),
     }),
-    [cloudBlocks.homeCopy, localOverrides.homeCopy]
+    [activeBlocks.homeCopy]
   );
 
   const aboutCopy: AboutCopyContent = useMemo(
     () => ({
       ...DEFAULT_ABOUT_COPY,
-      ...(localOverrides.aboutCopy || {}),
-      ...((cloudBlocks.aboutCopy as Partial<AboutCopyContent> | undefined) || {}),
+      ...(unwrapBlockPayload<Partial<AboutCopyContent>>(activeBlocks.aboutCopy, false) || {}),
     }),
-    [cloudBlocks.aboutCopy, localOverrides.aboutCopy]
+    [activeBlocks.aboutCopy]
   );
 
   const banquetCopy: BanquetCopyContent = useMemo(
     () => ({
       ...DEFAULT_BANQUET_COPY,
-      ...(localOverrides.banquetCopy || {}),
-      ...((cloudBlocks.banquetCopy as Partial<BanquetCopyContent> | undefined) || {}),
+      ...(unwrapBlockPayload<Partial<BanquetCopyContent>>(activeBlocks.banquetCopy, false) || {}),
     }),
-    [cloudBlocks.banquetCopy, localOverrides.banquetCopy]
+    [activeBlocks.banquetCopy]
   );
 
+  const pageCopy: PageCopyMap = useMemo(() => {
+    const raw = unwrapBlockPayload<Partial<PageCopyMap>>(activeBlocks.pageCopy, false) || {};
+    return {
+      accommodation: { ...DEFAULT_PAGE_COPY.accommodation, ...(raw.accommodation || {}) },
+      dining: { ...DEFAULT_PAGE_COPY.dining, ...(raw.dining || {}) },
+      facilities: { ...DEFAULT_PAGE_COPY.facilities, ...(raw.facilities || {}) },
+      gallery: { ...DEFAULT_PAGE_COPY.gallery, ...(raw.gallery || {}) },
+      location: { ...DEFAULT_PAGE_COPY.location, ...(raw.location || {}) },
+      contact: { ...DEFAULT_PAGE_COPY.contact, ...(raw.contact || {}) },
+      faq: { ...DEFAULT_PAGE_COPY.faq, ...(raw.faq || {}) },
+    };
+  }, [activeBlocks.pageCopy]);
+
   const quickHighlights = useMemo(
-    () =>
-      ((cloudBlocks.quickHighlights as { items?: QuickHighlightItem[] } | undefined)?.items ||
-        localOverrides.quickHighlights ||
-        QUICK_INFO_HIGHLIGHTS),
-    [cloudBlocks.quickHighlights, localOverrides.quickHighlights]
+    () => unwrapBlockPayload<QuickHighlightItem[]>(activeBlocks.quickHighlights, true) || QUICK_INFO_HIGHLIGHTS,
+    [activeBlocks.quickHighlights]
   );
 
   const roomFacilities = useMemo(
-    () =>
-      ((cloudBlocks.roomFacilities as { items?: RoomFacilityItem[] } | undefined)?.items ||
-        localOverrides.roomFacilities ||
-        ROOM_FACILITIES),
-    [cloudBlocks.roomFacilities, localOverrides.roomFacilities]
+    () => unwrapBlockPayload<RoomFacilityItem[]>(activeBlocks.roomFacilities, true) || ROOM_FACILITIES,
+    [activeBlocks.roomFacilities]
   );
 
   const stayPurposes = useMemo(
-    () =>
-      ((cloudBlocks.stayPurposes as { items?: StayPurposeItem[] } | undefined)?.items ||
-        localOverrides.stayPurposes ||
-        STAY_PURPOSES),
-    [cloudBlocks.stayPurposes, localOverrides.stayPurposes]
+    () => unwrapBlockPayload<StayPurposeItem[]>(activeBlocks.stayPurposes, true) || STAY_PURPOSES,
+    [activeBlocks.stayPurposes]
   );
 
   const diningVenues = useMemo(
-    () =>
-      ((cloudBlocks.diningVenues as { items?: DiningVenueItem[] } | undefined)?.items ||
-        localOverrides.diningVenues ||
-        DEFAULT_DINING_VENUES),
-    [cloudBlocks.diningVenues, localOverrides.diningVenues]
+    () => unwrapBlockPayload<DiningVenueItem[]>(activeBlocks.diningVenues, true) || DEFAULT_DINING_VENUES,
+    [activeBlocks.diningVenues]
   );
 
   const banquetEventTypes = useMemo(
-    () =>
-      ((cloudBlocks.banquetEventTypes as { items?: string[] } | undefined)?.items ||
-        localOverrides.banquetEventTypes ||
-        BANQUET_EVENT_TYPES),
-    [cloudBlocks.banquetEventTypes, localOverrides.banquetEventTypes]
+    () => unwrapBlockPayload<string[]>(activeBlocks.banquetEventTypes, true) || BANQUET_EVENT_TYPES,
+    [activeBlocks.banquetEventTypes]
   );
 
   const banquetFeatures = useMemo(
-    () =>
-      ((cloudBlocks.banquetFeatures as { items?: BanquetFeatureItem[] } | undefined)?.items ||
-        localOverrides.banquetFeatures ||
-        BANQUET_FEATURES),
-    [cloudBlocks.banquetFeatures, localOverrides.banquetFeatures]
+    () => unwrapBlockPayload<BanquetFeatureItem[]>(activeBlocks.banquetFeatures, true) || BANQUET_FEATURES,
+    [activeBlocks.banquetFeatures]
   );
 
   const facilityGroups = useMemo(
-    () =>
-      ((cloudBlocks.facilityGroups as { items?: FacilityGroupItem[] } | undefined)?.items ||
-        localOverrides.facilityGroups ||
-        FACILITY_GROUPS),
-    [cloudBlocks.facilityGroups, localOverrides.facilityGroups]
+    () => unwrapBlockPayload<FacilityGroupItem[]>(activeBlocks.facilityGroups, true) || FACILITY_GROUPS,
+    [activeBlocks.facilityGroups]
   );
 
   const nearbyLandmarks = useMemo(
-    () =>
-      ((cloudBlocks.nearbyLandmarks as { items?: LandmarkItem[] } | undefined)?.items ||
-        localOverrides.nearbyLandmarks ||
-        NEARBY_LANDMARKS),
-    [cloudBlocks.nearbyLandmarks, localOverrides.nearbyLandmarks]
+    () => unwrapBlockPayload<LandmarkItem[]>(activeBlocks.nearbyLandmarks, true) || NEARBY_LANDMARKS,
+    [activeBlocks.nearbyLandmarks]
   );
 
   const externalTrustProfiles = useMemo(
     () =>
-      ((cloudBlocks.externalTrustProfiles as { items?: ExternalTrustProfileItem[] } | undefined)?.items ||
-        localOverrides.externalTrustProfiles ||
-        EXTERNAL_TRUST_PROFILES),
-    [cloudBlocks.externalTrustProfiles, localOverrides.externalTrustProfiles]
+      unwrapBlockPayload<ExternalTrustProfileItem[]>(activeBlocks.externalTrustProfiles, true) ||
+      EXTERNAL_TRUST_PROFILES,
+    [activeBlocks.externalTrustProfiles]
   );
 
   const faqItems = useMemo(
-    () =>
-      ((cloudBlocks.faqItems as { items?: FaqItem[] } | undefined)?.items ||
-        localOverrides.faqItems ||
-        FAQ_ITEMS),
-    [cloudBlocks.faqItems, localOverrides.faqItems]
+    () => unwrapBlockPayload<FaqItem[]>(activeBlocks.faqItems, true) || FAQ_ITEMS,
+    [activeBlocks.faqItems]
   );
 
   const routeSeo: EditableSeoMap = useMemo(
     () => ({
       ...ROUTE_SEO,
-      ...(localOverrides.routeSeo || {}),
-      ...((cloudBlocks.routeSeo as EditableSeoMap | undefined) || {}),
+      ...(unwrapBlockPayload<EditableSeoMap>(activeBlocks.routeSeo, false) || {}),
     }),
-    [cloudBlocks.routeSeo, localOverrides.routeSeo]
+    [activeBlocks.routeSeo]
   );
+
+  const draftSectionKeys = useMemo(() => Object.keys(draftBlocks), [draftBlocks]);
+
+  const events = useMemo(() => {
+    if (canManageCms && staffEvents.length > 0) return staffEvents;
+    return publishedEvents;
+  }, [canManageCms, publishedEvents, staffEvents]);
 
   const saveSiteSettings = useCallback(
     async (next: EditableSiteSettings): Promise<{ syncedToCloud: boolean }> => {
-      const updatedOverrides = { ...localOverrides, settings: next };
-      setLocalOverrides(updatedOverrides);
-      writeLocalOverrides(updatedOverrides);
-
-      if (auth.currentUser) {
-        const cleanPayload: EditableSiteSettings = {
-          ...next,
-          updatedBy: auth.currentUser.uid,
-        };
-        try {
-          await setDoc(doc(db, 'site_settings', 'hotelProfile'), {
-            ...cleanPayload,
-            updatedAt: serverTimestamp(),
-          });
-          return { syncedToCloud: true };
-        } catch (error) {
-          handleFirestoreError(error, OperationType.WRITE, 'site_settings/hotelProfile');
-        }
+      if (!auth.currentUser) {
+        throw new Error('Sign in with Google Admin account to save hotel settings.');
       }
-      return { syncedToCloud: false };
+      const cleanPayload: EditableSiteSettings = {
+        ...next,
+        updatedBy: auth.currentUser.uid,
+      };
+      try {
+        await setDoc(doc(db, 'site_settings', 'hotelProfile'), {
+          ...cleanPayload,
+          updatedAt: serverTimestamp(),
+        });
+        await recordAuditLog({
+          action: 'settings_update',
+          entityType: 'settings',
+          entityId: 'hotelProfile',
+          newSummary: `Updated hotel settings (${next.name}, Tariff INR ${next.defaultRoomTariff})`,
+          actorRole: staffRole || 'owner',
+        });
+        return { syncedToCloud: true };
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, 'site_settings/hotelProfile');
+      }
     },
-    [localOverrides]
+    [staffRole]
+  );
+
+  const saveDraftSection = useCallback(
+    async <T,>(sectionKey: string, payload: T): Promise<{ syncedToCloud: boolean }> => {
+      if (!auth.currentUser) {
+        throw new Error('Sign in with Google Admin account to save CMS drafts.');
+      }
+      const mapPayload = Array.isArray(payload) ? { items: payload } : payload;
+      try {
+        await setDoc(doc(db, 'cms_drafts', sectionKey), {
+          sectionKey,
+          payload: mapPayload,
+          updatedBy: auth.currentUser.uid,
+          updatedAt: serverTimestamp(),
+        });
+        return { syncedToCloud: true };
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, `cms_drafts/${sectionKey}`);
+      }
+    },
+    []
+  );
+
+  const discardDraftSection = useCallback(
+    async (sectionKey: string): Promise<void> => {
+      if (!auth.currentUser) return;
+      try {
+        await deleteDoc(doc(db, 'cms_drafts', sectionKey));
+        await recordAuditLog({
+          action: 'cms_discard_draft',
+          entityType: 'cms',
+          entityId: sectionKey,
+          newSummary: `Discarded unpublished draft for ${sectionKey}`,
+          actorRole: staffRole || 'owner',
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, `cms_drafts/${sectionKey}`);
+      }
+    },
+    [staffRole]
   );
 
   const saveCmsSection = useCallback(
-    async <T,>(sectionKey: string, payload: T): Promise<{ syncedToCloud: boolean }> => {
-      const mapPayload = Array.isArray(payload) ? { items: payload } : payload;
-      const overrideValue = Array.isArray(payload) ? payload : payload;
-      const nextOverrides: LocalOverrides = {
-        ...localOverrides,
-        [sectionKey]: overrideValue,
-      };
-      setLocalOverrides(nextOverrides);
-      writeLocalOverrides(nextOverrides);
-
-      if (auth.currentUser) {
-        try {
-          await setDoc(doc(db, 'cms_blocks', sectionKey), {
-            sectionKey,
-            payload: mapPayload,
-            updatedBy: auth.currentUser.uid,
-            updatedAt: serverTimestamp(),
-          });
-          return { syncedToCloud: true };
-        } catch (error) {
-          handleFirestoreError(error, OperationType.WRITE, `cms_blocks/${sectionKey}`);
-        }
+    async <T,>(
+      sectionKey: string,
+      payload: T,
+      options?: { note?: string }
+    ): Promise<{ syncedToCloud: boolean }> => {
+      if (!auth.currentUser) {
+        throw new Error('Sign in with Google Admin account to publish CMS changes.');
       }
-      return { syncedToCloud: false };
+      const mapPayload = (Array.isArray(payload) ? { items: payload } : payload) as Record<string, unknown>;
+      const nextVersion = (blockVersions[sectionKey] || 0) + 1;
+      const revId = `${sectionKey}-v${nextVersion}-${Date.now()}`;
+      try {
+        const batch = writeBatch(db);
+        batch.set(doc(db, 'cms_blocks', sectionKey), {
+          sectionKey,
+          payload: mapPayload,
+          version: nextVersion,
+          updatedBy: auth.currentUser.uid,
+          updatedAt: serverTimestamp(),
+        });
+        batch.set(doc(db, 'cms_revisions', revId), {
+          sectionKey,
+          version: nextVersion,
+          payload: mapPayload,
+          publishedBy: auth.currentUser.email || auth.currentUser.uid,
+          publishedAt: serverTimestamp(),
+          note: (options?.note || `Published ${sectionKey} v${nextVersion}`).slice(0, 240),
+        });
+        batch.delete(doc(db, 'cms_drafts', sectionKey));
+        await batch.commit();
+
+        await recordAuditLog({
+          action: 'cms_publish',
+          entityType: 'cms',
+          entityId: sectionKey,
+          reference: `v${nextVersion}`,
+          newSummary: options?.note || `Published CMS section ${sectionKey} (v${nextVersion})`,
+          actorRole: staffRole || 'owner',
+        });
+
+        return { syncedToCloud: true };
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, `cms_blocks/${sectionKey}`);
+      }
     },
-    [localOverrides]
+    [blockVersions, staffRole]
+  );
+
+  const publishSection = useCallback(
+    async (sectionKey: string, note?: string): Promise<{ syncedToCloud: boolean }> => {
+      const draft = draftBlocks[sectionKey];
+      if (!draft) {
+        throw new Error('No draft found for this section.');
+      }
+      return saveCmsSection(sectionKey, draft, { note });
+    },
+    [draftBlocks, saveCmsSection]
+  );
+
+  const publishAllDrafts = useCallback(
+    async (note?: string): Promise<{ count: number }> => {
+      if (!auth.currentUser) {
+        throw new Error('Sign in with Google Admin account to publish drafts.');
+      }
+      const entries = Object.entries(draftBlocks);
+      if (entries.length === 0) return { count: 0 };
+
+      const batch = writeBatch(db);
+      for (const [sectionKey, draftPayload] of entries) {
+        const mapPayload = (
+          Array.isArray(draftPayload) ? { items: draftPayload } : draftPayload
+        ) as Record<string, unknown>;
+        const nextVersion = (blockVersions[sectionKey] || 0) + 1;
+        const revId = `${sectionKey}-v${nextVersion}-${Date.now()}`;
+        batch.set(doc(db, 'cms_blocks', sectionKey), {
+          sectionKey,
+          payload: mapPayload,
+          version: nextVersion,
+          updatedBy: auth.currentUser.uid,
+          updatedAt: serverTimestamp(),
+        });
+        batch.set(doc(db, 'cms_revisions', revId), {
+          sectionKey,
+          version: nextVersion,
+          payload: mapPayload,
+          publishedBy: auth.currentUser.email || auth.currentUser.uid,
+          publishedAt: serverTimestamp(),
+          note: (note || `Batch publish ${sectionKey} v${nextVersion}`).slice(0, 240),
+        });
+        batch.delete(doc(db, 'cms_drafts', sectionKey));
+      }
+      await batch.commit();
+
+      await recordAuditLog({
+        action: 'cms_publish_all',
+        entityType: 'cms',
+        entityId: 'batch',
+        newSummary: `Published ${entries.length} draft section(s): ${entries.map(([k]) => k).join(', ')}`,
+        actorRole: staffRole || 'owner',
+      });
+
+      return { count: entries.length };
+    },
+    [blockVersions, draftBlocks, staffRole]
+  );
+
+  const rollbackToRevision = useCallback(
+    async (revision: CmsRevisionRecord): Promise<{ syncedToCloud: boolean }> => {
+      return saveCmsSection(revision.sectionKey, revision.payload, {
+        note: `Rollback to v${revision.version}`,
+      });
+    },
+    [saveCmsSection]
   );
 
   const saveGalleryAsset = useCallback(
     async (asset: GalleryAssetRecord): Promise<{ syncedToCloud: boolean }> => {
-      const baseList = allGalleryAssets;
-      const existsIdx = baseList.findIndex((i) => i.id === asset.id);
-      const nextList =
-        existsIdx >= 0
-          ? baseList.map((i) => (i.id === asset.id ? asset : i))
-          : [...baseList, asset];
-
-      // Ensure unique slot assignment when assigning a primary section slot
-      const normalizedList =
-        asset.slotKey !== 'galleryOnly'
-          ? nextList.map((item) =>
-              item.id !== asset.id && item.slotKey === asset.slotKey
-                ? { ...item, slotKey: 'galleryOnly' as const }
-                : item
-            )
-          : nextList;
-
-      const nextOverrides = { ...localOverrides, galleryAssets: normalizedList };
-      setLocalOverrides(nextOverrides);
-      writeLocalOverrides(nextOverrides);
-
-      if (auth.currentUser) {
-        try {
-          await setDoc(doc(db, 'gallery_assets', asset.id), {
-            id: asset.id,
-            src: asset.src,
-            ...(asset.mediaId ? { mediaId: asset.mediaId } : {}),
-            slotKey: asset.slotKey,
-            alt: asset.alt,
-            title: asset.title,
-            caption: asset.caption,
-            category: asset.category,
-            width: asset.width,
-            height: asset.height,
-            orientation: asset.orientation,
-            sortOrder: asset.sortOrder,
-            visible: asset.visible,
-            updatedBy: auth.currentUser.uid,
-            updatedAt: serverTimestamp(),
-          });
-          return { syncedToCloud: true };
-        } catch (error) {
-          handleFirestoreError(error, OperationType.WRITE, `gallery_assets/${asset.id}`);
-        }
+      if (!auth.currentUser) {
+        throw new Error('Sign in with Google Admin account to save media assets.');
       }
-      return { syncedToCloud: false };
+
+      try {
+        const batch = writeBatch(db);
+
+        // If assigning a homepage/section slot, clear that slot from any other asset cleanly
+        if (asset.slotKey !== 'galleryOnly') {
+          for (const existing of allGalleryAssets) {
+            if (existing.id !== asset.id && existing.slotKey === asset.slotKey) {
+              batch.set(
+                doc(db, 'gallery_assets', existing.id),
+                {
+                  ...existing,
+                  slotKey: 'galleryOnly',
+                  updatedBy: auth.currentUser.uid,
+                  updatedAt: serverTimestamp(),
+                },
+                { merge: true }
+              );
+            }
+          }
+        }
+
+        const cleanDoc: Record<string, unknown> = {
+          id: asset.id,
+          mediaType: asset.mediaType || 'image',
+          src: asset.src,
+          slotKey: asset.slotKey,
+          alt: asset.alt,
+          title: asset.title,
+          caption: asset.caption,
+          category: asset.category,
+          width: asset.width,
+          height: asset.height,
+          orientation: asset.orientation,
+          sortOrder: asset.sortOrder,
+          visible: asset.visible,
+          updatedBy: auth.currentUser.uid,
+          updatedAt: serverTimestamp(),
+        };
+        if (asset.mediaId) cleanDoc.mediaId = asset.mediaId;
+        if (asset.storagePath) cleanDoc.storagePath = asset.storagePath;
+        if (asset.libraryCategory) cleanDoc.libraryCategory = asset.libraryCategory;
+        if (asset.assignedPage) cleanDoc.assignedPage = asset.assignedPage;
+        if (asset.assignedSection) cleanDoc.assignedSection = asset.assignedSection;
+        if (asset.description) cleanDoc.description = asset.description;
+        if (typeof asset.byteSize === 'number') cleanDoc.byteSize = asset.byteSize;
+        if (typeof asset.durationSec === 'number') cleanDoc.durationSec = asset.durationSec;
+        if (typeof asset.featured === 'boolean') cleanDoc.featured = asset.featured;
+
+        batch.set(doc(db, 'gallery_assets', asset.id), cleanDoc);
+        await batch.commit();
+
+        await recordAuditLog({
+          action: 'media_save',
+          entityType: 'media',
+          entityId: asset.id,
+          newSummary: `${asset.title} (${asset.slotKey}, ${asset.mediaType || 'image'})`,
+          actorRole: staffRole || 'owner',
+        });
+
+        return { syncedToCloud: true };
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, `gallery_assets/${asset.id}`);
+      }
     },
-    [allGalleryAssets, localOverrides]
+    [allGalleryAssets, staffRole]
+  );
+
+  const reorderGalleryAssets = useCallback(
+    async (orderedIds: string[]): Promise<void> => {
+      if (!auth.currentUser) return;
+      const batch = writeBatch(db);
+      const map = new Map(allGalleryAssets.map((a) => [a.id, a]));
+      orderedIds.forEach((id, idx) => {
+        const asset = map.get(id);
+        if (!asset) return;
+        batch.set(
+          doc(db, 'gallery_assets', asset.id),
+          {
+            ...asset,
+            sortOrder: idx,
+            updatedBy: auth.currentUser!.uid,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      });
+      await batch.commit();
+      await recordAuditLog({
+        action: 'media_reorder',
+        entityType: 'media',
+        entityId: 'gallery_order',
+        newSummary: `Reordered ${orderedIds.length} gallery assets`,
+        actorRole: staffRole || 'owner',
+      });
+    },
+    [allGalleryAssets, staffRole]
   );
 
   const removeGalleryAsset = useCallback(
     async (assetId: string): Promise<{ syncedToCloud: boolean }> => {
-      const nextList = allGalleryAssets.filter((i) => i.id !== assetId);
-      const nextOverrides = { ...localOverrides, galleryAssets: nextList };
-      setLocalOverrides(nextOverrides);
-      writeLocalOverrides(nextOverrides);
-
-      if (auth.currentUser) {
-        try {
-          await deleteDoc(doc(db, 'gallery_assets', assetId));
-          return { syncedToCloud: true };
-        } catch (error) {
-          handleFirestoreError(error, OperationType.DELETE, `gallery_assets/${assetId}`);
-        }
+      if (!auth.currentUser) {
+        throw new Error('Sign in with Google Admin account to remove media assets.');
       }
-      return { syncedToCloud: false };
+      try {
+        await deleteDoc(doc(db, 'gallery_assets', assetId));
+        await recordAuditLog({
+          action: 'media_delete',
+          entityType: 'media',
+          entityId: assetId,
+          newSummary: `Deleted gallery asset ${assetId}`,
+          actorRole: staffRole || 'owner',
+        });
+        return { syncedToCloud: true };
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, `gallery_assets/${assetId}`);
+      }
     },
-    [allGalleryAssets, localOverrides]
+    [staffRole]
   );
 
-  const resetLocalOverrides = useCallback(() => {
-    setLocalOverrides({});
-    if (typeof window !== 'undefined') {
-      window.localStorage.removeItem(LOCAL_OVERRIDE_STORAGE_KEY);
-    }
-  }, []);
+  const saveEvent = useCallback(
+    async (event: EventRecord): Promise<{ syncedToCloud: boolean }> => {
+      if (!auth.currentUser) {
+        throw new Error('Sign in with Google Admin account to save events.');
+      }
+      const cleanEvent: Record<string, unknown> = {
+        id: event.id,
+        slug: event.slug,
+        title: event.title,
+        description: event.description || '',
+        eventDate: event.eventDate || '',
+        eventTime: event.eventTime || '',
+        location: event.location || '',
+        category: event.category || 'Celebration',
+        bannerImage: event.bannerImage || '',
+        galleryImages: event.galleryImages || [],
+        ctaLabel: event.ctaLabel || 'Enquire for This Event',
+        ctaPath: event.ctaPath || '/banquet',
+        status: event.status,
+        placements: event.placements || ['events_listing'],
+        updatedBy: auth.currentUser.uid,
+        updatedAt: new Date().toISOString(),
+        createdAt: event.createdAt || new Date().toISOString(),
+      };
+      if (event.videoUrl) cleanEvent.videoUrl = event.videoUrl;
+      if (event.expectedGuestCount) cleanEvent.expectedGuestCount = event.expectedGuestCount;
+      if (event.requirements) cleanEvent.requirements = event.requirements;
+      if (event.publishStartAt) cleanEvent.publishStartAt = event.publishStartAt;
+      if (event.publishEndAt) cleanEvent.publishEndAt = event.publishEndAt;
+      if (event.seoTitle) cleanEvent.seoTitle = event.seoTitle;
+      if (event.seoDescription) cleanEvent.seoDescription = event.seoDescription;
+
+      try {
+        await setDoc(doc(db, 'events', event.id), cleanEvent);
+        await recordAuditLog({
+          action: 'event_save',
+          entityType: 'event',
+          entityId: event.id,
+          reference: event.slug,
+          newSummary: `${event.title} (${event.status})`,
+          actorRole: staffRole || 'owner',
+        });
+        return { syncedToCloud: true };
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, `events/${event.id}`);
+      }
+    },
+    [staffRole]
+  );
+
+  const deleteEvent = useCallback(
+    async (eventId: string): Promise<{ syncedToCloud: boolean }> => {
+      if (!auth.currentUser) {
+        throw new Error('Sign in with Google Admin account to delete events.');
+      }
+      try {
+        await deleteDoc(doc(db, 'events', eventId));
+        await recordAuditLog({
+          action: 'event_delete',
+          entityType: 'event',
+          entityId: eventId,
+          newSummary: `Deleted event ${eventId}`,
+          actorRole: staffRole || 'owner',
+        });
+        return { syncedToCloud: true };
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, `events/${eventId}`);
+      }
+    },
+    [staffRole]
+  );
 
   const buildWhatsAppUrl = useCallback(
     (message: string) => rawBuildWhatsAppUrl(message, settings.whatsappDigits),
@@ -755,9 +1376,12 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
     images,
     galleryItems,
     allGalleryAssets,
+    heroSlideshow,
+    homeSections,
     homeCopy,
     aboutCopy,
     banquetCopy,
+    pageCopy,
     quickHighlights,
     roomFacilities,
     stayPurposes,
@@ -769,14 +1393,34 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
     externalTrustProfiles,
     faqItems,
     routeSeo,
+    events,
+    publishedEvents,
+    draftBlocks,
+    draftSectionKeys,
+    publishedBlocks,
+    revisions,
+    isPreviewMode: effectivePreview,
+    canPreviewDrafts,
+    setPreviewMode,
     cloudConnected,
+    isOnline,
+    lastSyncAt,
+    firebaseUser,
+    staffRole,
     buildWhatsAppUrl,
     buildQuickWhatsAppUrl,
     saveSiteSettings,
     saveCmsSection,
+    saveDraftSection,
+    discardDraftSection,
+    publishSection,
+    publishAllDrafts,
+    rollbackToRevision,
     saveGalleryAsset,
+    reorderGalleryAssets,
     removeGalleryAsset,
-    resetLocalOverrides,
+    saveEvent,
+    deleteEvent,
   };
 
   return (

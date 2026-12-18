@@ -21,7 +21,8 @@ import { StaggerGroup, StaggerItem } from '../components/motion/StaggerGroup';
 import { TiltCard } from '../components/interactions/TiltCard';
 
 export default function LocationPage() {
-  const { hotelConfig, nearbyLandmarks, buildQuickWhatsAppUrl, routeSeo } = useSiteContent();
+  const { hotelConfig, nearbyLandmarks, pageCopy, buildQuickWhatsAppUrl, routeSeo } =
+    useSiteContent();
   const [addressCopied, setAddressCopied] = useState(false);
 
   const directionsWhatsAppHref = buildQuickWhatsAppUrl(
@@ -43,10 +44,10 @@ export default function LocationPage() {
   return (
     <>
       <PageHeader
-        kicker="Location & Connectivity"
-        title="Auri More, Near Police Station, NH-75"
-        description="Directly positioned on National Highway 75 in Anpara, Sonbhadra — approximately 1 km from Anpara Railway Station with straightforward road access and on-site vehicle parking."
-        breadcrumbs={routeSeo['/location']?.breadcrumbs || [{ label: 'Home', path: '/' }, { label: 'Location & Directions', path: '/location' }]}
+        kicker={pageCopy.location.headerKicker}
+        title={pageCopy.location.headerTitle}
+        description={pageCopy.location.headerDescription}
+        breadcrumbs={routeSeo['/location']?.breadcrumbs || [{ name: 'Home', path: '/' }, { name: 'Location & Directions', path: '/location' }]}
       />
 
       {/* Interactive Map + Address Summary */}
@@ -181,17 +182,17 @@ export default function LocationPage() {
         <div className="sri-container">
           <Reveal className="max-w-2xl mb-8 sm:mb-12">
             <p className="font-accent italic text-lg sm:text-xl text-[#8C7046]">
-              Local Connectivity
+              {pageCopy.location.sectionKicker || 'Local Connectivity'}
             </p>
             <TextMaskReveal>
               <h2 className="sri-section-title font-display text-[#202D29] mt-1">
-                Nearby Landmarks &amp; Transit Access
+                {pageCopy.location.sectionHeadline || 'Nearby Landmarks & Transit Access'}
               </h2>
             </TextMaskReveal>
             <EditorialLine tone="bronze" className="max-w-24 my-4" />
             <p className="text-sm sm:text-base text-[#525852] leading-relaxed">
-              All distances listed below are approximate road distances from Hotel Shri
-              Ram International at Auri More, NH-75.
+              {pageCopy.location.sectionDescription ||
+                'All distances listed below are approximate road distances from Hotel Shri Ram International at Auri More, NH-75.'}
             </p>
           </Reveal>
 

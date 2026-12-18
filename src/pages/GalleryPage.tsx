@@ -1,6 +1,6 @@
 import { Suspense, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Expand } from 'lucide-react';
+import { Expand, Film } from 'lucide-react';
 import { useSiteContent } from '../context/SiteContentContext';
 import { trackMonitoringEvent } from '../services/monitoringService';
 import type { GalleryCategory } from '../types/hotel';
@@ -26,7 +26,7 @@ const CATEGORIES: GalleryCategory[] = [
 ];
 
 export default function GalleryPage() {
-  const { galleryItems, routeSeo } = useSiteContent();
+  const { galleryItems, pageCopy, routeSeo } = useSiteContent();
   const [selectedCategory, setSelectedCategory] = useState<GalleryCategory>('All');
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
@@ -38,10 +38,10 @@ export default function GalleryPage() {
   return (
     <>
       <PageHeader
-        kicker="Authentic Property Views"
-        title="Photo Gallery"
-        description="Genuine photographs of Hotel Shri Ram International in Anpara — exterior elevation, Furnished AC Double Room, Platinum Cafe frontage, Hills Bar & Lounge, and indoor banquet hall."
-        breadcrumbs={routeSeo['/gallery']?.breadcrumbs || [{ label: 'Home', path: '/' }, { label: 'Photo Gallery', path: '/gallery' }]}
+        kicker={pageCopy.gallery.headerKicker}
+        title={pageCopy.gallery.headerTitle}
+        description={pageCopy.gallery.headerDescription}
+        breadcrumbs={routeSeo['/gallery']?.breadcrumbs || [{ name: 'Home', path: '/' }, { name: 'Photo Gallery', path: '/gallery' }]}
       />
 
       <section className="sri-section-compact bg-[#FCFAF6]">
@@ -141,17 +141,33 @@ export default function GalleryPage() {
                           className="block w-full text-left relative cursor-pointer focus-visible:outline-offset-[-2px]"
                           aria-label={`Open fullscreen view of ${item.title}`}
                         >
-                          <HotelImage
-                            src={item.src}
-                            alt={item.alt}
-                            width={item.width}
-                            height={item.height}
-                            sizes="(max-width: 479px) 100vw, (max-width: 1023px) 50vw, 55vw"
-                            containerClassName={aspectClass}
-                            className={`w-full h-full object-cover ${
-                              item.orientation !== 'landscape' ? 'object-top' : 'object-center'
-                            } transition-transform duration-700 ease-out group-hover:scale-[1.04]`}
-                          />
+                          {item.mediaType === 'video' ? (
+                            <div className={`${aspectClass} bg-[#16201D] relative overflow-hidden`}>
+                              <video
+                                src={item.src}
+                                muted
+                                playsInline
+                                preload="metadata"
+                                className="w-full h-full object-cover"
+                              />
+                              <span className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#16201D]/85 text-[#D6BE96] text-[11px] font-medium border border-[#FCFAF6]/20">
+                                <Film className="w-3.5 h-3.5" />
+                                <span>Video</span>
+                              </span>
+                            </div>
+                          ) : (
+                            <HotelImage
+                              src={item.src}
+                              alt={item.alt}
+                              width={item.width}
+                              height={item.height}
+                              sizes="(max-width: 479px) 100vw, (max-width: 1023px) 50vw, 55vw"
+                              containerClassName={aspectClass}
+                              className={`w-full h-full object-cover ${
+                                item.orientation !== 'landscape' ? 'object-top' : 'object-center'
+                              } transition-transform duration-700 ease-out group-hover:scale-[1.04]`}
+                            />
+                          )}
                           <span className="absolute top-3 right-3 w-11 h-11 inline-flex items-center justify-center bg-[#202D29]/85 text-[#FCFAF6] border border-[#FCFAF6]/15 opacity-95 group-hover:opacity-100 group-hover:bg-[#A88A5C] transition-all duration-200">
                             <Expand className="w-4 h-4" />
                           </span>

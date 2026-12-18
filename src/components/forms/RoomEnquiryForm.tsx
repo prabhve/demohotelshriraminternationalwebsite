@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AlertCircle, Loader2, MessageCircle } from 'lucide-react';
 import { useSiteContent } from '../../context/SiteContentContext';
-import { submitEnquiry } from '../../services/enquiryService';
+import {
+  confirmWhatsappHandoffStart,
+  submitEnquiry,
+} from '../../services/enquiryService';
 import type {
   EnquiryApiResponse,
   EnquiryCategory,
@@ -51,27 +54,30 @@ function purposeToCategory(
   return 'Room Reservation';
 }
 
-const ROOM_DRAFT_KEY = 'sri_room_enquiry_draft_v1';
+function newSubmissionId(): string {
+  return `sub-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
 
-interface RoomFormDraft {
-  fullName?: string;
-  mobileNumber?: string;
-  email?: string;
+// Store ONLY non-PII stay preferences in sessionStorage (zero guest PII cached locally)
+const ROOM_STAY_PREFS_KEY = 'sri_room_stay_prefs_v1';
+
+interface NonPiiStayPrefs {
   checkInDate?: string;
   checkOutDate?: string;
   adults?: number;
   children?: number;
   numberOfRooms?: number;
   stayPurpose?: StayPurpose;
-  specialRequests?: string;
-  privacyConsent?: boolean;
+  earlyCheckIn?: boolean;
+  lateCheckOut?: boolean;
+  extraBed?: boolean;
 }
 
-function loadDraft(): RoomFormDraft {
+function loadStayPrefs(): NonPiiStayPrefs {
   if (typeof window === 'undefined') return {};
   try {
-    const raw = window.sessionStorage.getItem(ROOM_DRAFT_KEY);
-    return raw ? (JSON.parse(raw) as RoomFormDraft) : {};
+    const raw = window.sessionStorage.getItem(ROOM_STAY_PREFS_KEY);
+    return raw ? (JSON.parse(raw) as NonPiiStayPrefs) : {};
   } catch {
     return {};
   }
@@ -87,38 +93,38 @@ export function RoomEnquiryForm({
 }: RoomEnquiryFormProps) {
   const { hotelConfig, buildWhatsAppUrl } = useSiteContent();
   const today = getTodayIso();
-  const draft = loadDraft();
+  const prefs = loadStayPrefs();
 
-  const [fullName, setFullName] = useState(draft.fullName ?? '');
-  const [mobileNumber, setMobileNumber] = useState(draft.mobileNumber ?? '');
-  const [email, setEmail] = useState(draft.email ?? '');
+  const [fullName, setFullName] = useState('');
+  const [mobileNumber, setMobileNumber] = useState('');
+  const [email, setEmail] = useState('');
   const [checkInDate, setCheckInDate] = useState(
-    initialCheckIn || draft.checkInDate || today
+    initialCheckIn || prefs.checkInDate || today
   );
   const [checkOutDate, setCheckOutDate] = useState(
     initialCheckOut ||
-      draft.checkOutDate ||
-      getNextDayIso(initialCheckIn || draft.checkInDate || today)
+      prefs.checkOutDate ||
+      getNextDayIso(initialCheckIn || prefs.checkInDate || today)
   );
-  const [adults, setAdults] = useState(draft.adults ?? initialAdults);
-  const [children, setChildren] = useState(draft.children ?? 0);
+  const [adults, setAdults] = useState(prefs.adults ?? initialAdults);
+  const [children, setChildren] = useState(prefs.children ?? 0);
   const [numberOfRooms, setNumberOfRooms] = useState(
-    draft.numberOfRooms ?? initialRooms
+    prefs.numberOfRooms ?? initialRooms
   );
   const [stayPurpose, setStayPurpose] = useState<StayPurpose>(
-    initialPurpose || draft.stayPurpose || 'Individual Stay'
+    initialPurpose || prefs.stayPurpose || 'Individual Stay'
   );
-  const [specialRequests, setSpecialRequests] = useState(
-    draft.specialRequests ?? ''
-  );
-  const [privacyConsent, setPrivacyConsent] = useState(
-    draft.privacyConsent ?? false
-  );
+  const [earlyCheckIn, setEarlyCheckIn] = useState(prefs.earlyCheckIn ?? false);
+  const [lateCheckOut, setLateCheckOut] = useState(prefs.lateCheckOut ?? false);
+  const [extraBed, setExtraBed] = useState(prefs.extraBed ?? false);
+  const [specialRequests, setSpecialRequests] = useState('');
+  const [privacyConsent, setPrivacyConsent] = useState(false);
   const [honeypot, setHoneypot] = useState('');
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submissionIdRef = useRef(newSubmissionId());
   const lastFingerprintRef = useRef('');
   const [completed, setCompleted] = useState<{
     apiResponse: EnquiryApiResponse;
@@ -136,35 +142,31 @@ export function RoomEnquiryForm({
 
   useEffect(() => {
     try {
-      const toSave: RoomFormDraft = {
-        fullName,
-        mobileNumber,
-        email,
+      const toSave: NonPiiStayPrefs = {
         checkInDate,
         checkOutDate,
         adults,
         children,
         numberOfRooms,
         stayPurpose,
-        specialRequests,
-        privacyConsent,
+        earlyCheckIn,
+        lateCheckOut,
+        extraBed,
       };
-      window.sessionStorage.setItem(ROOM_DRAFT_KEY, JSON.stringify(toSave));
+      window.sessionStorage.setItem(ROOM_STAY_PREFS_KEY, JSON.stringify(toSave));
     } catch {
       // Ignore storage quota errors
     }
   }, [
-    fullName,
-    mobileNumber,
-    email,
     checkInDate,
     checkOutDate,
     adults,
     children,
     numberOfRooms,
     stayPurpose,
-    specialRequests,
-    privacyConsent,
+    earlyCheckIn,
+    lateCheckOut,
+    extraBed,
   ]);
 
   const clearError = (field: string) => {
@@ -227,7 +229,11 @@ export function RoomEnquiryForm({
       numberOfRooms: Number(numberOfRooms),
       roomPreference: hotelConfig.property.roomCategory,
       stayPurpose,
+      earlyCheckIn,
+      lateCheckOut,
+      extraBed,
       specialRequests: specialRequests.trim() || undefined,
+      clientSubmissionId: submissionIdRef.current,
       website: honeypot || undefined,
     };
 
@@ -243,12 +249,18 @@ export function RoomEnquiryForm({
       const whatsappUrl = buildWhatsAppUrl(whatsappMessage);
       lastFingerprintRef.current = fingerprint;
       try {
-        window.sessionStorage.removeItem(ROOM_DRAFT_KEY);
+        window.sessionStorage.removeItem(ROOM_STAY_PREFS_KEY);
       } catch {
         // Ignore storage errors
       }
       setCompleted({ apiResponse, whatsappMessage, whatsappUrl });
-      openWhatsAppHandoff(whatsappUrl);
+      const opened = openWhatsAppHandoff(whatsappUrl);
+      if (opened) {
+        void confirmWhatsappHandoffStart(
+          apiResponse.reference,
+          apiResponse.handoffNonce
+        );
+      }
     } catch (err) {
       const typedErr = err as Error & { fieldErrors?: Record<string, string> };
       if (typedErr.fieldErrors) setFieldErrors(typedErr.fieldErrors);
@@ -270,6 +282,7 @@ export function RoomEnquiryForm({
         onReset={() => {
           setCompleted(null);
           lastFingerprintRef.current = '';
+          submissionIdRef.current = newSubmissionId();
         }}
       />
     );
@@ -544,6 +557,43 @@ export function RoomEnquiryForm({
         </select>
       </div>
 
+      {/* Optional Stay Preferences */}
+      <div className="bg-[#F2EEE5]/60 border border-[#202D29]/10 p-3.5 sm:p-4">
+        <p className="text-xs font-medium text-[#242724] mb-2.5">
+          Optional Stay Requests{' '}
+          <span className="text-[#6F7D70] font-normal">(Subject to availability)</span>
+        </p>
+        <div className="grid grid-cols-1 min-[480px]:grid-cols-3 gap-2.5 text-xs text-[#242724]">
+          <label className="flex items-center gap-2.5 cursor-pointer py-1">
+            <input
+              type="checkbox"
+              checked={earlyCheckIn}
+              onChange={(e) => setEarlyCheckIn(e.target.checked)}
+              className="w-4 h-4 accent-[#202D29] cursor-pointer shrink-0"
+            />
+            <span>Early check-in</span>
+          </label>
+          <label className="flex items-center gap-2.5 cursor-pointer py-1">
+            <input
+              type="checkbox"
+              checked={lateCheckOut}
+              onChange={(e) => setLateCheckOut(e.target.checked)}
+              className="w-4 h-4 accent-[#202D29] cursor-pointer shrink-0"
+            />
+            <span>Late check-out</span>
+          </label>
+          <label className="flex items-center gap-2.5 cursor-pointer py-1">
+            <input
+              type="checkbox"
+              checked={extraBed}
+              onChange={(e) => setExtraBed(e.target.checked)}
+              className="w-4 h-4 accent-[#202D29] cursor-pointer shrink-0"
+            />
+            <span>Extra bed</span>
+          </label>
+        </div>
+      </div>
+
       <div className="min-w-0">
         <label
           htmlFor={`${idPrefix}-requests`}
@@ -554,7 +604,7 @@ export function RoomEnquiryForm({
         <textarea
           id={`${idPrefix}-requests`}
           rows={3}
-          placeholder="Extra bed request, arrival timing, seasonal room heater, or corporate billing details"
+          placeholder="Arrival timing, seasonal room heater, or corporate billing details"
           value={specialRequests}
           onChange={(e) => setSpecialRequests(e.target.value)}
           className="w-full min-w-0 p-3.5 bg-[#FCFAF6] border border-[#202D29]/20 text-base sm:text-sm text-[#242724] focus:border-[#A88A5C] focus:outline-none resize-y"
@@ -601,11 +651,11 @@ export function RoomEnquiryForm({
 
       <div className="pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t border-[#202D29]/10">
         <p className="text-xs text-[#525852] leading-relaxed max-w-md">
-          Submitting prepares a pre-filled WhatsApp enquiry for{' '}
+          Submitting saves your enquiry directly with reception and prepares WhatsApp for{' '}
           <span className="text-[#202D29] font-medium tabular-nums whitespace-nowrap">
             {hotelConfig.contact.mobileDisplay}
           </span>
-          . Press Send inside WhatsApp to reach reception.
+          .
         </p>
 
         <button
@@ -616,7 +666,7 @@ export function RoomEnquiryForm({
           {isSubmitting ? (
             <>
               <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Preparing Enquiry...</span>
+              <span>Saving Enquiry...</span>
             </>
           ) : (
             <>

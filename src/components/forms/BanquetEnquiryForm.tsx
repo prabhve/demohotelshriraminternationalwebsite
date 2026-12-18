@@ -1,7 +1,10 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { AlertCircle, Loader2, MessageCircle } from 'lucide-react';
 import { useSiteContent } from '../../context/SiteContentContext';
-import { submitEnquiry } from '../../services/enquiryService';
+import {
+  confirmWhatsappHandoffStart,
+  submitEnquiry,
+} from '../../services/enquiryService';
 import type { EnquiryApiResponse, EventEnquiryPayload } from '../../types/hotel';
 import {
   buildEventWhatsAppMessage,
@@ -46,6 +49,9 @@ export function BanquetEnquiryForm({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submissionIdRef = useRef(
+    `sub-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+  );
   const lastFingerprintRef = useRef('');
   const [completed, setCompleted] = useState<{
     apiResponse: EnquiryApiResponse;
@@ -104,6 +110,7 @@ export function BanquetEnquiryForm({
       eventDate,
       expectedGuestCount: expectedGuestCount.trim(),
       specialRequirements: specialRequirements.trim() || undefined,
+      clientSubmissionId: submissionIdRef.current,
       website: honeypot || undefined,
     };
 
@@ -119,7 +126,13 @@ export function BanquetEnquiryForm({
       const whatsappUrl = buildWhatsAppUrl(whatsappMessage);
       lastFingerprintRef.current = fingerprint;
       setCompleted({ apiResponse, whatsappMessage, whatsappUrl });
-      openWhatsAppHandoff(whatsappUrl);
+      const opened = openWhatsAppHandoff(whatsappUrl);
+      if (opened) {
+        void confirmWhatsappHandoffStart(
+          apiResponse.reference,
+          apiResponse.handoffNonce
+        );
+      }
     } catch (err) {
       const typedErr = err as Error & { fieldErrors?: Record<string, string> };
       if (typedErr.fieldErrors) setFieldErrors(typedErr.fieldErrors);
@@ -141,6 +154,7 @@ export function BanquetEnquiryForm({
         onReset={() => {
           setCompleted(null);
           lastFingerprintRef.current = '';
+          submissionIdRef.current = `sub-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
         }}
       />
     );

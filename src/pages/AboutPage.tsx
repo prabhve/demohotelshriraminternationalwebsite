@@ -21,7 +21,7 @@ export default function AboutPage() {
         kicker={aboutCopy.headerKicker}
         title={aboutCopy.headerTitle}
         description={aboutCopy.headerDescription}
-        breadcrumbs={routeSeo['/about']?.breadcrumbs || [{ label: 'Home', path: '/' }, { label: 'About', path: '/about' }]}
+        breadcrumbs={routeSeo['/about']?.breadcrumbs || [{ name: 'Home', path: '/' }, { name: 'About', path: '/about' }]}
       />
 
       {/* Property Overview */}
