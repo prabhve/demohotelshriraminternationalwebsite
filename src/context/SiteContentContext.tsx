@@ -977,15 +977,35 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
     return publishedEvents;
   }, [canManageCms, publishedEvents, staffEvents]);
 
+  const stripUndefinedDeep = <V,>(value: V): V => {
+    if (Array.isArray(value)) {
+      return value.map((item) => stripUndefinedDeep(item)) as unknown as V;
+    }
+    if (
+      value !== null &&
+      typeof value === 'object' &&
+      Object.getPrototypeOf(value) === Object.prototype
+    ) {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        if (v !== undefined) {
+          out[k] = stripUndefinedDeep(v);
+        }
+      }
+      return out as V;
+    }
+    return value;
+  };
+
   const saveSiteSettings = useCallback(
     async (next: EditableSiteSettings): Promise<{ syncedToCloud: boolean }> => {
       if (!auth.currentUser) {
         throw new Error('Sign in with Google Admin account to save hotel settings.');
       }
-      const cleanPayload: EditableSiteSettings = {
+      const cleanPayload = stripUndefinedDeep<EditableSiteSettings>({
         ...next,
         updatedBy: auth.currentUser.uid,
-      };
+      });
       try {
         await setDoc(doc(db, 'site_settings', 'hotelProfile'), {
           ...cleanPayload,
@@ -1011,7 +1031,7 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
       if (!auth.currentUser) {
         throw new Error('Sign in with Google Admin account to save CMS drafts.');
       }
-      const mapPayload = Array.isArray(payload) ? { items: payload } : payload;
+      const mapPayload = stripUndefinedDeep(Array.isArray(payload) ? { items: payload } : payload);
       try {
         await setDoc(doc(db, 'cms_drafts', sectionKey), {
           sectionKey,
@@ -1055,7 +1075,9 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
       if (!auth.currentUser) {
         throw new Error('Sign in with Google Admin account to publish CMS changes.');
       }
-      const mapPayload = (Array.isArray(payload) ? { items: payload } : payload) as Record<string, unknown>;
+      const mapPayload = stripUndefinedDeep(
+        (Array.isArray(payload) ? { items: payload } : payload) as Record<string, unknown>
+      );
       const nextVersion = (blockVersions[sectionKey] || 0) + 1;
       const revId = `${sectionKey}-v${nextVersion}-${Date.now()}`;
       try {
@@ -1116,9 +1138,12 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
 
       const batch = writeBatch(db);
       for (const [sectionKey, draftPayload] of entries) {
-        const mapPayload = (
-          Array.isArray(draftPayload) ? { items: draftPayload } : draftPayload
-        ) as Record<string, unknown>;
+        const mapPayload = stripUndefinedDeep(
+          (Array.isArray(draftPayload) ? { items: draftPayload } : draftPayload) as Record<
+            string,
+            unknown
+          >
+        );
         const nextVersion = (blockVersions[sectionKey] || 0) + 1;
         const revId = `${sectionKey}-v${nextVersion}-${Date.now()}`;
         batch.set(doc(db, 'cms_blocks', sectionKey), {
@@ -1177,12 +1202,12 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
             if (existing.id !== asset.id && existing.slotKey === asset.slotKey) {
               batch.set(
                 doc(db, 'gallery_assets', existing.id),
-                {
+                stripUndefinedDeep({
                   ...existing,
                   slotKey: 'galleryOnly',
                   updatedBy: auth.currentUser.uid,
                   updatedAt: serverTimestamp(),
-                },
+                }),
                 { merge: true }
               );
             }

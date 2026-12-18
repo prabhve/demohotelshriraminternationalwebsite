@@ -17,6 +17,26 @@ import type {
 } from '../types/admin';
 import { recordAuditLog } from './auditService';
 
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (
+    value !== null &&
+    typeof value === 'object' &&
+    Object.getPrototypeOf(value) === Object.prototype
+  ) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
 export function buildCanonical40Rooms(defaultTariff = 2200): PmsRoomRecord[] {
   const list: PmsRoomRecord[] = [];
   const floorConfigs = [
@@ -296,7 +316,7 @@ export async function updateRoomOperationalState(options: {
         updatedAt: serverTimestamp(),
       };
 
-      tx.set(ref, payload);
+      tx.set(ref, stripUndefinedDeep(payload));
     });
 
     await recordAuditLog({
@@ -367,7 +387,7 @@ export async function saveBookingTransaction(options: {
 
   try {
     await runTransaction(db, async (tx) => {
-      // Read all involved room documents inside the transaction to serialize concurrent writes
+      // Phase 1: ALL transaction reads MUST run before ANY writes
       const prevRooms = existingBooking?.roomNumbers || [];
       const allInvolvedRoomNos = Array.from(new Set([...prevRooms, ...booking.roomNumbers]));
       const roomSnaps = new Map<string, PmsRoomRecord | null>();
@@ -376,6 +396,9 @@ export async function saveBookingTransaction(options: {
         const roomSnap = await tx.get(doc(db, 'pms_rooms', `room-${roomNo}`));
         roomSnaps.set(roomNo, roomSnap.exists() ? (roomSnap.data() as PmsRoomRecord) : null);
       }
+
+      const enqRef = sourceEnquiryId ? doc(db, 'enquiries', sourceEnquiryId) : null;
+      const enqSnap = enqRef ? await tx.get(enqRef) : null;
 
       // Re-verify live room locks inside transaction (prevents two concurrent staff double-booking)
       if (isActiveOccupancyStatus(booking.status)) {
@@ -411,13 +434,16 @@ export async function saveBookingTransaction(options: {
         }
       }
 
-      // Write booking record
-      tx.set(doc(db, 'pms_bookings', booking.id), {
-        ...booking,
-        createdBy: existingBooking?.createdBy || uid,
-        createdAt: existingBooking?.createdAt || new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      });
+      // Phase 2: ALL transaction writes cleanly sanitized
+      tx.set(
+        doc(db, 'pms_bookings', booking.id),
+        stripUndefinedDeep({
+          ...booking,
+          createdBy: existingBooking?.createdBy || uid,
+          createdAt: existingBooking?.createdAt || new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        })
+      );
 
       // Release unassigned rooms if room assignment was edited
       for (const oldRoomNo of prevRooms) {
@@ -425,12 +451,17 @@ export async function saveBookingTransaction(options: {
           const liveOld = roomSnaps.get(oldRoomNo);
           if (liveOld && liveOld.currentBookingId === booking.id) {
             tx.set(doc(db, 'pms_rooms', `room-${oldRoomNo}`), {
-              ...liveOld,
+              roomNumber: oldRoomNo,
+              floor: liveOld.floor || Number(oldRoomNo[0]) || 1,
+              category: liveOld.category || 'Furnished AC Double Room',
               status: 'Available',
+              housekeeping: liveOld.housekeeping || 'Clean',
+              tariff: Number(liveOld.tariff || booking.nightlyRate || 2200),
               currentGuestName: '',
               currentBookingId: '',
               holdUntilDate: '',
               holdUntilTime: '',
+              notes: liveOld.notes || '',
               updatedBy: uid,
               updatedAt: serverTimestamp(),
             });
@@ -475,17 +506,13 @@ export async function saveBookingTransaction(options: {
       }
 
       // If converting from an enquiry, atomically mark enquiry converted
-      if (sourceEnquiryId) {
-        const enqRef = doc(db, 'enquiries', sourceEnquiryId);
-        const enqSnap = await tx.get(enqRef);
-        if (enqSnap.exists()) {
-          tx.update(enqRef, {
-            status: 'converted',
-            linkedBookingId: booking.id,
-            linkedBookingRef: booking.reference,
-            updatedAt: serverTimestamp(),
-          });
-        }
+      if (enqRef && enqSnap && enqSnap.exists()) {
+        tx.update(enqRef, {
+          status: 'converted',
+          linkedBookingId: booking.id,
+          linkedBookingRef: booking.reference,
+          updatedAt: serverTimestamp(),
+        });
       }
     });
 
@@ -518,7 +545,8 @@ export async function addPaymentTransaction(options: {
   const { booking, payment, actorEmail, actorRole } = options;
   if (!auth.currentUser) throw new Error('Cloud sign-in is required.');
 
-  const nextPayments = [...(booking.payments || []), payment];
+  const sanitizedPayment = stripUndefinedDeep(payment);
+  const nextPayments = stripUndefinedDeep([...(booking.payments || []), sanitizedPayment]);
   const calc = computeBookingFinancials({
     checkInDate: booking.checkInDate,
     checkOutDate: booking.checkOutDate,
@@ -531,13 +559,16 @@ export async function addPaymentTransaction(options: {
   });
 
   await runTransaction(db, async (tx) => {
-    tx.update(doc(db, 'pms_bookings', booking.id), {
-      payments: nextPayments,
-      paidAmount: calc.paidAmount,
-      balanceAmount: calc.balanceAmount,
-      paymentStatus: calc.paymentStatus,
-      updatedAt: new Date().toISOString(),
-    });
+    tx.update(
+      doc(db, 'pms_bookings', booking.id),
+      stripUndefinedDeep({
+        payments: nextPayments,
+        paidAmount: calc.paidAmount,
+        balanceAmount: calc.balanceAmount,
+        paymentStatus: calc.paymentStatus,
+        updatedAt: new Date().toISOString(),
+      })
+    );
   });
 
   await recordAuditLog({
@@ -561,7 +592,7 @@ export async function addExtraChargeTransaction(options: {
   const { booking, charge, actorEmail, actorRole } = options;
   if (!auth.currentUser) throw new Error('Cloud sign-in is required.');
 
-  const nextCharges = [...(booking.extraCharges || []), charge];
+  const nextCharges = stripUndefinedDeep([...(booking.extraCharges || []), charge]);
   const calc = computeBookingFinancials({
     checkInDate: booking.checkInDate,
     checkOutDate: booking.checkOutDate,
@@ -574,14 +605,17 @@ export async function addExtraChargeTransaction(options: {
   });
 
   await runTransaction(db, async (tx) => {
-    tx.update(doc(db, 'pms_bookings', booking.id), {
-      extraCharges: nextCharges,
-      extraChargesAmount: calc.extraChargesAmount,
-      totalAmount: calc.totalAmount,
-      balanceAmount: calc.balanceAmount,
-      paymentStatus: calc.paymentStatus,
-      updatedAt: new Date().toISOString(),
-    });
+    tx.update(
+      doc(db, 'pms_bookings', booking.id),
+      stripUndefinedDeep({
+        extraCharges: nextCharges,
+        extraChargesAmount: calc.extraChargesAmount,
+        totalAmount: calc.totalAmount,
+        balanceAmount: calc.balanceAmount,
+        paymentStatus: calc.paymentStatus,
+        updatedAt: new Date().toISOString(),
+      })
+    );
   });
 
   await recordAuditLog({
@@ -629,32 +663,38 @@ export async function checkInBookingTransaction(options: {
       }
     }
 
-    tx.update(doc(db, 'pms_bookings', booking.id), {
-      status: 'Checked In',
-      checkedInAt: nowIso,
-      checkedInBy: actorEmail,
-      holdUntilDate: '',
-      holdUntilTime: '',
-      updatedAt: nowIso,
-    });
+    tx.update(
+      doc(db, 'pms_bookings', booking.id),
+      stripUndefinedDeep({
+        status: 'Checked In',
+        checkedInAt: nowIso,
+        checkedInBy: actorEmail,
+        holdUntilDate: '',
+        holdUntilTime: '',
+        updatedAt: nowIso,
+      })
+    );
 
     for (const roomNo of booking.roomNumbers) {
       const base = allRooms.find((r) => r.roomNumber === roomNo);
-      tx.set(doc(db, 'pms_rooms', `room-${roomNo}`), {
-        roomNumber: roomNo,
-        floor: base?.floor || Number(roomNo[0]) || 1,
-        category: base?.category || 'Furnished AC Double Room',
-        status: 'Occupied',
-        housekeeping: base?.housekeeping || 'Clean',
-        tariff: base?.tariff || booking.nightlyRate || 2200,
-        currentGuestName: booking.guestName,
-        currentBookingId: booking.id,
-        holdUntilDate: '',
-        holdUntilTime: '',
-        notes: base?.notes || '',
-        updatedBy: uid,
-        updatedAt: serverTimestamp(),
-      });
+      tx.set(
+        doc(db, 'pms_rooms', `room-${roomNo}`),
+        stripUndefinedDeep({
+          roomNumber: roomNo,
+          floor: base?.floor || Number(roomNo[0]) || 1,
+          category: base?.category || 'Furnished AC Double Room',
+          status: 'Occupied',
+          housekeeping: base?.housekeeping || 'Clean',
+          tariff: base?.tariff || booking.nightlyRate || 2200,
+          currentGuestName: booking.guestName,
+          currentBookingId: booking.id,
+          holdUntilDate: '',
+          holdUntilTime: '',
+          notes: base?.notes || '',
+          updatedBy: uid,
+          updatedAt: serverTimestamp(),
+        })
+      );
     }
   });
 
@@ -682,9 +722,11 @@ export async function checkOutBookingTransaction(options: {
 
   const uid = auth.currentUser.uid;
   const nowIso = new Date().toISOString();
-  const nextPayments = finalPayment
-    ? [...(booking.payments || []), finalPayment]
-    : booking.payments;
+  const nextPayments = stripUndefinedDeep(
+    finalPayment
+      ? [...(booking.payments || []), finalPayment]
+      : booking.payments || []
+  );
 
   const calc = computeBookingFinancials({
     checkInDate: booking.checkInDate,
@@ -699,34 +741,40 @@ export async function checkOutBookingTransaction(options: {
   });
 
   await runTransaction(db, async (tx) => {
-    tx.update(doc(db, 'pms_bookings', booking.id), {
-      status: 'Checked Out',
-      checkedOutAt: nowIso,
-      checkedOutBy: actorEmail,
-      payments: nextPayments || [],
-      paidAmount: calc.paidAmount,
-      balanceAmount: calc.balanceAmount,
-      paymentStatus: calc.paymentStatus,
-      updatedAt: nowIso,
-    });
+    tx.update(
+      doc(db, 'pms_bookings', booking.id),
+      stripUndefinedDeep({
+        status: 'Checked Out',
+        checkedOutAt: nowIso,
+        checkedOutBy: actorEmail,
+        payments: nextPayments,
+        paidAmount: calc.paidAmount,
+        balanceAmount: calc.balanceAmount,
+        paymentStatus: calc.paymentStatus,
+        updatedAt: nowIso,
+      })
+    );
 
     for (const roomNo of booking.roomNumbers) {
       const base = allRooms.find((r) => r.roomNumber === roomNo);
-      tx.set(doc(db, 'pms_rooms', `room-${roomNo}`), {
-        roomNumber: roomNo,
-        floor: base?.floor || Number(roomNo[0]) || 1,
-        category: base?.category || 'Furnished AC Double Room',
-        status: 'Housekeeping',
-        housekeeping: 'Needs Cleaning',
-        tariff: base?.tariff || booking.nightlyRate || 2200,
-        currentGuestName: '',
-        currentBookingId: '',
-        holdUntilDate: '',
-        holdUntilTime: '',
-        notes: base?.notes || '',
-        updatedBy: uid,
-        updatedAt: serverTimestamp(),
-      });
+      tx.set(
+        doc(db, 'pms_rooms', `room-${roomNo}`),
+        stripUndefinedDeep({
+          roomNumber: roomNo,
+          floor: base?.floor || Number(roomNo[0]) || 1,
+          category: base?.category || 'Furnished AC Double Room',
+          status: 'Housekeeping',
+          housekeeping: 'Needs Cleaning',
+          tariff: base?.tariff || booking.nightlyRate || 2200,
+          currentGuestName: '',
+          currentBookingId: '',
+          holdUntilDate: '',
+          holdUntilTime: '',
+          notes: base?.notes || '',
+          updatedBy: uid,
+          updatedAt: serverTimestamp(),
+        })
+      );
     }
   });
 
@@ -756,38 +804,53 @@ export async function cancelBookingTransaction(options: {
   const nowIso = new Date().toISOString();
 
   await runTransaction(db, async (tx) => {
-    tx.update(doc(db, 'pms_bookings', booking.id), {
-      status: 'Cancelled',
-      cancelledAt: nowIso,
-      cancelledBy: actorEmail,
-      cancellationReason: reason.slice(0, 300),
-      holdUntilDate: '',
-      holdUntilTime: '',
-      updatedAt: nowIso,
-    });
-
+    // Phase 1: Read all involved room documents before any writes
+    const roomReads = new Map<string, PmsRoomRecord | undefined>();
     for (const roomNo of booking.roomNumbers) {
       const snap = await tx.get(doc(db, 'pms_rooms', `room-${roomNo}`));
-      const base = snap.exists()
-        ? (snap.data() as PmsRoomRecord)
-        : allRooms.find((r) => r.roomNumber === roomNo);
+      roomReads.set(
+        roomNo,
+        snap.exists()
+          ? (snap.data() as PmsRoomRecord)
+          : allRooms.find((r) => r.roomNumber === roomNo)
+      );
+    }
 
+    // Phase 2: Perform all writes
+    tx.update(
+      doc(db, 'pms_bookings', booking.id),
+      stripUndefinedDeep({
+        status: 'Cancelled',
+        cancelledAt: nowIso,
+        cancelledBy: actorEmail,
+        cancellationReason: reason.slice(0, 300),
+        holdUntilDate: '',
+        holdUntilTime: '',
+        updatedAt: nowIso,
+      })
+    );
+
+    for (const roomNo of booking.roomNumbers) {
+      const base = roomReads.get(roomNo);
       if (!base || base.currentBookingId === booking.id || !base.currentBookingId) {
-        tx.set(doc(db, 'pms_rooms', `room-${roomNo}`), {
-          roomNumber: roomNo,
-          floor: base?.floor || Number(roomNo[0]) || 1,
-          category: base?.category || 'Furnished AC Double Room',
-          status: base?.housekeeping === 'Needs Cleaning' ? 'Housekeeping' : 'Available',
-          housekeeping: base?.housekeeping || 'Clean',
-          tariff: base?.tariff || booking.nightlyRate || 2200,
-          currentGuestName: '',
-          currentBookingId: '',
-          holdUntilDate: '',
-          holdUntilTime: '',
-          notes: base?.notes || '',
-          updatedBy: uid,
-          updatedAt: serverTimestamp(),
-        });
+        tx.set(
+          doc(db, 'pms_rooms', `room-${roomNo}`),
+          stripUndefinedDeep({
+            roomNumber: roomNo,
+            floor: base?.floor || Number(roomNo[0]) || 1,
+            category: base?.category || 'Furnished AC Double Room',
+            status: base?.housekeeping === 'Needs Cleaning' ? 'Housekeeping' : 'Available',
+            housekeeping: base?.housekeeping || 'Clean',
+            tariff: base?.tariff || booking.nightlyRate || 2200,
+            currentGuestName: '',
+            currentBookingId: '',
+            holdUntilDate: '',
+            holdUntilTime: '',
+            notes: base?.notes || '',
+            updatedBy: uid,
+            updatedAt: serverTimestamp(),
+          })
+        );
       }
     }
   });
@@ -832,21 +895,35 @@ export async function extendOrReleaseHoldTransaction(options: {
   const nowIso = new Date().toISOString();
 
   await runTransaction(db, async (tx) => {
-    tx.update(doc(db, 'pms_bookings', booking.id), {
-      holdUntilDate: nextHoldDate || '',
-      holdUntilTime: nextHoldTime || '',
-      updatedAt: nowIso,
-    });
+    tx.update(
+      doc(db, 'pms_bookings', booking.id),
+      stripUndefinedDeep({
+        holdUntilDate: nextHoldDate || '',
+        holdUntilTime: nextHoldTime || '',
+        updatedAt: nowIso,
+      })
+    );
     for (const roomNo of booking.roomNumbers) {
       const base = allRooms.find((r) => r.roomNumber === roomNo);
       if (base) {
-        tx.set(doc(db, 'pms_rooms', `room-${roomNo}`), {
-          ...base,
-          holdUntilDate: nextHoldDate || '',
-          holdUntilTime: nextHoldTime || '',
-          updatedBy: uid,
-          updatedAt: serverTimestamp(),
-        });
+        tx.set(
+          doc(db, 'pms_rooms', `room-${roomNo}`),
+          stripUndefinedDeep({
+            roomNumber: base.roomNumber,
+            floor: base.floor,
+            category: base.category,
+            status: base.status,
+            housekeeping: base.housekeeping,
+            tariff: base.tariff,
+            currentGuestName: base.currentGuestName || '',
+            currentBookingId: base.currentBookingId || '',
+            holdUntilDate: nextHoldDate || '',
+            holdUntilTime: nextHoldTime || '',
+            notes: base.notes || '',
+            updatedBy: uid,
+            updatedAt: serverTimestamp(),
+          })
+        );
       }
     }
   });

@@ -1589,6 +1589,8 @@ export function PmsTab({
                       });
                       setNewChargeLabel('');
                       setNewChargeAmt('');
+                    } catch (err) {
+                      setSyncError(err instanceof Error ? err.message : 'Failed to add extra charge.');
                     } finally {
                       setFolioBusy(false);
                     }
@@ -1641,14 +1643,16 @@ export function PmsTab({
                   disabled={folioBusy || !Number(newPayAmt)}
                   onClick={async () => {
                     setFolioBusy(true);
+                    setSyncError('');
                     try {
+                      const trimmedNote = newPayNote.trim();
                       await addPaymentTransaction({
                         booking: folioBooking,
                         payment: {
                           id: `pay-${Date.now()}`,
                           amount: Number(newPayAmt),
                           method: newPayMethod,
-                          note: newPayNote.trim() || undefined,
+                          ...(trimmedNote ? { note: trimmedNote } : {}),
                           recordedBy: actorEmail,
                           recordedAt: new Date().toISOString(),
                         },
@@ -1657,6 +1661,8 @@ export function PmsTab({
                       });
                       setNewPayAmt('');
                       setNewPayNote('');
+                    } catch (err) {
+                      setSyncError(err instanceof Error ? err.message : 'Failed to record payment.');
                     } finally {
                       setFolioBusy(false);
                     }
@@ -1717,7 +1723,7 @@ export function PmsTab({
                         nextHoldTime: extendHoldTime,
                         actorEmail,
                         actorRole,
-                      })
+                      }).catch((err: Error) => setSyncError(err.message))
                     }
                     className="px-3 h-9 bg-[#202D29] text-[#FCFAF6] cursor-pointer"
                   >
@@ -1732,7 +1738,7 @@ export function PmsTab({
                         mode: 'release',
                         actorEmail,
                         actorRole,
-                      })
+                      }).catch((err: Error) => setSyncError(err.message))
                     }
                     className="px-3 h-9 border border-red-400 text-red-800 cursor-pointer"
                   >
@@ -1806,14 +1812,20 @@ export function PmsTab({
                         <button
                           type="button"
                           onClick={async () => {
-                            await cancelBookingTransaction({
-                              booking: folioBooking,
-                              allRooms: rooms,
-                              reason: cancelReason,
-                              actorEmail,
-                              actorRole,
-                            });
-                            setConfirmCancel(false);
+                            try {
+                              await cancelBookingTransaction({
+                                booking: folioBooking,
+                                allRooms: rooms,
+                                reason: cancelReason,
+                                actorEmail,
+                                actorRole,
+                              });
+                              setConfirmCancel(false);
+                            } catch (err) {
+                              setSyncError(
+                                err instanceof Error ? err.message : 'Failed to cancel booking.'
+                              );
+                            }
                           }}
                           className="flex-1 h-9 bg-red-700 text-white cursor-pointer"
                         >
