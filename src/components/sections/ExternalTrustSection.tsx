@@ -7,9 +7,9 @@ import { TextMaskReveal } from '../motion/TextMaskReveal';
 import { TiltCard } from '../interactions/TiltCard';
 
 export function ExternalTrustSection() {
-  const { externalTrustProfiles, settings } = useSiteContent();
+  const { externalTrustProfiles, settings, trustConfig } = useSiteContent();
 
-  if (settings.trustSectionVisible === false) {
+  if (settings.trustSectionVisible === false || trustConfig.visible === false) {
     return null;
   }
 
@@ -23,18 +23,17 @@ export function ExternalTrustSection() {
       <div className="sri-container">
         <Reveal className="max-w-2xl mb-8 sm:mb-12">
           <p className="font-accent italic text-lg md:text-xl text-[#8C7046]">
-            Independent Traveller Listings
+            {trustConfig.kicker || 'Independent Traveller Listings'}
           </p>
           <TextMaskReveal>
             <h2 className="sri-section-title font-display text-[#202D29] mt-1">
-              Verified External Profiles
+              {trustConfig.headline || 'Verified External Profiles'}
             </h2>
           </TextMaskReveal>
           <EditorialLine tone="bronze" className="max-w-24 my-4" />
           <p className="text-sm sm:text-base text-[#525852] leading-relaxed">
-            Read current, independently hosted guest feedback directly on each
-            platform. Ratings and guest reviews remain attributed solely to their
-            respective live directories.
+            {trustConfig.description ||
+              'Read current, independently hosted guest feedback directly on each platform. Ratings and guest reviews remain attributed solely to their respective live directories.'}
           </p>
         </Reveal>
 

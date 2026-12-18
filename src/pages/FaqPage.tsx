@@ -17,10 +17,20 @@ const FAQ_CATEGORIES: ('All' | FaqItem['category'])[] = [
 ];
 
 export default function FaqPage() {
-  const { faqItems, pageCopy, routeSeo } = useSiteContent();
+  const { faqItems, faqConfig, pageCopy, routeSeo } = useSiteContent();
+  const availableCategories = useMemo(
+    () =>
+      (['All', ...faqConfig.visibleCategories] as ('All' | FaqItem['category'])[]).filter(
+        (cat, idx, arr) => arr.indexOf(cat) === idx
+      ),
+    [faqConfig.visibleCategories]
+  );
   const visibleFaqs = useMemo(
-    () => faqItems.filter((item) => item.visible !== false),
-    [faqItems]
+    () =>
+      faqItems.filter(
+        (item) => item.visible !== false && faqConfig.visibleCategories.includes(item.category)
+      ),
+    [faqConfig.visibleCategories, faqItems]
   );
   const [selectedCategory, setSelectedCategory] = useState<'All' | FaqItem['category']>('All');
   const [openId, setOpenId] = useState<string | null>(visibleFaqs[0]?.id ?? null);
@@ -47,7 +57,7 @@ export default function FaqPage() {
             aria-label="Filter questions by topic"
             className="flex flex-wrap items-center gap-1.5 sm:gap-2 pb-6 sm:pb-8 border-b border-[#202D29]/12 mb-6 sm:mb-8"
           >
-            {FAQ_CATEGORIES.map((category) => {
+            {availableCategories.map((category) => {
               const active = selectedCategory === category;
               return (
                 <button
@@ -129,18 +139,18 @@ export default function FaqPage() {
           <Reveal className="mt-10 sm:mt-14 bg-[#F2EEE5] border border-[#202D29]/12 p-5 sm:p-8 lg:p-9 flex flex-col sm:flex-row sm:items-center justify-between gap-5 sm:gap-6">
             <div>
               <h3 className="font-display text-xl sm:text-2xl text-[#202D29]">
-                Have Another Question?
+                {faqConfig.escalationTitle || 'Have Another Question?'}
               </h3>
               <p className="text-sm text-[#525852] mt-1.5 leading-relaxed">
-                Contact hotel reception directly for current room tariffs, group stay
-                coordination, or banquet hall enquiries.
+                {faqConfig.escalationDescription ||
+                  'Contact hotel reception directly for current room tariffs, group stay coordination, or banquet hall enquiries.'}
               </p>
             </div>
             <Link
-              to="/contact#enquiry-desk"
+              to={faqConfig.escalationCtaPath || '/contact#enquiry-desk'}
               className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-3 bg-[#202D29] text-[#FCFAF6] text-sm font-medium hover:bg-[#2F413B] transition-colors shrink-0 whitespace-nowrap group"
             >
-              <span>Contact Reception</span>
+              <span>{faqConfig.escalationCtaLabel || 'Contact Reception'}</span>
               <ArrowRight className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5" />
             </Link>
           </Reveal>

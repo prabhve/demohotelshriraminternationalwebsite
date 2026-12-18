@@ -22,8 +22,18 @@
         {
           "key": "Referrer-Policy",
           "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=()"
         }
       ]
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/close-stale-enquiries",
+      "schedule": "0 20 * * *"
     }
   ],
   "rewrites": [

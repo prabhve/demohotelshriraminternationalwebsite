@@ -7,6 +7,7 @@ import DiningPage from '../pages/DiningPage';
 import BanquetPage from '../pages/BanquetPage';
 import FacilitiesPage from '../pages/FacilitiesPage';
 import GalleryPage from '../pages/GalleryPage';
+import EventsPage from '../pages/EventsPage';
 import LocationPage from '../pages/LocationPage';
 import ContactPage from '../pages/ContactPage';
 import FaqPage from '../pages/FaqPage';
@@ -52,6 +53,8 @@ export function AppRoutes() {
         <Route path="/accommodation" element={<AccommodationPage />} />
         <Route path="/dining" element={<DiningPage />} />
         <Route path="/banquet" element={<BanquetPage />} />
+        <Route path="/events" element={<EventsPage />} />
+        <Route path="/events/:slug" element={<EventsPage />} />
         <Route path="/facilities" element={<FacilitiesPage />} />
         <Route path="/gallery" element={<GalleryPage />} />
         <Route path="/location" element={<LocationPage />} />

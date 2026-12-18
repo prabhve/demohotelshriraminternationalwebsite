@@ -23,15 +23,24 @@ import {
   Sparkles,
   Tablet,
 } from 'lucide-react';
-import { db } from '../../lib/firebase';
+import { auth, db } from '../../lib/firebase';
 import { useSiteContent } from '../../context/SiteContentContext';
 import {
   buildCanonical40Rooms,
   computeFinancialAnalytics,
   getHoldExpiryState,
+  getKolkataDateParts,
+  getRoomOperationalSnapshot,
 } from '../../services/pmsService';
+import {
+  getEnquiryDisplayBadge,
+  isEnquiryClosed,
+  isEnquiryConverted,
+  normalizeEnquiryRecord,
+} from '../../services/enquiryLifecycle';
 import type { RolePermissions, AdminTabKey } from '../../utils/rbac';
 import type {
+  AuditLogRecord,
   EnquiryRecord,
   MonitoringEventRecord,
   PmsBookingRecord,
@@ -79,15 +88,36 @@ export function MonitoringTab({
   );
   const [bookings, setBookings] = useState<PmsBookingRecord[]>([]);
   const [enquiries, setEnquiries] = useState<EnquiryRecord[]>([]);
+  const [recentAudits, setRecentAudits] = useState<AuditLogRecord[]>([]);
   const [health, setHealth] = useState<HealthSnapshot | null>(null);
   const [healthLoading, setHealthLoading] = useState(false);
+
+  const [kolkataTickMs, setKolkataTickMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setKolkataTickMs(Date.now()), 60000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const loadHealth = async () => {
     setHealthLoading(true);
     try {
-      const headers: Record<string, string> = {};
-      if (serverToken) headers.Authorization = `Bearer ${serverToken}`;
-      const res = await fetch('/api/admin/health', { headers });
+      const headers: Record<string, string> = {
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (auth.currentUser) {
+        try {
+          const idToken = await auth.currentUser.getIdToken();
+          headers.Authorization = `Bearer ${idToken}`;
+        } catch {
+          if (serverToken) headers.Authorization = `Bearer ${serverToken}`;
+        }
+      } else if (serverToken) {
+        headers.Authorization = `Bearer ${serverToken}`;
+      }
+      const res = await fetch('/api/admin/health', {
+        credentials: 'same-origin',
+        headers,
+      });
       if (res.ok) {
         const json = (await res.json()) as HealthSnapshot;
         setHealth(json);
@@ -101,9 +131,9 @@ export function MonitoringTab({
 
   useEffect(() => {
     void loadHealth();
-  }, [serverToken]);
+  }, [serverToken, isCloudAuthed]);
 
-  // Staff-readable subscriptions: monitoring_events & pms_rooms
+  // Staff-readable subscriptions: monitoring_events & (if permitted) pms_rooms
   useEffect(() => {
     if (!isCloudAuthed) return;
 
@@ -127,28 +157,33 @@ export function MonitoringTab({
       () => {}
     );
 
-    const unsubRooms = onSnapshot(
-      query(collection(db, 'pms_rooms'), limit(60)),
-      (snap) => {
-        if (snap.empty) {
-          setRooms(buildCanonical40Rooms(settings.defaultRoomTariff));
-          return;
-        }
-        const list: PmsRoomRecord[] = [];
-        snap.forEach((docSnap) => {
-          list.push({ id: docSnap.id, ...(docSnap.data() as Omit<PmsRoomRecord, 'id'>) });
-        });
-        list.sort((a, b) => a.roomNumber.localeCompare(b.roomNumber, undefined, { numeric: true }));
-        setRooms(list);
-      },
-      () => {}
-    );
+    let unsubRooms = () => {};
+    if (permissions.canViewRooms) {
+      unsubRooms = onSnapshot(
+        query(collection(db, 'pms_rooms'), limit(60)),
+        (snap) => {
+          if (snap.empty) {
+            setRooms(buildCanonical40Rooms(settings.defaultRoomTariff));
+            return;
+          }
+          const list: PmsRoomRecord[] = [];
+          snap.forEach((docSnap) => {
+            list.push({ id: docSnap.id, ...(docSnap.data() as Omit<PmsRoomRecord, 'id'>) });
+          });
+          list.sort((a, b) => a.roomNumber.localeCompare(b.roomNumber, undefined, { numeric: true }));
+          setRooms(list);
+        },
+        () => {}
+      );
+    } else {
+      setRooms([]);
+    }
 
     return () => {
       unsubTelemetry();
       unsubRooms();
     };
-  }, [isCloudAuthed, settings.defaultRoomTariff]);
+  }, [isCloudAuthed, permissions.canViewRooms, settings.defaultRoomTariff]);
 
   // Reception/Manager/Owner only subscriptions: pms_bookings & enquiries
   useEffect(() => {
@@ -175,50 +210,80 @@ export function MonitoringTab({
       (snap) => {
         const list: EnquiryRecord[] = [];
         snap.forEach((docSnap) => {
-          const d = docSnap.data() as Record<string, unknown>;
-          list.push({
-            id: docSnap.id,
-            reference: String(d.reference || ''),
-            enquiryType: String(d.enquiryType || 'Room Reservation'),
-            fullName: String(d.fullName || ''),
-            mobileNumber: String(d.mobileNumber || ''),
-            email: String(d.email || ''),
-            summary: String(d.summary || ''),
-            sourcePage: String(d.sourcePage || '/'),
-            status: (d.status as EnquiryRecord['status']) || 'enquiry_received',
-            whatsappHandoffStatus:
-              (d.whatsappHandoffStatus as EnquiryRecord['whatsappHandoffStatus']) ||
-              'not_initiated',
-            followUpDate: d.followUpDate ? String(d.followUpDate) : undefined,
-            staffNotes: String(d.staffNotes || ''),
-            createdAt: toIsoDate(d.createdAt),
-          });
+          list.push(normalizeEnquiryRecord(docSnap.id, docSnap.data() as Record<string, unknown>));
         });
         setEnquiries(list);
       },
       () => {}
     );
 
+    let unsubAudit = () => {};
+    if (permissions.canViewAuditLogs) {
+      unsubAudit = onSnapshot(
+        query(collection(db, 'audit_logs'), orderBy('createdAt', 'desc'), limit(8)),
+        (snap) => {
+          const list: AuditLogRecord[] = [];
+          snap.forEach((docSnap) => {
+            const d = docSnap.data() as Record<string, unknown>;
+            list.push({
+              id: docSnap.id,
+              actorEmail: String(d.actorEmail || ''),
+              actorRole: (d.actorRole as AuditLogRecord['actorRole']) || 'system',
+              action: String(d.action || ''),
+              entityType: (d.entityType as AuditLogRecord['entityType']) || 'settings',
+              entityId: String(d.entityId || ''),
+              reference: d.reference ? String(d.reference) : undefined,
+              newSummary: d.newSummary ? String(d.newSummary) : undefined,
+              source: String(d.source || 'admin_console'),
+              createdAt: toIsoDate(d.createdAt),
+            });
+          });
+          setRecentAudits(list);
+        },
+        () => {}
+      );
+    } else {
+      setRecentAudits([]);
+    }
+
     return () => {
       unsubBookings();
       unsubEnq();
+      unsubAudit();
     };
-  }, [isCloudAuthed, permissions.canManageBookings]);
+  }, [isCloudAuthed, permissions.canManageBookings, permissions.canViewAuditLogs]);
 
   const metrics = useMemo(() => {
-    const today = new Date().toISOString().slice(0, 10);
+    const parts = getKolkataDateParts(kolkataTickMs);
+    const today = parts.isoDate;
     const pageViews = telemetry.filter((t) => t.eventType === 'page_view').length;
     const whatsappClicks = telemetry.filter((t) => t.eventType === 'whatsapp_click').length;
     const callClicks = telemetry.filter((t) => t.eventType === 'call_click').length;
 
-    const totalRoomsCount = rooms.length || 40;
-    const occupiedRooms = rooms.filter((r) => r.status === 'Occupied').length;
-    const reservedRooms = rooms.filter((r) => r.status === 'Reserved').length;
-    const availableRooms = rooms.filter((r) => r.status === 'Available').length;
-    const dirtyRooms = rooms.filter(
-      (r) => r.housekeeping === 'Needs Cleaning' || r.status === 'Housekeeping'
+    const financials = computeFinancialAnalytics(
+      bookings,
+      rooms,
+      undefined,
+      undefined,
+      kolkataTickMs
     );
-    const maintenanceRooms = rooms.filter((r) => r.status === 'Maintenance').length;
+
+    const totalRoomsCount = rooms.length || 40;
+    const occupiedRooms = financials.occupiedRoomsCount;
+    const reservedRooms = financials.reservedRoomsCount;
+    const availableRooms = financials.availableRoomsCount;
+    const dirtyRooms = rooms.filter((r) => {
+      const snap = getRoomOperationalSnapshot({
+        room: r,
+        bookings,
+        todayIso: today,
+        nowMinutesOfDay: parts.minutesOfDay,
+        checkOutTime: settings.checkOutTime,
+        nowMs: kolkataTickMs,
+      });
+      return snap.displayStatus === 'Housekeeping' || r.housekeeping === 'Needs Cleaning';
+    });
+    const maintenanceRooms = financials.maintenanceRoomsCount;
 
     const todayCheckIns = bookings.filter(
       (b) =>
@@ -230,21 +295,15 @@ export function MonitoringTab({
     );
     const expiringHolds = bookings.filter((b) => {
       if (b.status !== 'Reserved' && b.status !== 'Pending') return false;
-      const state = getHoldExpiryState(b.holdUntilDate, b.holdUntilTime);
+      const state = getHoldExpiryState(b.holdUntilDate, b.holdUntilTime, kolkataTickMs);
       return state === 'expired' || state === 'expiring_soon';
     });
 
-    const openEnquiries = enquiries.filter(
-      (e) =>
-        e.status === 'enquiry_received' ||
-        e.status === 'whatsapp_handoff_initiated' ||
-        e.status === 'follow_up_required' ||
-        e.status === 'new'
-    );
+    const openEnquiries = enquiries.filter((e) => !isEnquiryClosed(e));
     const handoffInitiatedCount = enquiries.filter(
       (e) => e.whatsappHandoffStatus === 'initiated'
     ).length;
-    const convertedCount = enquiries.filter((e) => e.status === 'converted').length;
+    const convertedCount = enquiries.filter((e) => isEnquiryConverted(e)).length;
     const conversionRate =
       enquiries.length > 0 ? Math.round((convertedCount / enquiries.length) * 100) : 0;
 
@@ -259,8 +318,6 @@ export function MonitoringTab({
     const topRoutes = Object.entries(routeMap)
       .sort((a, b) => b[1] - a[1])
       .slice(0, 6);
-
-    const financials = computeFinancialAnalytics(bookings, rooms);
 
     return {
       today,
@@ -284,7 +341,7 @@ export function MonitoringTab({
       topRoutes,
       financials,
     };
-  }, [bookings, enquiries, rooms, telemetry]);
+  }, [bookings, enquiries, kolkataTickMs, rooms, settings.checkOutTime, telemetry]);
 
   const publishedEventsCount = siteEvents.filter((e) => e.status === 'published').length;
 
@@ -305,23 +362,40 @@ export function MonitoringTab({
 
       {/* Primary KPI Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <button
-          type="button"
-          onClick={() => permissions.allowedTabs.includes('pms') && onNavigateTab('pms')}
-          className="text-left bg-white border border-[#202D29]/12 p-4 hover:border-[#A88A5C] transition-colors cursor-pointer"
-        >
-          <div className="flex items-center justify-between text-xs text-[#6F7D70]">
-            <span>Room Occupancy ({metrics.totalRoomsCount})</span>
-            <BedDouble className="w-4 h-4 text-[#8C7046]" />
-          </div>
-          <p className="mt-2 font-display text-2xl text-[#202D29] tabular-nums">
-            {metrics.occupiedRooms} Occupied · {metrics.reservedRooms} Held
-          </p>
-          <p className="mt-1 text-xs text-[#525852] tabular-nums">
-            {metrics.availableRooms} Ready · {metrics.dirtyRooms.length} Needs Cleaning ·{' '}
-            {metrics.maintenanceRooms} Maint.
-          </p>
-        </button>
+        {permissions.canViewRooms ? (
+          <button
+            type="button"
+            onClick={() => permissions.allowedTabs.includes('pms') && onNavigateTab('pms')}
+            className="text-left bg-white border border-[#202D29]/12 p-4 hover:border-[#A88A5C] transition-colors cursor-pointer"
+          >
+            <div className="flex items-center justify-between text-xs text-[#6F7D70]">
+              <span>Checked-In Occupancy ({metrics.totalRoomsCount})</span>
+              <BedDouble className="w-4 h-4 text-[#8C7046]" />
+            </div>
+            <p className="mt-2 font-display text-2xl text-[#202D29] tabular-nums">
+              {metrics.occupiedRooms} Occupied ({metrics.financials.sellableOccupancyRatePct}%)
+            </p>
+            <p className="mt-1 text-xs text-[#525852] tabular-nums">
+              {metrics.reservedRooms} Today Hold · {metrics.availableRooms} Ready ·{' '}
+              {metrics.financials.upcomingReservationsCount} Future
+            </p>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => permissions.allowedTabs.includes('cms') && onNavigateTab('cms')}
+            className="text-left bg-white border border-[#202D29]/12 p-4 hover:border-[#A88A5C] transition-colors cursor-pointer"
+          >
+            <div className="flex items-center justify-between text-xs text-[#6F7D70]">
+              <span>Website CMS Workspace</span>
+              <Sparkles className="w-4 h-4 text-[#8C7046]" />
+            </div>
+            <p className="mt-2 font-display text-2xl text-[#202D29]">Content &amp; Media</p>
+            <p className="mt-1 text-xs text-[#525852]">
+              Manage page copy, banners, gallery, and events
+            </p>
+          </button>
+        )}
 
         {permissions.canManageEnquiries ? (
           <button
@@ -334,13 +408,14 @@ export function MonitoringTab({
               <Inbox className="w-4 h-4 text-[#8C7046]" />
             </div>
             <p className="mt-2 font-display text-2xl text-[#202D29] tabular-nums">
-              {metrics.openEnquiries.length} Open / {enquiries.length} Total
+              {metrics.openEnquiries.length} Active / {enquiries.length} Total
             </p>
             <p className="mt-1 text-xs text-[#525852] tabular-nums">
-              {metrics.handoffInitiatedCount} WA Handoffs · {metrics.conversionRate}% Converted
+              {metrics.convertedCount} Converted ({metrics.conversionRate}%) ·{' '}
+              {metrics.handoffInitiatedCount} WA Handoffs
             </p>
           </button>
-        ) : (
+        ) : permissions.canViewRooms ? (
           <div className="bg-white border border-[#202D29]/12 p-4">
             <div className="flex items-center justify-between text-xs text-[#6F7D70]">
               <span>Housekeeping Queue</span>
@@ -353,6 +428,21 @@ export function MonitoringTab({
               Updated live across all 3 property floors
             </p>
           </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => permissions.allowedTabs.includes('media') && onNavigateTab('media')}
+            className="text-left bg-white border border-[#202D29]/12 p-4 hover:border-[#A88A5C] transition-colors cursor-pointer"
+          >
+            <div className="flex items-center justify-between text-xs text-[#6F7D70]">
+              <span>Media &amp; Banners</span>
+              <Sparkles className="w-4 h-4 text-[#8C7046]" />
+            </div>
+            <p className="mt-2 font-display text-2xl text-[#202D29]">Media Library</p>
+            <p className="mt-1 text-xs text-[#525852]">
+              Upload and curate hotel photos &amp; videos
+            </p>
+          </button>
         )}
 
         {permissions.canViewFinancials ? (
@@ -404,101 +494,150 @@ export function MonitoringTab({
 
       {/* Operational Alerts & Today's Front Desk Movement */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 bg-white border border-[#202D29]/12 p-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-[#202D29]/10 pb-3">
-            <div>
-              <h2 className="font-display text-lg text-[#202D29]">
-                Today&apos;s Operations &amp; Alerts
-              </h2>
-              <p className="text-xs text-[#6F7D70] tabular-nums">Date: {metrics.today}</p>
-            </div>
-            {permissions.allowedTabs.includes('pms') && (
-              <button
-                type="button"
-                onClick={() => onNavigateTab('pms')}
-                className="px-3 py-1.5 border border-[#202D29]/20 text-xs font-medium text-[#202D29] hover:border-[#A88A5C] cursor-pointer"
-              >
-                Open PMS Board
-              </button>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="p-3.5 bg-[#FCFAF6] border border-[#202D29]/10">
-              <p className="text-xs text-[#6F7D70]">Scheduled Arrivals Today</p>
-              <p className="mt-1 font-display text-xl text-[#202D29] tabular-nums">
-                {metrics.todayCheckIns.length}
-              </p>
-              <p className="text-[11px] text-[#525852] mt-1">
-                {metrics.todayCheckIns.length > 0
-                  ? metrics.todayCheckIns
-                      .slice(0, 2)
-                      .map((b) => b.guestName)
-                      .join(', ')
-                  : 'No pending arrivals due today'}
-              </p>
+        {permissions.canViewRooms ? (
+          <div className="lg:col-span-2 bg-white border border-[#202D29]/12 p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#202D29]/10 pb-3">
+              <div>
+                <h2 className="font-display text-lg text-[#202D29]">
+                  Today&apos;s Operations &amp; Alerts
+                </h2>
+                <p className="text-xs text-[#6F7D70] tabular-nums">Date: {metrics.today}</p>
+              </div>
+              {permissions.allowedTabs.includes('pms') && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('pms')}
+                  className="px-3 py-1.5 border border-[#202D29]/20 text-xs font-medium text-[#202D29] hover:border-[#A88A5C] cursor-pointer"
+                >
+                  Open PMS Board
+                </button>
+              )}
             </div>
 
-            <div className="p-3.5 bg-[#FCFAF6] border border-[#202D29]/10">
-              <p className="text-xs text-[#6F7D70]">Departures / Check-Outs Due</p>
-              <p className="mt-1 font-display text-xl text-[#202D29] tabular-nums">
-                {metrics.todayCheckOuts.length}
-              </p>
-              <p className="text-[11px] text-[#525852] mt-1">
-                {metrics.todayCheckOuts.length > 0
-                  ? metrics.todayCheckOuts
-                      .slice(0, 2)
-                      .map((b) => `Rm ${b.roomNumbers.join('/')}`)
-                      .join(', ')
-                  : 'No check-outs scheduled today'}
-              </p>
-            </div>
+            {permissions.canManageBookings && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="p-3.5 bg-[#FCFAF6] border border-[#202D29]/10">
+                  <p className="text-xs text-[#6F7D70]">Scheduled Arrivals Today</p>
+                  <p className="mt-1 font-display text-xl text-[#202D29] tabular-nums">
+                    {metrics.todayCheckIns.length}
+                  </p>
+                  <p className="text-[11px] text-[#525852] mt-1">
+                    {metrics.todayCheckIns.length > 0
+                      ? metrics.todayCheckIns
+                          .slice(0, 2)
+                          .map((b) => b.guestName)
+                          .join(', ')
+                      : 'No pending arrivals due today'}
+                  </p>
+                </div>
 
-            <div
-              className={`p-3.5 border ${
-                metrics.expiringHolds.length > 0
-                  ? 'bg-amber-50 border-amber-300'
-                  : 'bg-[#FCFAF6] border-[#202D29]/10'
-              }`}
-            >
-              <p className="text-xs text-[#6F7D70]">Expiring Reservation Holds</p>
-              <p className="mt-1 font-display text-xl text-[#202D29] tabular-nums">
-                {metrics.expiringHolds.length}
-              </p>
-              <p className="text-[11px] text-[#525852] mt-1">
-                {metrics.expiringHolds.length > 0
-                  ? 'Extend or release held rooms in PMS'
-                  : 'All active holds are within time'}
-              </p>
-            </div>
-          </div>
+                <div className="p-3.5 bg-[#FCFAF6] border border-[#202D29]/10">
+                  <p className="text-xs text-[#6F7D70]">Departures / Check-Outs Due</p>
+                  <p className="mt-1 font-display text-xl text-[#202D29] tabular-nums">
+                    {metrics.todayCheckOuts.length}
+                  </p>
+                  <p className="text-[11px] text-[#525852] mt-1">
+                    {metrics.todayCheckOuts.length > 0
+                      ? metrics.todayCheckOuts
+                          .slice(0, 2)
+                          .map((b) => `Rm ${b.roomNumbers.join('/')}`)
+                          .join(', ')
+                      : 'No check-outs scheduled today'}
+                  </p>
+                </div>
 
-          {/* Dirty Rooms Quick Strip */}
-          <div>
-            <p className="text-xs font-medium text-[#202D29] mb-2">
-              Rooms Awaiting Housekeeping ({metrics.dirtyRooms.length})
-            </p>
-            {metrics.dirtyRooms.length === 0 ? (
-              <p className="text-xs text-[#6F7D70] flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
-                <span>All non-occupied rooms are Clean or Inspected.</span>
-              </p>
-            ) : (
-              <div className="flex flex-wrap gap-1.5">
-                {metrics.dirtyRooms.slice(0, 14).map((r) => (
-                  <button
-                    key={r.id}
-                    type="button"
-                    onClick={() => onNavigateTab('pms')}
-                    className="px-2.5 py-1 bg-amber-50 border border-amber-300 text-xs font-mono text-amber-900 hover:bg-amber-100 cursor-pointer"
-                  >
-                    Room {r.roomNumber} · {r.housekeeping}
-                  </button>
-                ))}
+                <div
+                  className={`p-3.5 border ${
+                    metrics.financials.overdueConflictsCount > 0 ||
+                    metrics.expiringHolds.length > 0
+                      ? 'bg-amber-50 border-amber-300'
+                      : 'bg-[#FCFAF6] border-[#202D29]/10'
+                  }`}
+                >
+                  <p className="text-xs text-[#6F7D70]">Holds, Overdue &amp; Future</p>
+                  <p className="mt-1 font-display text-xl text-[#202D29] tabular-nums">
+                    {metrics.expiringHolds.length} Holds ·{' '}
+                    {metrics.financials.overdueCheckoutsCount} Overdue
+                  </p>
+                  <p className="text-[11px] text-[#525852] mt-1">
+                    {metrics.financials.upcomingReservationsCount} upcoming ·{' '}
+                    {metrics.financials.next7DaysRoomNights} N next 7d
+                    {metrics.financials.overdueConflictsCount > 0
+                      ? ` · ${metrics.financials.overdueConflictsCount} conflict(s)`
+                      : ''}
+                  </p>
+                </div>
               </div>
             )}
+
+            {/* Dirty Rooms Quick Strip */}
+            <div>
+              <p className="text-xs font-medium text-[#202D29] mb-2">
+                Rooms Awaiting Housekeeping ({metrics.dirtyRooms.length})
+              </p>
+              {metrics.dirtyRooms.length === 0 ? (
+                <p className="text-xs text-[#6F7D70] flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+                  <span>All non-occupied rooms are Clean or Inspected.</span>
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {metrics.dirtyRooms.slice(0, 14).map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => onNavigateTab('pms')}
+                      className="px-2.5 py-1 bg-amber-50 border border-amber-300 text-xs font-mono text-amber-900 hover:bg-amber-100 cursor-pointer"
+                    >
+                      Room {r.roomNumber} · {r.housekeeping}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="lg:col-span-2 bg-white border border-[#202D29]/12 p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#202D29]/10 pb-3">
+              <div>
+                <h2 className="font-display text-lg text-[#202D29]">
+                  Content &amp; Events Publishing Overview
+                </h2>
+                <p className="text-xs text-[#6F7D70] tabular-nums">Date: {metrics.today}</p>
+              </div>
+              {permissions.allowedTabs.includes('cms') && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('cms')}
+                  className="px-3 py-1.5 border border-[#202D29]/20 text-xs font-medium text-[#202D29] hover:border-[#A88A5C] cursor-pointer"
+                >
+                  Open Website CMS
+                </button>
+              )}
+            </div>
+            <p className="text-xs text-[#525852] leading-relaxed">
+              Your Content Editor role focuses strictly on website copy, SEO metadata, banners,
+              gallery assets, and event publishing. Guest PMS room records and financial folios
+              remain restricted to Front Desk, Management, and Owner roles.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => onNavigateTab('events')}
+                className="px-3.5 py-2 bg-[#202D29] text-[#FCFAF6] text-xs font-medium cursor-pointer"
+              >
+                Manage Events ({publishedEventsCount} Live)
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('media')}
+                className="px-3.5 py-2 border border-[#202D29]/20 text-[#202D29] text-xs font-medium cursor-pointer"
+              >
+                Open Media Library
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Device Mix & Top Routes */}
         <div className="bg-white border border-[#202D29]/12 p-5 space-y-5">
@@ -620,7 +759,141 @@ export function MonitoringTab({
             </p>
           </div>
         </div>
+
+        <div className="mt-3 pt-3 border-t border-[#202D29]/10 flex flex-wrap gap-2 text-[11px]">
+          <span className="px-2.5 py-1 bg-emerald-50 border border-emerald-200 text-emerald-900">
+            Public Website: Serving Live
+          </span>
+          <span
+            className={`px-2.5 py-1 border ${
+              health?.ok
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-amber-50 border-amber-200 text-amber-900'
+            }`}
+          >
+            API Server: {health?.ok ? 'Healthy' : 'Pending Check'}
+          </span>
+          <span
+            className={`px-2.5 py-1 border ${
+              isCloudAuthed && isOnline
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-amber-50 border-amber-200 text-amber-900'
+            }`}
+          >
+            Firestore Database: {isCloudAuthed && isOnline ? 'Live Listeners Active' : 'Restricted / Offline'}
+          </span>
+          <span className="px-2.5 py-1 bg-[#FCFAF6] border border-[#202D29]/15 text-[#202D29]">
+            Media Storage: Firebase Storage + Authenticated /api/admin/upload
+          </span>
+        </div>
       </div>
+
+      {/* Role-Gated Live Activity Feeds */}
+      {(permissions.canManageBookings || permissions.canViewAuditLogs) && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          {permissions.canManageBookings && (
+            <div className="bg-white border border-[#202D29]/12 p-5 space-y-3">
+              <div className="flex items-center justify-between pb-2 border-b border-[#202D29]/10">
+                <h2 className="font-display text-lg text-[#202D29]">Recent Bookings</h2>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('pms')}
+                  className="text-[11px] font-medium text-[#8C7046] hover:text-[#202D29] cursor-pointer"
+                >
+                  Open PMS
+                </button>
+              </div>
+              {bookings.length === 0 ? (
+                <p className="text-xs text-[#6F7D70]">No bookings recorded in Firestore yet.</p>
+              ) : (
+                <div className="divide-y divide-[#202D29]/8 text-xs">
+                  {bookings.slice(0, 5).map((b) => (
+                    <div key={b.id} className="py-2 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-medium text-[#202D29] truncate">{b.guestName}</p>
+                        <p className="text-[11px] text-[#6F7D70] font-mono truncate">
+                          {b.reference} · Rm {b.roomNumbers.join('/') || 'TBD'}
+                        </p>
+                      </div>
+                      <span className="px-2 py-0.5 border border-[#202D29]/15 bg-[#FCFAF6] text-[10px] shrink-0">
+                        {b.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {permissions.canManageEnquiries && (
+            <div className="bg-white border border-[#202D29]/12 p-5 space-y-3">
+              <div className="flex items-center justify-between pb-2 border-b border-[#202D29]/10">
+                <h2 className="font-display text-lg text-[#202D29]">Recent Enquiries</h2>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('enquiries')}
+                  className="text-[11px] font-medium text-[#8C7046] hover:text-[#202D29] cursor-pointer"
+                >
+                  Open Inbox
+                </button>
+              </div>
+              {enquiries.length === 0 ? (
+                <p className="text-xs text-[#6F7D70]">No guest enquiries logged yet.</p>
+              ) : (
+                <div className="divide-y divide-[#202D29]/8 text-xs">
+                  {enquiries.slice(0, 5).map((e) => {
+                    const badge = getEnquiryDisplayBadge(e);
+                    return (
+                      <div key={e.id} className="py-2 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-medium text-[#202D29] truncate">{e.fullName}</p>
+                          <p className="text-[11px] text-[#6F7D70] truncate">
+                            {e.reference} · {e.enquiryType}
+                          </p>
+                        </div>
+                        <span className={`px-2 py-0.5 border text-[10px] shrink-0 ${badge.tone}`}>
+                          {badge.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {permissions.canViewAuditLogs && (
+            <div className="bg-white border border-[#202D29]/12 p-5 space-y-3">
+              <div className="flex items-center justify-between pb-2 border-b border-[#202D29]/10">
+                <h2 className="font-display text-lg text-[#202D29]">Recent Staff Activity</h2>
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('audit')}
+                  className="text-[11px] font-medium text-[#8C7046] hover:text-[#202D29] cursor-pointer"
+                >
+                  All Logs
+                </button>
+              </div>
+              {recentAudits.length === 0 ? (
+                <p className="text-xs text-[#6F7D70]">No audit activity logged yet.</p>
+              ) : (
+                <div className="divide-y divide-[#202D29]/8 text-xs">
+                  {recentAudits.slice(0, 5).map((log) => (
+                    <div key={log.id} className="py-2 space-y-0.5">
+                      <p className="font-mono text-[11px] text-[#202D29] truncate">
+                        {log.action} · {log.entityType}
+                      </p>
+                      <p className="text-[11px] text-[#6F7D70] truncate">
+                        {log.actorEmail} — {log.newSummary || log.reference || log.entityId}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

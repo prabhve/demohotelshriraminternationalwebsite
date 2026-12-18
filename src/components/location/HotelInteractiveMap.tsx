@@ -9,11 +9,12 @@ const GoogleMapsJsView = lazyWithRetry(() => import('./GoogleMapsJsView'));
 type MapLayerMode = 'm' | 'k';
 
 function EmbeddedInteractiveMap() {
-  const { hotelConfig } = useSiteContent();
+  const { hotelConfig, locationContent } = useSiteContent();
   const [layer, setLayer] = useState<MapLayerMode>('m');
   const [copiedCoords, setCopiedCoords] = useState(false);
 
-  const embedSrc = `https://maps.google.com/maps?q=${hotelConfig.coordinates.lat},${hotelConfig.coordinates.lng}+(${encodeURIComponent(`${hotelConfig.name}, ${hotelConfig.address.locality}`)})&t=${layer}&z=16&ie=UTF8&iwloc=B&output=embed`;
+  const zoom = locationContent.defaultZoom || 16;
+  const embedSrc = `https://maps.google.com/maps?q=${hotelConfig.coordinates.lat},${hotelConfig.coordinates.lng}+(${encodeURIComponent(`${hotelConfig.name}, ${hotelConfig.address.locality}`)})&t=${layer}&z=${zoom}&ie=UTF8&iwloc=B&output=embed`;
 
   const handleCopyGps = async () => {
     try {
@@ -83,8 +84,8 @@ function EmbeddedInteractiveMap() {
       {/* Interactive Google Maps Frame */}
       <div className="relative w-full h-[300px] min-[415px]:h-[340px] sm:h-[400px] lg:h-[450px] bg-[#E8E2D5]">
         <iframe
-          key={layer}
-          title="Interactive Google Map — Hotel Shri Ram International, Auri More, Anpara"
+          key={`${layer}-${zoom}`}
+          title={locationContent.mapTitle || `Interactive Google Map — ${hotelConfig.name}, ${hotelConfig.address.locality}`}
           src={embedSrc}
           loading="lazy"
           referrerPolicy="no-referrer-when-downgrade"

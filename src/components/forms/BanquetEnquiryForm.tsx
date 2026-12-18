@@ -57,6 +57,7 @@ export function BanquetEnquiryForm({
     apiResponse: EnquiryApiResponse;
     whatsappMessage: string;
     whatsappUrl: string;
+    whatsappInitiated: boolean;
   } | null>(null);
 
   const clearError = (field: string) => {
@@ -125,7 +126,6 @@ export function BanquetEnquiryForm({
       const whatsappMessage = buildEventWhatsAppMessage(payload, apiResponse.reference);
       const whatsappUrl = buildWhatsAppUrl(whatsappMessage);
       lastFingerprintRef.current = fingerprint;
-      setCompleted({ apiResponse, whatsappMessage, whatsappUrl });
       const opened = openWhatsAppHandoff(whatsappUrl);
       if (opened) {
         void confirmWhatsappHandoffStart(
@@ -133,6 +133,12 @@ export function BanquetEnquiryForm({
           apiResponse.handoffNonce
         );
       }
+      setCompleted({
+        apiResponse,
+        whatsappMessage,
+        whatsappUrl,
+        whatsappInitiated: opened,
+      });
     } catch (err) {
       const typedErr = err as Error & { fieldErrors?: Record<string, string> };
       if (typedErr.fieldErrors) setFieldErrors(typedErr.fieldErrors);
@@ -151,6 +157,7 @@ export function BanquetEnquiryForm({
         apiResponse={completed.apiResponse}
         whatsappMessage={completed.whatsappMessage}
         whatsappUrl={completed.whatsappUrl}
+        initialWhatsappOpened={completed.whatsappInitiated}
         onReset={() => {
           setCompleted(null);
           lastFingerprintRef.current = '';

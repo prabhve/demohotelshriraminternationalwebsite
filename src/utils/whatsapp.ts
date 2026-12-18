@@ -69,8 +69,14 @@ export function buildRoomWhatsAppMessage(
   if (payload.extraBed) {
     lines.push('Extra Bed: Requested');
   }
+  if (payload.accessibilityRequirements?.trim()) {
+    lines.push(`Accessibility Requirements: ${payload.accessibilityRequirements.trim()}`);
+  }
   if (payload.specialRequests?.trim()) {
     lines.push(`Special Requests: ${payload.specialRequests.trim()}`);
+  }
+  if (payload.additionalNotes?.trim()) {
+    lines.push(`Additional Notes: ${payload.additionalNotes.trim()}`);
   }
 
   lines.push(

@@ -5,13 +5,21 @@ interface ServerlessRequest {
   query?: Record<string, string | string[] | undefined>;
   body?: unknown;
   headers: Record<string, string | string[] | undefined>;
-  socket?: { remoteAddress?: string };
+  socket?: { remoteAddress?: string; encrypted?: boolean };
 }
 
 interface ServerlessResponse {
   status: (code: number) => ServerlessResponse;
   json: (body: unknown) => void;
   setHeader: (name: string, value: string) => void;
+}
+
+function getHeader(
+  headers: Record<string, string | string[] | undefined>,
+  key: string
+): string | undefined {
+  const raw = headers[key] ?? headers[key.toLowerCase()];
+  return Array.isArray(raw) ? raw[0] : raw;
 }
 
 export default async function handler(
@@ -25,22 +33,33 @@ export default async function handler(
   const action = Array.isArray(rawAction) ? rawAction[0] || '' : rawAction || '';
   const method = (req.method || 'GET').toUpperCase();
 
-  const forwarded = req.headers['x-forwarded-for'];
+  const forwarded = getHeader(req.headers, 'x-forwarded-for');
   const clientIp =
-    (typeof forwarded === 'string' ? forwarded.split(',')[0]?.trim() : undefined) ||
+    (forwarded ? forwarded.split(',')[0]?.trim() : undefined) ||
     req.socket?.remoteAddress ||
     'unknown';
 
-  const authRaw = req.headers['authorization'];
-  const authHeader = Array.isArray(authRaw) ? authRaw[0] : authRaw;
+  const proto = (getHeader(req.headers, 'x-forwarded-proto') || '').split(',')[0]?.trim().toLowerCase();
+  const isHttps = proto === 'https' || Boolean(req.socket?.encrypted) || Boolean(process.env.VERCEL);
 
   const result = await handleAdminAction({
     action,
     method,
     body: req.body,
-    authHeader,
+    authHeader: getHeader(req.headers, 'authorization'),
+    cookieHeader: getHeader(req.headers, 'cookie'),
+    origin: getHeader(req.headers, 'origin'),
+    host: getHeader(req.headers, 'x-forwarded-host') || getHeader(req.headers, 'host'),
+    xRequestedWith: getHeader(req.headers, 'x-requested-with'),
+    isHttps,
     clientIp,
   });
+
+  if (result.headers) {
+    for (const [k, v] of Object.entries(result.headers)) {
+      res.setHeader(k, v);
+    }
+  }
 
   res.status(result.statusCode).json(result.body);
 }

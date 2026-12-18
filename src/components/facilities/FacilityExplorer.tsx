@@ -183,21 +183,63 @@ const APPROVED_FACILITIES_DIRECTORY: {
   { name: 'Luggage storage', category: 'Guest Care', icon: Luggage },
 ];
 
+const FACILITY_ICON_BY_NAME: Record<string, LucideIcon> = {
+  Snowflake,
+  UtensilsCrossed,
+  Building,
+  ConciergeBell,
+  BedDouble,
+  Car,
+  Compass,
+  Wifi,
+  Zap,
+  Flame,
+  Sparkles,
+  Shirt,
+  Wine,
+  Luggage,
+  Bath,
+};
+
 export function FacilityExplorer() {
   const { images, facilityGroups } = useSiteContent();
-  const [activePanelId, setActivePanelId] = useState<string>(VISUAL_PANELS[0].id);
+  const visibleGroups = facilityGroups.filter((g) => g.visible !== false);
+  const dynamicPanels: FacilityPanel[] = visibleGroups.map((group, idx) => {
+    const fallbackPanel = VISUAL_PANELS[idx % VISUAL_PANELS.length];
+    const groupIcon = FACILITY_ICON_BY_NAME[group.iconName || ''] || Building;
+    return {
+      id: `fac-group-${idx}-${group.index}`,
+      index: group.index || String(idx + 1).padStart(2, '0'),
+      title: group.title,
+      subtitle: group.subtitle || fallbackPanel.subtitle,
+      description: group.summary,
+      imageSlot: group.imageSlot || fallbackPanel.imageSlot,
+      highlights: group.items.map((item, itemIdx) => ({
+        name: item.name,
+        detail: item.detail,
+        icon: fallbackPanel.highlights[itemIdx]?.icon || groupIcon,
+      })),
+    };
+  });
+
+  const effectivePanels = dynamicPanels.length > 0 ? dynamicPanels : VISUAL_PANELS;
+  const [activePanelId, setActivePanelId] = useState<string>(effectivePanels[0].id);
 
   const activePanel =
-    VISUAL_PANELS.find((p) => p.id === activePanelId) ?? VISUAL_PANELS[0];
-  const activeImage = images[activePanel.imageSlot];
-  const directoryItems = facilityGroups
-    .filter((g) => g.visible !== false)
-    .flatMap((g) =>
-      g.items.map((item) => ({
-        name: item.name,
-        category: g.title,
-      }))
-    );
+    effectivePanels.find((p) => p.id === activePanelId) ?? effectivePanels[0];
+  const matchedGroup = visibleGroups.find(
+    (g, idx) => `fac-group-${idx}-${g.index}` === activePanel.id
+  );
+  const baseImage = images[activePanel.imageSlot];
+  const activeImage = matchedGroup?.imageSrc
+    ? { ...baseImage, src: matchedGroup.imageSrc }
+    : baseImage;
+  const directoryItems = visibleGroups.flatMap((g) =>
+    g.items.map((item) => ({
+      name: item.name,
+      category: g.title,
+    }))
+  );
 
   return (
     <div className="space-y-12 sm:space-y-16">
@@ -208,8 +250,8 @@ export function FacilityExplorer() {
           aria-label="Explore facility domains"
           className="grid grid-cols-1 min-[415px]:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3"
         >
-          {VISUAL_PANELS.map((panel) => {
-            const active = panel.id === activePanelId;
+          {effectivePanels.map((panel) => {
+            const active = panel.id === activePanel.id;
             return (
               <button
                 key={panel.id}

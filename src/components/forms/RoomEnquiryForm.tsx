@@ -117,7 +117,10 @@ export function RoomEnquiryForm({
   const [earlyCheckIn, setEarlyCheckIn] = useState(prefs.earlyCheckIn ?? false);
   const [lateCheckOut, setLateCheckOut] = useState(prefs.lateCheckOut ?? false);
   const [extraBed, setExtraBed] = useState(prefs.extraBed ?? false);
+  const [accessibilityNeeded, setAccessibilityNeeded] = useState(false);
+  const [accessibilityDetails, setAccessibilityDetails] = useState('');
   const [specialRequests, setSpecialRequests] = useState('');
+  const [additionalNotes, setAdditionalNotes] = useState('');
   const [privacyConsent, setPrivacyConsent] = useState(false);
   const [honeypot, setHoneypot] = useState('');
 
@@ -130,6 +133,7 @@ export function RoomEnquiryForm({
     apiResponse: EnquiryApiResponse;
     whatsappMessage: string;
     whatsappUrl: string;
+    whatsappInitiated: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -217,6 +221,10 @@ export function RoomEnquiryForm({
       return;
     }
 
+    const accessibilityRequirements = accessibilityNeeded
+      ? accessibilityDetails.trim() || 'Ground floor / step-free access requested'
+      : accessibilityDetails.trim() || undefined;
+
     const payload: RoomEnquiryPayload = {
       enquiryType: purposeToCategory(stayPurpose),
       fullName: fullName.trim(),
@@ -232,7 +240,9 @@ export function RoomEnquiryForm({
       earlyCheckIn,
       lateCheckOut,
       extraBed,
+      accessibilityRequirements,
       specialRequests: specialRequests.trim() || undefined,
+      additionalNotes: additionalNotes.trim() || undefined,
       clientSubmissionId: submissionIdRef.current,
       website: honeypot || undefined,
     };
@@ -253,7 +263,6 @@ export function RoomEnquiryForm({
       } catch {
         // Ignore storage errors
       }
-      setCompleted({ apiResponse, whatsappMessage, whatsappUrl });
       const opened = openWhatsAppHandoff(whatsappUrl);
       if (opened) {
         void confirmWhatsappHandoffStart(
@@ -261,6 +270,12 @@ export function RoomEnquiryForm({
           apiResponse.handoffNonce
         );
       }
+      setCompleted({
+        apiResponse,
+        whatsappMessage,
+        whatsappUrl,
+        whatsappInitiated: opened,
+      });
     } catch (err) {
       const typedErr = err as Error & { fieldErrors?: Record<string, string> };
       if (typedErr.fieldErrors) setFieldErrors(typedErr.fieldErrors);
@@ -279,6 +294,7 @@ export function RoomEnquiryForm({
         apiResponse={completed.apiResponse}
         whatsappMessage={completed.whatsappMessage}
         whatsappUrl={completed.whatsappUrl}
+        initialWhatsappOpened={completed.whatsappInitiated}
         onReset={() => {
           setCompleted(null);
           lastFingerprintRef.current = '';
@@ -537,33 +553,54 @@ export function RoomEnquiryForm({
         </div>
       </div>
 
-      <div className="min-w-0">
-        <label
-          htmlFor={`${idPrefix}-purpose`}
-          className="block text-xs font-medium text-[#242724] mb-1.5 sm:mb-2"
-        >
-          Stay Purpose <span className="text-[#8C7046]">*</span>
-        </label>
-        <select
-          id={`${idPrefix}-purpose`}
-          value={stayPurpose}
-          onChange={(e) => setStayPurpose(e.target.value as StayPurpose)}
-          className="w-full min-w-0 h-11 px-3.5 bg-[#FCFAF6] border border-[#202D29]/20 text-base sm:text-sm text-[#242724] focus:border-[#A88A5C] focus:outline-none"
-        >
-          <option value="Individual Stay">Individual Stay</option>
-          <option value="Business / Corporate Visit">Business / Corporate Visit</option>
-          <option value="Family Stay">Family Stay</option>
-          <option value="Group Stay">Group / Event Enquiry</option>
-        </select>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+        <div className="min-w-0">
+          <label
+            htmlFor={`${idPrefix}-room-category`}
+            className="block text-xs font-medium text-[#242724] mb-1.5 sm:mb-2"
+          >
+            Room Category Preference
+          </label>
+          <select
+            id={`${idPrefix}-room-category`}
+            value={hotelConfig.property.roomCategory}
+            disabled
+            className="w-full min-w-0 h-11 px-3.5 bg-[#F2EEE5] border border-[#202D29]/20 text-base sm:text-sm text-[#202D29] font-medium cursor-not-allowed"
+          >
+            <option value={hotelConfig.property.roomCategory}>
+              {hotelConfig.property.roomCategory} (All 40 Rooms)
+            </option>
+          </select>
+        </div>
+
+        <div className="min-w-0">
+          <label
+            htmlFor={`${idPrefix}-purpose`}
+            className="block text-xs font-medium text-[#242724] mb-1.5 sm:mb-2"
+          >
+            Stay Purpose <span className="text-[#8C7046]">*</span>
+          </label>
+          <select
+            id={`${idPrefix}-purpose`}
+            value={stayPurpose}
+            onChange={(e) => setStayPurpose(e.target.value as StayPurpose)}
+            className="w-full min-w-0 h-11 px-3.5 bg-[#FCFAF6] border border-[#202D29]/20 text-base sm:text-sm text-[#242724] focus:border-[#A88A5C] focus:outline-none"
+          >
+            <option value="Individual Stay">Individual Stay</option>
+            <option value="Business / Corporate Visit">Business / Corporate Visit</option>
+            <option value="Family Stay">Family Stay</option>
+            <option value="Group Stay">Group / Event Enquiry</option>
+          </select>
+        </div>
       </div>
 
-      {/* Optional Stay Preferences */}
-      <div className="bg-[#F2EEE5]/60 border border-[#202D29]/10 p-3.5 sm:p-4">
-        <p className="text-xs font-medium text-[#242724] mb-2.5">
+      {/* Optional Stay Preferences & Accessibility */}
+      <div className="bg-[#F2EEE5]/60 border border-[#202D29]/10 p-3.5 sm:p-4 space-y-3">
+        <p className="text-xs font-medium text-[#242724]">
           Optional Stay Requests{' '}
           <span className="text-[#6F7D70] font-normal">(Subject to availability)</span>
         </p>
-        <div className="grid grid-cols-1 min-[480px]:grid-cols-3 gap-2.5 text-xs text-[#242724]">
+        <div className="grid grid-cols-1 min-[480px]:grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs text-[#242724]">
           <label className="flex items-center gap-2.5 cursor-pointer py-1">
             <input
               type="checkbox"
@@ -591,24 +628,61 @@ export function RoomEnquiryForm({
             />
             <span>Extra bed</span>
           </label>
+          <label className="flex items-center gap-2.5 cursor-pointer py-1">
+            <input
+              type="checkbox"
+              checked={accessibilityNeeded}
+              onChange={(e) => setAccessibilityNeeded(e.target.checked)}
+              className="w-4 h-4 accent-[#202D29] cursor-pointer shrink-0"
+            />
+            <span>Accessibility support</span>
+          </label>
         </div>
+        {accessibilityNeeded && (
+          <input
+            type="text"
+            value={accessibilityDetails}
+            onChange={(e) => setAccessibilityDetails(e.target.value)}
+            placeholder="Specify lower-floor preference, elevator proximity, or mobility support..."
+            className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20 text-xs text-[#242724]"
+          />
+        )}
       </div>
 
-      <div className="min-w-0">
-        <label
-          htmlFor={`${idPrefix}-requests`}
-          className="block text-xs font-medium text-[#242724] mb-1.5 sm:mb-2"
-        >
-          Special Requests <span className="text-[#6F7D70] font-normal">(Optional)</span>
-        </label>
-        <textarea
-          id={`${idPrefix}-requests`}
-          rows={3}
-          placeholder="Arrival timing, seasonal room heater, or corporate billing details"
-          value={specialRequests}
-          onChange={(e) => setSpecialRequests(e.target.value)}
-          className="w-full min-w-0 p-3.5 bg-[#FCFAF6] border border-[#202D29]/20 text-base sm:text-sm text-[#242724] focus:border-[#A88A5C] focus:outline-none resize-y"
-        />
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+        <div className="min-w-0">
+          <label
+            htmlFor={`${idPrefix}-requests`}
+            className="block text-xs font-medium text-[#242724] mb-1.5 sm:mb-2"
+          >
+            Special Requests <span className="text-[#6F7D70] font-normal">(Optional)</span>
+          </label>
+          <textarea
+            id={`${idPrefix}-requests`}
+            rows={2}
+            placeholder="Arrival timing, seasonal room heater, or corporate billing details"
+            value={specialRequests}
+            onChange={(e) => setSpecialRequests(e.target.value)}
+            className="w-full min-w-0 p-3 bg-[#FCFAF6] border border-[#202D29]/20 text-base sm:text-sm text-[#242724] focus:border-[#A88A5C] focus:outline-none resize-y"
+          />
+        </div>
+
+        <div className="min-w-0">
+          <label
+            htmlFor={`${idPrefix}-additional-notes`}
+            className="block text-xs font-medium text-[#242724] mb-1.5 sm:mb-2"
+          >
+            Additional Notes <span className="text-[#6F7D70] font-normal">(Optional)</span>
+          </label>
+          <textarea
+            id={`${idPrefix}-additional-notes`}
+            rows={2}
+            placeholder="Vehicle parking, meal timing, or pickup guidance"
+            value={additionalNotes}
+            onChange={(e) => setAdditionalNotes(e.target.value)}
+            className="w-full min-w-0 p-3 bg-[#FCFAF6] border border-[#202D29]/20 text-base sm:text-sm text-[#242724] focus:border-[#A88A5C] focus:outline-none resize-y"
+          />
+        </div>
       </div>
 
       {/* Required Privacy Consent */}

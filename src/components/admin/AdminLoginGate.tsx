@@ -17,6 +17,8 @@ interface AdminStatusPayload {
   ok?: boolean;
   adminEmail?: string;
   hasEnvPasscode?: boolean;
+  vercelRuntime?: boolean;
+  passcodeConfigured?: boolean;
   configured?: boolean;
   needsBootstrap?: boolean;
 }
@@ -33,6 +35,8 @@ export function AdminLoginGate({
   const [statusLoading, setStatusLoading] = useState(true);
   const [needsBootstrap, setNeedsBootstrap] = useState(false);
   const [hasEnvPasscode, setHasEnvPasscode] = useState(false);
+  const [vercelRuntime, setVercelRuntime] = useState(false);
+  const [passcodeConfigured, setPasscodeConfigured] = useState(false);
   const [apiAvailable, setApiAvailable] = useState(true);
 
   const [email, setEmail] = useState(ADMIN_AUTHORIZED_EMAIL);
@@ -48,7 +52,10 @@ export function AdminLoginGate({
     let active = true;
     (async () => {
       try {
-        const res = await fetch('/api/admin/status');
+        const res = await fetch('/api/admin/status', {
+          credentials: 'same-origin',
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        });
         if (!res.ok) {
           if (active) setApiAvailable(false);
           return;
@@ -58,6 +65,8 @@ export function AdminLoginGate({
         setApiAvailable(true);
         setNeedsBootstrap(Boolean(data.needsBootstrap));
         setHasEnvPasscode(Boolean(data.hasEnvPasscode));
+        setVercelRuntime(Boolean(data.vercelRuntime));
+        setPasscodeConfigured(Boolean(data.passcodeConfigured ?? data.configured));
         if (data.adminEmail) {
           setEmail(data.adminEmail);
         }
@@ -81,7 +90,7 @@ export function AdminLoginGate({
     const normalizedEmail = email.trim().toLowerCase();
     if (normalizedEmail !== ADMIN_AUTHORIZED_EMAIL.toLowerCase()) {
       setError(
-        `Server passcode login is limited to ${ADMIN_AUTHORIZED_EMAIL}. Staff members should use Google Sign-In below.`
+        `Server passcode login is limited to ${ADMIN_AUTHORIZED_EMAIL}. Staff members should use Google Sign-In above.`
       );
       return;
     }
@@ -106,7 +115,7 @@ export function AdminLoginGate({
     try {
       if (!apiAvailable) {
         setError(
-          'Server authentication route is unavailable here. Use Google Sign-In below for full Cloud access.'
+          'Server authentication route is unavailable here. Use Google Sign-In above for full Cloud access.'
         );
         return;
       }
@@ -114,7 +123,11 @@ export function AdminLoginGate({
       const endpoint = needsBootstrap ? '/api/admin/bootstrap' : '/api/admin/login';
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
         body: JSON.stringify({ email: normalizedEmail, password }),
       });
       const data = (await res.json().catch(() => null)) as {
@@ -137,7 +150,7 @@ export function AdminLoginGate({
 
       onServerAuthenticated(data.token, normalizedEmail);
     } catch {
-      setError('Unable to reach server authentication. Use Google Sign-In below.');
+      setError('Unable to reach server authentication. Use Google Sign-In above.');
     } finally {
       setSubmitting(false);
     }
@@ -190,7 +203,7 @@ export function AdminLoginGate({
 
         <p className="text-xs sm:text-sm text-[#525852] leading-relaxed mt-4">
           Authorized access for hotel owner and verified staff roles (Manager,
-          Reception, Housekeeping, and CMS Editor).
+          Reception, Housekeeping, and Content Editor).
         </p>
 
         {firebaseNotice && (
@@ -230,8 +243,8 @@ export function AdminLoginGate({
             )}
           </button>
           <p className="mt-2 text-[11px] text-[#6F7D70] leading-relaxed">
-            Recommended: Google authentication unlocks full Firestore Cloud PMS,
-            Enquiries Inbox, Draft-to-Publish CMS, Events, and Media uploads.
+            Recommended: Google authentication verifies your email, resolves your assigned role
+            from Cloud Firestore, and unlocks persistent PMS, Enquiries, CMS, and Media access.
           </p>
         </div>
 
@@ -246,15 +259,26 @@ export function AdminLoginGate({
             <Loader2 className="w-4 h-4 animate-spin text-[#8C7046]" />
             <span>Checking server session configuration...</span>
           </div>
+        ) : vercelRuntime && !passcodeConfigured ? (
+          <div className="p-3.5 bg-[#F6F4EF] border border-[#202D29]/12 text-xs text-[#525852] space-y-1.5">
+            <p className="font-medium text-[#202D29]">
+              Passcode Login Disabled Without Env Variable
+            </p>
+            <p>
+              To enable Owner server passcode sign-in on Vercel, add{' '}
+              <code>ADMIN_PASSCODE</code> in Vercel Environment Variables. Otherwise use Google
+              Sign-In above.
+            </p>
+          </div>
         ) : (
           <form onSubmit={handlePasswordSubmit} className="space-y-4" noValidate>
             {needsBootstrap && (
               <div className="p-3 bg-[#F2EEE5] border border-[#A88A5C]/40 text-xs text-[#202D29] flex items-start gap-2">
                 <CheckCircle2 className="w-4 h-4 text-[#8C7046] shrink-0 mt-0.5" />
                 <span>
-                  Optional server fallback setup for <strong>{ADMIN_AUTHORIZED_EMAIL}</strong>.
-                  In serverless deployments set <code>ADMIN_PASSCODE</code> or rely on Google
-                  Sign-In above.
+                  Optional local preview passcode setup for <strong>{ADMIN_AUTHORIZED_EMAIL}</strong>.
+                  In Vercel production, set <code>ADMIN_PASSCODE</code> in environment settings or
+                  rely on Google Sign-In above.
                 </span>
               </div>
             )}

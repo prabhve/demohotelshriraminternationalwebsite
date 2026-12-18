@@ -60,6 +60,8 @@ export interface EditableSiteSettings {
   googleMapsReviewsLabel: string;
   justdialRating: string;
   trustSectionVisible?: boolean;
+  enquiryAutoCloseEnabled?: boolean;
+  enquiryAutoCloseDays?: number;
   updatedBy?: string;
 }
 
@@ -92,10 +94,14 @@ export type HomeSectionKey =
   | 'intro'
   | 'roomExplorer'
   | 'dining'
+  | 'facilities'
   | 'banquet'
+  | 'gallery'
   | 'events'
   | 'location'
-  | 'trust';
+  | 'faq'
+  | 'trust'
+  | 'footerCta';
 
 export interface HomeSectionConfig {
   id: HomeSectionKey;
@@ -116,11 +122,45 @@ export interface HomeCopyContent {
   introHeadline: string;
   introPara1: string;
   introPara2: string;
+  introImageSrc?: string;
+  introImageCaption?: string;
+  roomExplorerKicker?: string;
+  roomExplorerHeadline?: string;
+  diningKicker?: string;
+  diningHeadline?: string;
+  facilitiesKicker?: string;
+  facilitiesHeadline?: string;
+  facilitiesDescription?: string;
+  facilitiesCtaLabel?: string;
   banquetKicker: string;
   banquetHeadline: string;
   banquetDescription: string;
+  banquetImageSrc?: string;
+  banquetCtaLabel?: string;
+  banquetCtaPath?: string;
+  galleryKicker?: string;
+  galleryHeadline?: string;
+  galleryDescription?: string;
+  galleryCtaLabel?: string;
   locationKicker: string;
   locationHeadline: string;
+  locationImageSrc?: string;
+  faqKicker?: string;
+  faqHeadline?: string;
+  faqDescription?: string;
+  faqCtaLabel?: string;
+  footerCtaKicker?: string;
+  footerCtaHeadline?: string;
+  footerCtaDescription?: string;
+  footerCtaPrimaryLabel?: string;
+  footerCtaPrimaryPath?: string;
+  footerCtaSecondaryLabel?: string;
+  footerCtaSecondaryPath?: string;
+}
+
+export interface AboutHighlightItem {
+  title: string;
+  description: string;
 }
 
 export interface AboutCopyContent {
@@ -131,10 +171,16 @@ export interface AboutCopyContent {
   overviewHeadline: string;
   overviewPara1: string;
   overviewPara2: string;
+  layout?: 'image-left' | 'image-right';
+  connectivityLayout?: 'image-right' | 'image-left';
+  primaryImageSrc?: string;
+  primaryImageCaption?: string;
+  secondaryImageSrc?: string;
   highlight1Title: string;
   highlight1Desc: string;
   highlight2Title: string;
   highlight2Desc: string;
+  highlights?: AboutHighlightItem[];
   connectivityKicker: string;
   connectivityHeadline: string;
   connectivityPara1: string;
@@ -147,6 +193,11 @@ export interface BanquetCopyContent {
   sectionKicker: string;
   sectionHeadline: string;
   sectionDescription: string;
+  bannerImageSrc?: string;
+  bannerCaption?: string;
+  hallCapacityNote?: string;
+  ctaLabel?: string;
+  ctaPath?: string;
   occasions: string[];
 }
 
@@ -161,6 +212,8 @@ export interface PageCopyEntry {
   ctaPath?: string;
 }
 
+export type PageCopyConfig = PageCopyEntry;
+
 export type PageCopyMap = Record<
   'accommodation' | 'dining' | 'facilities' | 'gallery' | 'location' | 'contact' | 'faq',
   PageCopyEntry
@@ -174,6 +227,8 @@ export interface QuickHighlightItem {
 export interface RoomFacilityItem {
   name: string;
   note: string;
+  category?: 'Sleep & Climate' | 'Bath & Care' | 'Essentials & Service';
+  iconName?: string;
 }
 
 export interface StayPurposeItem {
@@ -192,6 +247,7 @@ export interface DiningVenueItem {
   imageSlotKey?: string | null;
   customMediaSrc?: string;
   placeholderNote?: string;
+  ctaLabel?: string;
   visible?: boolean;
 }
 
@@ -203,7 +259,11 @@ export interface BanquetFeatureItem {
 export interface FacilityGroupItem {
   index: string;
   title: string;
+  subtitle?: string;
   summary: string;
+  iconName?: string;
+  imageSlot?: Exclude<ImageSlotKey, 'galleryOnly'>;
+  imageSrc?: string;
   items: { name: string; detail: string }[];
   visible?: boolean;
 }
@@ -215,6 +275,80 @@ export interface ExternalTrustProfileItem {
   description: string;
   actionLabel: string;
   visible?: boolean;
+}
+
+export interface AccommodationContent {
+  badgeLabel: string;
+  roomCategoryTitle: string;
+  roomDescription: string;
+  occupancySummary: string;
+  extraBedNote: string;
+  tariffLabel: string;
+  roomImageSrc?: string;
+  primaryCtaLabel: string;
+  primaryCtaPath: string;
+  explorerKicker: string;
+  explorerHeadline: string;
+}
+
+export interface DiningContent {
+  showcaseKicker: string;
+  showcaseHeadline: string;
+  cuisineTitle: string;
+  cuisineSubtitle: string;
+  cuisineDescription: string;
+  cuisines: { name: string; note: string }[];
+  roomServiceBadge: string;
+  roomServiceNote: string;
+  enquiryKicker: string;
+  enquiryHeadline: string;
+  enquiryDescription: string;
+}
+
+export interface GalleryPageConfig {
+  visibleCategories: Exclude<GalleryCategory, 'All'>[];
+  showFeaturedFirst: boolean;
+  showMediaCount: boolean;
+}
+
+export interface LocationContent {
+  lat: number;
+  lng: number;
+  gpsLabel: string;
+  defaultZoom: number;
+  mapTitle: string;
+  displayAddress: string;
+  googleMapsProfileUrl: string;
+  googleMapsDirectionsUrl: string;
+  transitCardTitle: string;
+  transitCardDescription: string;
+  arrivalWhatsappPrompt: string;
+}
+
+export interface ContactCopyContent {
+  formSectionKicker: string;
+  formSectionTitle: string;
+  formIntro: string;
+  tariffNote: string;
+  confirmationGuidance: string;
+}
+
+export interface FaqPageConfig {
+  visibleCategories: FaqItem['category'][];
+  escalationTitle: string;
+  escalationDescription: string;
+  escalationCtaLabel: string;
+  escalationCtaPath: string;
+}
+
+export interface TrustSectionConfig {
+  visible: boolean;
+  kicker: string;
+  headline: string;
+  description: string;
+  googleMapsRating: string;
+  googleMapsReviewsLabel: string;
+  justdialRating: string;
 }
 
 export type ImageSlotKey =
@@ -346,6 +480,7 @@ export interface PmsPaymentEntry {
   id: string;
   amount: number;
   method: 'Cash' | 'UPI' | 'Card' | 'Bank Transfer' | 'Advance';
+  kind?: 'Payment' | 'Refund';
   note?: string;
   recordedBy: string;
   recordedAt: string;
@@ -390,7 +525,7 @@ export interface PmsBookingRecord {
   advanceAmount: number;
   paidAmount: number;
   balanceAmount: number;
-  paymentStatus: 'Unpaid' | 'Partial' | 'Paid';
+  paymentStatus: 'Unpaid' | 'Partial' | 'Paid' | 'Refunded';
   payments?: PmsPaymentEntry[];
   extraCharges?: PmsExtraCharge[];
   status: PmsBookingStatus;
@@ -402,6 +537,15 @@ export interface PmsBookingRecord {
   checkedInBy?: string;
   checkedOutAt?: string;
   checkedOutBy?: string;
+  earlyCheckOut?: boolean;
+  earlyCheckOutReleasedRemaining?: boolean;
+  extendedFromCheckOutDate?: string;
+  extensionHistory?: Array<{
+    previousCheckOutDate: string;
+    nextCheckOutDate: string;
+    extendedAt: string;
+    extendedBy: string;
+  }>;
   cancelledAt?: string;
   cancelledBy?: string;
   cancellationReason?: string;
@@ -424,6 +568,24 @@ export type EnquiryStatus =
 
 export type WhatsappHandoffStatus = 'not_initiated' | 'initiated';
 
+export type EnquiryWorkflowStatus =
+  | 'new'
+  | 'whatsapp_handoff'
+  | 'contacted'
+  | 'follow_up'
+  | 'converted'
+  | 'closed_manual'
+  | 'closed_inactive'
+  | 'rejected';
+
+export type EnquiryConversionStatus = 'unconverted' | 'converted_to_pms_booking';
+
+export type EnquiryClosedReason =
+  | 'converted_to_booking'
+  | 'manual'
+  | 'inactivity_timeout'
+  | 'rejected';
+
 export interface EnquiryRecord {
   id: string;
   reference: string;
@@ -436,6 +598,11 @@ export interface EnquiryRecord {
   summary: string;
   sourcePage: string;
   status: EnquiryStatus;
+  workflowStatus?: EnquiryWorkflowStatus;
+  conversionStatus?: EnquiryConversionStatus;
+  isClosed?: boolean;
+  closedReason?: EnquiryClosedReason;
+  closedAt?: string;
   whatsappHandoffStatus: WhatsappHandoffStatus;
   whatsappHandoffAt?: string;
   checkInDate?: string;
@@ -457,6 +624,12 @@ export interface EnquiryRecord {
   followUpDate?: string;
   linkedBookingId?: string;
   linkedBookingRef?: string;
+  convertedBookingId?: string;
+  convertedBookingReference?: string;
+  convertedAt?: string;
+  convertedBy?: string;
+  keepOpen?: boolean;
+  lastActivityAt?: string;
   staffNotes: string;
   updatedAt?: string;
   createdAt: string;
@@ -485,13 +658,122 @@ export interface AuditLogRecord {
     | 'media'
     | 'event'
     | 'staff'
-    | 'settings';
+    | 'settings'
+    | 'database';
   entityId: string;
   reference?: string;
   oldSummary?: string;
   newSummary?: string;
   source: string;
   createdAt: string;
+}
+
+export interface StaffRoleDefinition {
+  id: StaffRole;
+  label: string;
+  description: string;
+  allowedTabs: string[];
+  permissions: Record<string, boolean>;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export interface CmsPageRecord {
+  id: string;
+  slug: string;
+  routePath: string;
+  title: string;
+  seoTitle?: string;
+  seoDescription?: string;
+  sectionKeys: string[];
+  status: 'draft' | 'published';
+  publishedVersion?: number;
+  sortOrder?: number;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export interface PmsRoomAssignmentRecord {
+  id: string;
+  bookingId: string;
+  bookingReference: string;
+  roomNumber: string;
+  floor: number;
+  guestName: string;
+  checkInDate: string;
+  checkOutDate: string;
+  status: 'Reserved' | 'Checked In' | 'Checked Out' | 'Released';
+  nightlyRate?: number;
+  assignedAt?: string;
+  releasedAt?: string;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export interface PmsGuestFolioRecord {
+  id: string;
+  bookingId: string;
+  bookingReference: string;
+  guestName: string;
+  guestPhone: string;
+  roomNumbers: string[];
+  nights: number;
+  nightlyRate: number;
+  baseAmount: number;
+  extraChargesAmount: number;
+  discountAmount: number;
+  totalAmount: number;
+  paidAmount: number;
+  balanceAmount: number;
+  paymentStatus: 'Unpaid' | 'Partial' | 'Paid';
+  folioStatus: 'Open' | 'Settled' | 'Void';
+  extraCharges: PmsExtraCharge[];
+  updatedBy?: string;
+  updatedAt?: string;
+  createdAt?: string;
+}
+
+export interface PmsPaymentLedgerRecord {
+  id: string;
+  bookingId: string;
+  bookingReference: string;
+  folioId: string;
+  guestName: string;
+  amount: number;
+  method: PmsPaymentEntry['method'];
+  note?: string;
+  status: 'Recorded' | 'Refunded' | 'Void';
+  recordedBy: string;
+  recordedAt: string;
+  createdByUid: string;
+}
+
+export interface PmsReservationHoldRecord {
+  id: string;
+  bookingId: string;
+  bookingReference: string;
+  guestName: string;
+  guestPhone: string;
+  roomNumbers: string[];
+  holdUntilDate: string;
+  holdUntilTime: string;
+  status: 'Active' | 'Extended' | 'Converted' | 'Released' | 'Expired';
+  notes?: string;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export interface PmsHousekeepingRecord {
+  id: string;
+  roomNumber: string;
+  floor: number;
+  roomStatus: PmsRoomStatus;
+  housekeepingStatus: PmsHousekeepingStatus;
+  assignedStaff?: string;
+  lastCleanedAt?: string;
+  notes?: string;
+  updatedBy?: string;
+  updatedAt?: string;
 }
 
 export type EditableSeoMap = Record<string, PageSeoConfig>;

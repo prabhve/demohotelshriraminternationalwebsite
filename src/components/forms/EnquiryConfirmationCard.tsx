@@ -16,6 +16,7 @@ interface EnquiryConfirmationCardProps {
   apiResponse: EnquiryApiResponse;
   whatsappMessage: string;
   whatsappUrl: string;
+  initialWhatsappOpened?: boolean;
   onReset: () => void;
 }
 
@@ -23,10 +24,12 @@ export function EnquiryConfirmationCard({
   apiResponse,
   whatsappMessage,
   whatsappUrl,
+  initialWhatsappOpened = true,
   onReset,
 }: EnquiryConfirmationCardProps) {
   const { hotelConfig } = useSiteContent();
   const [copied, setCopied] = useState(false);
+  const [waClicked, setWaClicked] = useState(initialWhatsappOpened);
 
   const handleCopyMessage = async () => {
     try {
@@ -39,6 +42,7 @@ export function EnquiryConfirmationCard({
   };
 
   const handleWhatsAppClick = () => {
+    setWaClicked(true);
     void confirmWhatsappHandoffStart(apiResponse.reference, apiResponse.handoffNonce);
     void trackMonitoringEvent('whatsapp_click', '/enquiry-confirmation', apiResponse.reference);
   };
@@ -59,13 +63,11 @@ export function EnquiryConfirmationCard({
           transition={{ type: 'spring', stiffness: 400, damping: 24, delay: 0.08 }}
           className="shrink-0 mt-0.5"
         >
-          <CheckCircle2 className="w-6 h-6 sm:w-7 sm:h-7 text-[#202D29]" />
+          <CheckCircle2 className="w-6 h-6 sm:w-7 sm:h-7 text-emerald-700" />
         </motion.div>
         <div className="min-w-0">
           <p className="font-accent italic text-base sm:text-lg text-[#8C7046]">
-            {apiResponse.cloudPersisted
-              ? 'Enquiry Saved to Hotel Desk'
-              : 'Enquiry Reference Prepared'}
+            Enquiry Saved to Hotel Reception Database
           </p>
           <h3 className="font-display text-xl sm:text-2xl text-[#202D29] mt-0.5">
             Ready to Send on WhatsApp
@@ -75,9 +77,27 @@ export function EnquiryConfirmationCard({
             <strong className="text-[#202D29] tabular-nums break-all">
               {apiResponse.reference}
             </strong>
-            . If WhatsApp did not open automatically, click the button below with your
-            details pre-filled, then press <strong>Send</strong> inside WhatsApp to
-            connect with reception.
+            . Reception can already see your full details in our system. Tap{' '}
+            <strong>Open WhatsApp</strong> below with your details pre-filled, then press{' '}
+            <strong>Send</strong> inside WhatsApp.
+          </p>
+        </div>
+      </div>
+
+      {/* Two-step status tracker */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+        <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-950">
+          <p className="font-semibold">1. Saved to Reception Desk</p>
+          <p className="mt-0.5 text-emerald-800 tabular-nums">
+            Confirmed · Ref {apiResponse.reference}
+          </p>
+        </div>
+        <div className="p-3 bg-[#F2EEE5] border border-[#202D29]/15 text-[#202D29]">
+          <p className="font-semibold">2. WhatsApp Handoff Status</p>
+          <p className="mt-0.5 text-[#525852]">
+            {waClicked
+              ? 'WhatsApp window opened — press Send in chat.'
+              : 'Ready to launch — click Open WhatsApp below.'}
           </p>
         </div>
       </div>
@@ -85,10 +105,9 @@ export function EnquiryConfirmationCard({
       <div className="bg-[#F2EEE5] border border-[#202D29]/10 p-3.5 sm:p-4 text-xs sm:text-sm text-[#242724] space-y-1.5">
         <p className="font-medium text-[#202D29]">Important Notice</p>
         <p className="text-[#525852] leading-relaxed">
-          Your enquiry has been logged for reception follow-up. WhatsApp requires you
-          to tap Send inside the chat window, and submitting an enquiry does not
-          automatically confirm a room reservation. Our desk will confirm tariffs and
-          availability directly.
+          Your enquiry has been logged for reception follow-up even if you do not finish
+          sending on WhatsApp. Submitting an enquiry does not automatically confirm a
+          room reservation. Our desk will confirm tariffs and availability directly.
         </p>
         {apiResponse.emailAcknowledgement.requested && (
           <p className="pt-1.5 text-[#202D29] font-medium">

@@ -38,6 +38,9 @@ export default function HomePage() {
     homeCopy,
     homeSections,
     diningVenues,
+    facilityGroups,
+    galleryItems,
+    faqItems,
     quickHighlights,
     nearbyLandmarks,
     publishedEvents,
@@ -97,7 +100,7 @@ export default function HomePage() {
                   className="aspect-[4/3] sm:aspect-[4/5] max-h-[540px] border border-[#202D29]/10"
                 >
                   <HotelImage
-                    src={images.exteriorVertical.src}
+                    src={homeCopy.introImageSrc || images.exteriorVertical.src}
                     alt={images.exteriorVertical.alt}
                     width={images.exteriorVertical.width}
                     height={images.exteriorVertical.height}
@@ -107,7 +110,10 @@ export default function HomePage() {
                 </ParallaxFrame>
               </TiltCard>
               <p className="mt-3 text-xs text-[#6F7D70] flex flex-wrap items-center justify-between gap-2">
-                <span>Three-storey elevation at {hotelConfig.address.line1}</span>
+                <span>
+                  {homeCopy.introImageCaption ||
+                    `Three-storey elevation at ${hotelConfig.address.line1}`}
+                </span>
                 <span className="tabular-nums">
                   {hotelConfig.address.corridor}, {hotelConfig.address.locality}
                 </span>
@@ -178,11 +184,11 @@ export default function HomePage() {
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 sm:gap-6 mb-8 sm:mb-10">
             <Reveal className="max-w-2xl">
               <p className="font-accent italic text-lg sm:text-xl text-[#8C7046]">
-                Interactive Room Explorer
+                {homeCopy.roomExplorerKicker || 'Interactive Room Explorer'}
               </p>
               <TextMaskReveal>
                 <h2 className="sri-section-title font-display text-[#202D29] mt-1">
-                  Inspect Our {hotelConfig.property.roomCategory}
+                  {homeCopy.roomExplorerHeadline || `Inspect Our ${hotelConfig.property.roomCategory}`}
                 </h2>
               </TextMaskReveal>
             </Reveal>
@@ -207,11 +213,11 @@ export default function HomePage() {
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 sm:gap-6 mb-8 sm:mb-12">
             <Reveal className="max-w-2xl">
               <p className="font-accent italic text-lg md:text-xl text-[#8C7046]">
-                Culinary &amp; Evening Spaces
+                {homeCopy.diningKicker || 'Culinary & Evening Spaces'}
               </p>
               <TextMaskReveal>
                 <h2 className="sri-section-title font-display text-[#202D29] mt-1">
-                  Dining, Cafe &amp; Indoor Lounge
+                  {homeCopy.diningHeadline || 'Dining, Cafe & Indoor Lounge'}
                 </h2>
               </TextMaskReveal>
             </Reveal>
@@ -326,6 +332,66 @@ export default function HomePage() {
         </div>
       </section>
     ),
+    facilities: (
+      <section className="sri-section bg-[#F2EEE5] border-y border-[#202D29]/10">
+        <div className="sri-container">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 sm:gap-6 mb-8 sm:mb-10">
+            <Reveal className="max-w-2xl">
+              <p className="font-accent italic text-lg sm:text-xl text-[#8C7046]">
+                {homeCopy.facilitiesKicker || 'Essential Property Amenities'}
+              </p>
+              <TextMaskReveal>
+                <h2 className="sri-section-title font-display text-[#202D29] mt-1">
+                  {homeCopy.facilitiesHeadline || 'Facilities Built for Work & Family Stays'}
+                </h2>
+              </TextMaskReveal>
+              {homeCopy.facilitiesDescription && (
+                <p className="text-sm sm:text-base text-[#525852] mt-2.5 leading-relaxed">
+                  {homeCopy.facilitiesDescription}
+                </p>
+              )}
+            </Reveal>
+            <Reveal delay={0.05}>
+              <Link
+                to="/facilities"
+                className="inline-flex items-center gap-2 min-h-[44px] text-sm font-medium text-[#202D29] hover:text-[#8C7046] transition-colors group"
+              >
+                <span>{homeCopy.facilitiesCtaLabel || 'Explore All Facilities'}</span>
+                <ArrowRight className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5" />
+              </Link>
+            </Reveal>
+          </div>
+
+          <StaggerGroup className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+            {facilityGroups
+              .filter((g) => g.visible !== false)
+              .slice(0, 4)
+              .map((group) => (
+                <StaggerItem key={group.index}>
+                  <div className="h-full bg-[#FCFAF6] border border-[#202D29]/12 p-5 sm:p-6 flex flex-col justify-between hover:border-[#A88A5C]/45 transition-colors">
+                    <div>
+                      <p className="text-xs text-[#8C7046] tabular-nums">{group.index}.</p>
+                      <h3 className="font-display text-lg sm:text-xl text-[#202D29] mt-1.5">
+                        {group.title}
+                      </h3>
+                      <p className="text-xs sm:text-sm text-[#525852] mt-2 leading-relaxed">
+                        {group.summary}
+                      </p>
+                    </div>
+                    <ul className="mt-4 pt-3 border-t border-[#202D29]/10 space-y-1 text-xs text-[#242724]">
+                      {group.items.slice(0, 3).map((it) => (
+                        <li key={it.name} className="truncate">
+                          · {it.name}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </StaggerItem>
+              ))}
+          </StaggerGroup>
+        </div>
+      </section>
+    ),
     banquet: (
       <section className="sri-section bg-[#202D29] text-[#FCFAF6]">
         <div className="sri-container">
@@ -345,10 +411,10 @@ export default function HomePage() {
               </p>
               <div className="pt-2 flex flex-col min-[415px]:flex-row min-[415px]:flex-wrap gap-3">
                 <Link
-                  to="/banquet"
+                  to={homeCopy.banquetCtaPath || '/banquet'}
                   className="w-full min-[415px]:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-3 bg-[#A88A5C] text-[#FCFAF6] text-sm font-medium hover:bg-[#94774A] transition-colors group"
                 >
-                  <span>Explore Banquet Hall</span>
+                  <span>{homeCopy.banquetCtaLabel || 'Explore Banquet Hall'}</span>
                   <ArrowRight className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5" />
                 </Link>
                 <Link
@@ -367,7 +433,7 @@ export default function HomePage() {
                   className="aspect-[16/10] border border-[#FCFAF6]/15"
                 >
                   <HotelImage
-                    src={images.banquetHall.src}
+                    src={homeCopy.banquetImageSrc || images.banquetHall.src}
                     alt={images.banquetHall.alt}
                     width={images.banquetHall.width}
                     height={images.banquetHall.height}
@@ -376,6 +442,70 @@ export default function HomePage() {
                 </ParallaxFrame>
               </TiltCard>
             </MaskReveal>
+          </div>
+        </div>
+      </section>
+    ),
+    gallery: (
+      <section className="sri-section bg-[#FCFAF6]">
+        <div className="sri-container">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 sm:gap-6 mb-8 sm:mb-10">
+            <Reveal className="max-w-2xl">
+              <p className="font-accent italic text-lg sm:text-xl text-[#8C7046]">
+                {homeCopy.galleryKicker || 'Property Showcase'}
+              </p>
+              <TextMaskReveal>
+                <h2 className="sri-section-title font-display text-[#202D29] mt-1">
+                  {homeCopy.galleryHeadline || 'Inside Hotel Shri Ram International'}
+                </h2>
+              </TextMaskReveal>
+              {homeCopy.galleryDescription && (
+                <p className="text-sm sm:text-base text-[#525852] mt-2.5 leading-relaxed">
+                  {homeCopy.galleryDescription}
+                </p>
+              )}
+            </Reveal>
+            <Reveal delay={0.05}>
+              <Link
+                to="/gallery"
+                className="inline-flex items-center gap-2 min-h-[44px] text-sm font-medium text-[#202D29] hover:text-[#8C7046] transition-colors group"
+              >
+                <span>{homeCopy.galleryCtaLabel || 'Open Full Photo Gallery'}</span>
+                <ArrowRight className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5" />
+              </Link>
+            </Reveal>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
+            {galleryItems
+              .filter((g) => g.mediaType !== 'video')
+              .slice(0, 3)
+              .map((item) => (
+                <Link
+                  key={item.id}
+                  to="/gallery"
+                  className="group bg-[#F2EEE5]/60 border border-[#202D29]/12 overflow-hidden hover:border-[#A88A5C]/50 transition-colors"
+                >
+                  <div className="aspect-[16/10] overflow-hidden">
+                    <HotelImage
+                      src={item.src}
+                      alt={item.alt}
+                      width={item.width}
+                      height={item.height}
+                      containerClassName="w-full h-full"
+                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                    />
+                  </div>
+                  <div className="p-4 border-t border-[#202D29]/10">
+                    <p className="text-[11px] uppercase tracking-wider text-[#8C7046]">
+                      {item.category}
+                    </p>
+                    <p className="font-display text-lg text-[#202D29] mt-0.5 truncate">
+                      {item.title}
+                    </p>
+                  </div>
+                </Link>
+              ))}
           </div>
         </div>
       </section>
@@ -397,10 +527,10 @@ export default function HomePage() {
               </Reveal>
               <Reveal delay={0.05}>
                 <Link
-                  to="/banquet"
+                  to="/events"
                   className="inline-flex items-center gap-2 min-h-[44px] text-sm font-medium text-[#202D29] hover:text-[#8C7046] transition-colors group"
                 >
-                  <span>View Banquet &amp; Events Page</span>
+                  <span>View All Hotel Events</span>
                   <ArrowRight className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5" />
                 </Link>
               </Reveal>
@@ -413,14 +543,17 @@ export default function HomePage() {
                   className="bg-[#FCFAF6] border border-[#202D29]/12 flex flex-col justify-between overflow-hidden"
                 >
                   {ev.bannerImage && (
-                    <div className="aspect-[16/9] overflow-hidden bg-[#E6DFD1]">
+                    <Link
+                      to={`/events/${ev.slug}`}
+                      className="block aspect-[16/9] overflow-hidden bg-[#E6DFD1]"
+                    >
                       <HotelImage
                         src={ev.bannerImage}
                         alt={ev.title}
                         containerClassName="w-full h-full"
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-cover hover:scale-[1.03] transition-transform duration-500"
                       />
-                    </div>
+                    </Link>
                   )}
                   <div className="p-5 sm:p-6 flex-1 flex flex-col justify-between space-y-4">
                     <div>
@@ -431,7 +564,9 @@ export default function HomePage() {
                         </span>
                       </div>
                       <h3 className="font-display text-xl text-[#202D29] mt-1.5">
-                        {ev.title}
+                        <Link to={`/events/${ev.slug}`} className="hover:text-[#8C7046]">
+                          {ev.title}
+                        </Link>
                       </h3>
                       <p className="text-sm text-[#525852] mt-2 leading-relaxed line-clamp-3">
                         {ev.description}
@@ -440,10 +575,10 @@ export default function HomePage() {
                     <div className="pt-3 border-t border-[#202D29]/10 flex items-center justify-between gap-2 text-xs text-[#6F7D70]">
                       <span className="truncate">{ev.location || 'Indoor Banquet Hall'}</span>
                       <Link
-                        to={ev.ctaPath || '/banquet'}
+                        to={`/events/${ev.slug}`}
                         className="inline-flex items-center gap-1 text-[#202D29] font-medium hover:text-[#8C7046] shrink-0"
                       >
-                        <span>{ev.ctaLabel || 'Enquire'}</span>
+                        <span>{ev.ctaLabel || 'View Event'}</span>
                         <ArrowRight className="w-3.5 h-3.5" />
                       </Link>
                     </div>
@@ -529,7 +664,7 @@ export default function HomePage() {
                   className="aspect-[7/8] max-h-[520px] border border-[#202D29]/10"
                 >
                   <HotelImage
-                    src={images.gateEntrance.src}
+                    src={homeCopy.locationImageSrc || images.gateEntrance.src}
                     alt={images.gateEntrance.alt}
                     width={images.gateEntrance.width}
                     height={images.gateEntrance.height}
@@ -543,7 +678,92 @@ export default function HomePage() {
         </div>
       </section>
     ),
+    faq: (
+      <section className="sri-section bg-[#F2EEE5] border-t border-[#202D29]/10">
+        <div className="sri-container">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 sm:gap-6 mb-8 sm:mb-10">
+            <Reveal className="max-w-2xl">
+              <p className="font-accent italic text-lg sm:text-xl text-[#8C7046]">
+                {homeCopy.faqKicker || 'Guest Information'}
+              </p>
+              <TextMaskReveal>
+                <h2 className="sri-section-title font-display text-[#202D29] mt-1">
+                  {homeCopy.faqHeadline || 'Frequently Asked Questions'}
+                </h2>
+              </TextMaskReveal>
+              {homeCopy.faqDescription && (
+                <p className="text-sm sm:text-base text-[#525852] mt-2.5 leading-relaxed">
+                  {homeCopy.faqDescription}
+                </p>
+              )}
+            </Reveal>
+            <Reveal delay={0.05}>
+              <Link
+                to="/faq"
+                className="inline-flex items-center gap-2 min-h-[44px] text-sm font-medium text-[#202D29] hover:text-[#8C7046] transition-colors group"
+              >
+                <span>{homeCopy.faqCtaLabel || 'View All FAQs'}</span>
+                <ArrowRight className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5" />
+              </Link>
+            </Reveal>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
+            {faqItems
+              .filter((f) => f.visible !== false)
+              .slice(0, 4)
+              .map((item) => (
+                <div
+                  key={item.id}
+                  className="bg-[#FCFAF6] border border-[#202D29]/12 p-5 sm:p-6 space-y-2"
+                >
+                  <p className="text-[11px] uppercase tracking-wider text-[#8C7046]">
+                    {item.category}
+                  </p>
+                  <h3 className="font-display text-lg text-[#202D29] leading-snug">
+                    {item.question}
+                  </h3>
+                  <p className="text-sm text-[#525852] leading-relaxed">{item.answer}</p>
+                </div>
+              ))}
+          </div>
+        </div>
+      </section>
+    ),
     trust: <ExternalTrustSection />,
+    footerCta: (
+      <section className="sri-section-compact bg-[#202D29] text-[#FCFAF6]">
+        <div className="sri-container flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="max-w-2xl space-y-2">
+            <p className="font-accent italic text-lg text-[#D6BE96]">
+              {homeCopy.footerCtaKicker || 'Direct Reception Assistance'}
+            </p>
+            <h2 className="font-display text-2xl sm:text-3xl text-[#FCFAF6]">
+              {homeCopy.footerCtaHeadline || 'Planning a Stay or Event in Anpara?'}
+            </h2>
+            <p className="text-sm text-[#FCFAF6]/80 leading-relaxed">
+              {homeCopy.footerCtaDescription ||
+                'Speak directly with reception for confirmed room availability, current tariffs, group accommodations, or indoor banquet hall enquiries.'}
+            </p>
+          </div>
+          <div className="flex flex-col min-[415px]:flex-row min-[415px]:flex-wrap gap-3 shrink-0">
+            <Link
+              to={homeCopy.footerCtaPrimaryPath || '/contact'}
+              className="w-full min-[415px]:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-3 bg-[#A88A5C] text-[#FCFAF6] text-sm font-medium hover:bg-[#94774A] transition-colors group"
+            >
+              <span>{homeCopy.footerCtaPrimaryLabel || 'Send Enquiry Online'}</span>
+              <ArrowRight className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5" />
+            </Link>
+            <Link
+              to={homeCopy.footerCtaSecondaryPath || '/accommodation'}
+              className="w-full min-[415px]:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-3 border border-[#FCFAF6]/30 text-[#FCFAF6] text-sm font-medium hover:border-[#D6BE96] transition-colors"
+            >
+              <span>{homeCopy.footerCtaSecondaryLabel || 'View Room Details'}</span>
+            </Link>
+          </div>
+        </div>
+      </section>
+    ),
   };
 
   return (

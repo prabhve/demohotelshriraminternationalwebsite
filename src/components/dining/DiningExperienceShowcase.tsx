@@ -54,14 +54,19 @@ const CUISINE_CATEGORIES = [
 export function DiningExperienceShowcase({
   onSelectVenueForEnquiry,
 }: DiningExperienceShowcaseProps) {
-  const { diningVenues, images } = useSiteContent();
+  const { diningVenues, diningContent, images } = useSiteContent();
   const visibleVenues = diningVenues.filter((v) => v.visible !== false);
-  const [activeId, setActiveId] = useState<string>(VENUE_TABS[0].id);
+  const availableTabs = VENUE_TABS.filter(
+    (tab) => visibleVenues.length === 0 || visibleVenues.some((v) => v.id === tab.id)
+  );
+  const [activeId, setActiveId] = useState<string>(availableTabs[0]?.id || VENUE_TABS[0].id);
 
   const activeVenue =
     visibleVenues.find((v) => v.id === activeId) ?? visibleVenues[0] ?? diningVenues[0];
   const activeTab =
-    VENUE_TABS.find((t) => t.id === activeId) ?? VENUE_TABS[0];
+    availableTabs.find((t) => t.id === activeVenue?.id) ??
+    VENUE_TABS.find((t) => t.id === activeId) ??
+    VENUE_TABS[0];
 
   const baseVenueImage =
     activeVenue?.imageSlotKey === 'platinumCafe'
@@ -86,6 +91,11 @@ export function DiningExperienceShowcase({
     }
   };
 
+  const cuisines =
+    diningContent.cuisines && diningContent.cuisines.length > 0
+      ? diningContent.cuisines
+      : CUISINE_CATEGORIES;
+
   return (
     <section className="sri-section-compact bg-[#FCFAF6]">
       <div className="sri-container space-y-8 sm:space-y-10">
@@ -93,10 +103,10 @@ export function DiningExperienceShowcase({
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-5 pb-5 sm:pb-6 border-b border-[#202D29]/12">
           <div>
             <p className="font-accent italic text-lg sm:text-xl text-[#8C7046]">
-              Three Distinct Culinary &amp; Lounge Spaces
+              {diningContent.showcaseKicker || 'Three Distinct Culinary & Lounge Spaces'}
             </p>
             <h2 className="font-display sri-section-title text-[#202D29] mt-1">
-              Explore On-Site Dining
+              {diningContent.showcaseHeadline || 'Explore On-Site Dining'}
             </h2>
           </div>
 
@@ -105,8 +115,9 @@ export function DiningExperienceShowcase({
             aria-label="Select dining venue"
             className="flex flex-wrap items-center gap-1.5 sm:gap-2"
           >
-            {VENUE_TABS.map((tab) => {
-              const selected = tab.id === activeId;
+            {availableTabs.map((tab) => {
+              const selected = tab.id === activeVenue?.id;
+              const matchedVenue = visibleVenues.find((v) => v.id === tab.id);
               return (
                 <button
                   key={tab.id}
@@ -130,9 +141,9 @@ export function DiningExperienceShowcase({
                   )}
                   <span className="relative z-10">
                     <span className="text-[#A88A5C] mr-1.5 tabular-nums">
-                      {tab.index}.
+                      {matchedVenue?.index || tab.index}.
                     </span>
-                    <span>{tab.label}</span>
+                    <span>{matchedVenue?.name || tab.label}</span>
                   </span>
                 </button>
               );
@@ -176,7 +187,7 @@ export function DiningExperienceShowcase({
                   <div>
                     <div className="flex items-center justify-between gap-4">
                       <p className="font-accent italic text-base sm:text-lg text-[#D6BE96]">
-                        01. Hotel Kitchen &amp; Dining Room
+                        {diningContent.cuisineSubtitle || '01. Hotel Kitchen & Dining Room'}
                       </p>
                       <UtensilsCrossed
                         className="w-5 h-5 sm:w-6 sm:h-6 text-[#A88A5C] shrink-0"
@@ -184,17 +195,16 @@ export function DiningExperienceShowcase({
                       />
                     </div>
                     <h3 className="font-display text-2xl sm:text-3xl text-[#FCFAF6] mt-4 leading-snug">
-                      Freshly Cooked Multicuisine Meals &amp; In-Room Dining
+                      {diningContent.cuisineTitle || 'Freshly Cooked Multicuisine Meals & In-Room Dining'}
                     </h3>
                     <p className="text-sm text-[#FCFAF6]/78 mt-3 leading-relaxed">
-                      Every dish is prepared fresh in our in-house kitchen for resident
-                      guests and visiting diners. Current daily menu options are shared
-                      directly by our dining desk.
+                      {diningContent.cuisineDescription ||
+                        'Every dish is prepared fresh in our in-house kitchen for resident guests and visiting diners. Current daily menu options are shared directly by our dining desk.'}
                     </p>
                   </div>
 
                   <div className="mt-7 pt-5 border-t border-[#FCFAF6]/15 space-y-3.5">
-                    {CUISINE_CATEGORIES.map((cuisine) => (
+                    {cuisines.map((cuisine) => (
                       <div
                         key={cuisine.name}
                         className="border-b border-[#FCFAF6]/10 pb-3 last:border-b-0 last:pb-0"
@@ -251,15 +261,15 @@ export function DiningExperienceShowcase({
 
               <div className="mt-7 pt-5 border-t border-[#202D29]/12 space-y-3">
                 <p className="text-xs text-[#6F7D70] leading-relaxed">
-                  For current menu selections, dietary requests, or group dining
-                  coordination, please send a direct dining enquiry to reception.
+                  {diningContent.roomServiceNote ||
+                    'For current menu selections, dietary requests, or group dining coordination, please send a direct dining enquiry to reception.'}
                 </p>
                 <button
                   type="button"
                   onClick={handleEnquireClick}
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-5 sm:px-6 min-h-[46px] py-3 bg-[#202D29] text-[#FCFAF6] text-sm font-medium hover:bg-[#2F413B] transition-colors cursor-pointer text-center group"
                 >
-                  <span>Request Menu &amp; Dining Enquiry</span>
+                  <span>{activeVenue?.ctaLabel || 'Request Menu & Dining Enquiry'}</span>
                   <ArrowRight className="w-4 h-4 text-[#D6BE96] transition-transform duration-150 group-hover:translate-x-0.5 shrink-0" />
                 </button>
               </div>

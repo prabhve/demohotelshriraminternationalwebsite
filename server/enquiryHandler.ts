@@ -180,6 +180,8 @@ export async function processEnquiryRequest(
     const numberOfRooms = Number(input.numberOfRooms);
     const stayPurpose = cleanString(input.stayPurpose, 60);
     const specialRequests = cleanString(input.specialRequests, 1000);
+    const accessibilityRequirements = cleanString(input.accessibilityRequirements, 400);
+    const additionalNotes = cleanString(input.additionalNotes, 600);
     const earlyCheckIn = input.earlyCheckIn === true;
     const lateCheckOut = input.lateCheckOut === true;
     const extraBed = input.extraBed === true;
@@ -228,8 +230,14 @@ export async function processEnquiryRequest(
     if (extras.length > 0) {
       summaryRows.push({ label: 'Requested Add-ons', value: extras.join(', ') });
     }
+    if (accessibilityRequirements) {
+      summaryRows.push({ label: 'Accessibility Requirements', value: accessibilityRequirements });
+    }
     if (specialRequests) {
       summaryRows.push({ label: 'Special Requests', value: specialRequests });
+    }
+    if (additionalNotes) {
+      summaryRows.push({ label: 'Additional Notes', value: additionalNotes });
     }
   } else if (enquiryType === 'Banquet & Events') {
     const eventType = cleanString(input.eventType, 100);

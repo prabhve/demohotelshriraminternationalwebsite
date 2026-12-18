@@ -64,6 +64,7 @@ export function DiningEnquiryForm({
     apiResponse: EnquiryApiResponse;
     whatsappMessage: string;
     whatsappUrl: string;
+    whatsappInitiated: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -135,7 +136,6 @@ export function DiningEnquiryForm({
       const whatsappMessage = buildDiningWhatsAppMessage(payload, apiResponse.reference);
       const whatsappUrl = buildWhatsAppUrl(whatsappMessage);
       lastFingerprintRef.current = fingerprint;
-      setCompleted({ apiResponse, whatsappMessage, whatsappUrl });
       const opened = openWhatsAppHandoff(whatsappUrl);
       if (opened) {
         void confirmWhatsappHandoffStart(
@@ -143,6 +143,12 @@ export function DiningEnquiryForm({
           apiResponse.handoffNonce
         );
       }
+      setCompleted({
+        apiResponse,
+        whatsappMessage,
+        whatsappUrl,
+        whatsappInitiated: opened,
+      });
     } catch (err) {
       const typedErr = err as Error & { fieldErrors?: Record<string, string> };
       if (typedErr.fieldErrors) setFieldErrors(typedErr.fieldErrors);
@@ -161,6 +167,7 @@ export function DiningEnquiryForm({
         apiResponse={completed.apiResponse}
         whatsappMessage={completed.whatsappMessage}
         whatsappUrl={completed.whatsappUrl}
+        initialWhatsappOpened={completed.whatsappInitiated}
         onReset={() => {
           setCompleted(null);
           lastFingerprintRef.current = '';

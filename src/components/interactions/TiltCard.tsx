@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffectiveReducedMotion } from '../../hooks/useEffectiveReducedMotion';
 
 interface TiltCardProps {
   children: ReactNode;
@@ -15,6 +16,7 @@ export function TiltCard({
   disabled = false,
   glare = true,
 }: TiltCardProps) {
+  const reduceMotion = useEffectiveReducedMotion();
   const cardRef = useRef<HTMLDivElement>(null);
   const [canHover, setCanHover] = useState(false);
   const [transformStyle, setTransformStyle] = useState(
@@ -31,7 +33,16 @@ export function TiltCard({
     return () => mq.removeEventListener?.('change', update);
   }, []);
 
-  const isEnabled = canHover && !disabled;
+  const isEnabled = canHover && !disabled && !reduceMotion;
+
+  useEffect(() => {
+    if (!isEnabled) {
+      setTransformStyle(
+        'perspective(1100px) rotateX(0deg) rotateY(0deg) translate3d(0, 0, 0)'
+      );
+      setGlarePos((prev) => ({ ...prev, opacity: 0 }));
+    }
+  }, [isEnabled]);
 
   const handleMouseMove = useCallback(
     (e: MouseEvent<HTMLDivElement>) => {

@@ -40,7 +40,10 @@ export function usePageSeo(pathname: string) {
     const page = routeSeo[pathname] || routeSeo['/'];
     upsertMeta('name', 'robots', page.noIndex ? 'noindex, nofollow' : 'index, follow');
     const origin = window.location.origin;
-    const canonicalUrl = `${origin}${page.path === '/' ? '' : page.path}`;
+    const defaultCanonical = `${origin}${page.path === '/' ? '' : page.path}`;
+    const canonicalUrl = page.canonicalUrl?.trim() || defaultCanonical;
+    const ogTitle = page.ogTitle?.trim() || page.title;
+    const ogDescription = page.ogDescription?.trim() || page.description;
     const fullOgImage = page.ogImage.startsWith('http') || page.ogImage.startsWith('data:')
       ? page.ogImage
       : `${origin}${page.ogImage}`;
@@ -50,15 +53,15 @@ export function usePageSeo(pathname: string) {
     upsertCanonical(canonicalUrl);
 
     upsertMeta('property', 'og:type', 'website');
-    upsertMeta('property', 'og:title', page.title);
-    upsertMeta('property', 'og:description', page.description);
+    upsertMeta('property', 'og:title', ogTitle);
+    upsertMeta('property', 'og:description', ogDescription);
     upsertMeta('property', 'og:url', canonicalUrl);
     upsertMeta('property', 'og:image', fullOgImage);
     upsertMeta('property', 'og:image:alt', page.ogImageAlt);
 
     upsertMeta('name', 'twitter:card', 'summary_large_image');
-    upsertMeta('name', 'twitter:title', page.title);
-    upsertMeta('name', 'twitter:description', page.description);
+    upsertMeta('name', 'twitter:title', ogTitle);
+    upsertMeta('name', 'twitter:description', ogDescription);
     upsertMeta('name', 'twitter:image', fullOgImage);
 
     const scriptId = 'sri-structured-data';

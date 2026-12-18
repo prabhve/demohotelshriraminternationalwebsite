@@ -94,106 +94,20 @@ interface RoomAmenityItem {
   icon: LucideIcon;
 }
 
-const ALL_ROOM_AMENITIES: RoomAmenityItem[] = [
-  {
-    id: 'double-bed',
-    name: 'Double bed with fresh linens',
-    note: 'Clean, freshly prepared double bedding for restful sleep',
-    category: 'Sleep & Climate',
-    icon: BedDouble,
-  },
-  {
-    id: 'occupancy',
-    name: 'Occupancy: 1–2 adults',
-    note: 'Comfortable standard layout across all 40 guest rooms',
-    category: 'Sleep & Climate',
-    icon: Users,
-  },
-  {
-    id: 'extra-bed',
-    name: 'Extra bed on request',
-    note: 'Additional bedding arranged through reception when needed',
-    category: 'Sleep & Climate',
-    icon: BedDouble,
-  },
-  {
-    id: 'ac',
-    name: 'Air conditioning',
-    note: 'In-room air conditioning for warm Sonbhadra summers',
-    category: 'Sleep & Climate',
-    icon: Snowflake,
-  },
-  {
-    id: 'heater',
-    name: 'Seasonal room heater',
-    note: 'Warmth support available during cooler winter months',
-    category: 'Sleep & Climate',
-    icon: Flame,
-  },
-  {
-    id: 'bathroom',
-    name: 'Attached bathroom',
-    note: 'Private en-suite bathroom inside every guest room',
-    category: 'Bath & Care',
-    icon: Bath,
-  },
-  {
-    id: 'hot-cold',
-    name: 'Hot and cold running water',
-    note: 'Dependable hot and cold water supply year-round',
-    category: 'Bath & Care',
-    icon: Droplets,
-  },
-  {
-    id: 'toiletries',
-    name: 'Toiletries',
-    note: 'Essential bath amenities refreshed with daily housekeeping',
-    category: 'Bath & Care',
-    icon: Sparkles,
-  },
-  {
-    id: 'wardrobe',
-    name: 'Wardrobe',
-    note: 'Dedicated storage cabinet for short visits and extended stays',
-    category: 'Essentials & Service',
-    icon: Shirt,
-  },
-  {
-    id: 'tv',
-    name: 'In-room television',
-    note: 'Television in every room for evening relaxation',
-    category: 'Essentials & Service',
-    icon: Tv,
-  },
-  {
-    id: 'intercom',
-    name: 'Bedside telephone / intercom',
-    note: 'Instant internal line to front desk and room service',
-    category: 'Essentials & Service',
-    icon: PhoneCall,
-  },
-  {
-    id: 'water',
-    name: 'Bottled drinking water',
-    note: 'Provided in-room for guest hydration and convenience',
-    category: 'Essentials & Service',
-    icon: Droplets,
-  },
-  {
-    id: 'wifi',
-    name: 'Wi-Fi',
-    note: 'Wireless internet access for work correspondence and browsing',
-    category: 'Essentials & Service',
-    icon: Wifi,
-  },
-  {
-    id: 'room-service',
-    name: 'Room service',
-    note: 'Fresh meals from our multicuisine kitchen delivered to your door',
-    category: 'Essentials & Service',
-    icon: UtensilsCrossed,
-  },
-];
+const ICON_BY_NAME: Record<string, LucideIcon> = {
+  BedDouble,
+  Users,
+  Snowflake,
+  Flame,
+  Bath,
+  Droplets,
+  Sparkles,
+  Shirt,
+  Tv,
+  PhoneCall,
+  Wifi,
+  UtensilsCrossed,
+};
 
 const AMENITY_TABS: AmenityCategory[] = [
   'All',
@@ -214,8 +128,9 @@ interface RoomExplorerProps {
 }
 
 export function RoomExplorer({ compact = false }: RoomExplorerProps) {
-  const { hotelConfig, images } = useSiteContent();
-  const resolvedRoomSrc = useResolvedMediaSrc(images.guestRoom.src);
+  const { hotelConfig, images, accommodationContent, roomFacilities } = useSiteContent();
+  const roomSrc = accommodationContent.roomImageSrc || images.guestRoom.src;
+  const resolvedRoomSrc = useResolvedMediaSrc(roomSrc);
   const [showHotspots, setShowHotspots] = useState(true);
   const [activeHotspotId, setActiveHotspotId] = useState<string>('double-bed');
   const [activeTab, setActiveTab] = useState<AmenityCategory>('All');
@@ -223,15 +138,27 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [enquiryModalOpen, setEnquiryModalOpen] = useState(false);
 
+  const dynamicAmenities: RoomAmenityItem[] = useMemo(
+    () =>
+      roomFacilities.map((item, idx) => ({
+        id: `room-fac-${idx}-${item.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+        name: item.name,
+        note: item.note,
+        category: item.category || 'Essentials & Service',
+        icon: ICON_BY_NAME[item.iconName || ''] || Sparkles,
+      })),
+    [roomFacilities]
+  );
+
   const activeHotspot = useMemo(
     () => VISIBLE_ROOM_HOTSPOTS.find((h) => h.id === activeHotspotId) ?? VISIBLE_ROOM_HOTSPOTS[0],
     [activeHotspotId]
   );
 
   const filteredAmenities = useMemo(() => {
-    if (activeTab === 'All') return ALL_ROOM_AMENITIES;
-    return ALL_ROOM_AMENITIES.filter((item) => item.category === activeTab);
-  }, [activeTab]);
+    if (activeTab === 'All') return dynamicAmenities;
+    return dynamicAmenities.filter((item) => item.category === activeTab);
+  }, [activeTab, dynamicAmenities]);
 
   return (
     <div className="space-y-12">
@@ -246,7 +173,7 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
           >
             <div className="relative w-full aspect-[960/660] bg-[#16201D] overflow-hidden group">
               <img
-                src={resolvedRoomSrc || images.guestRoom.src}
+                src={resolvedRoomSrc || roomSrc}
                 alt={images.guestRoom.alt}
                 width={images.guestRoom.width}
                 height={images.guestRoom.height}
@@ -397,21 +324,20 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
           <div className="space-y-5">
             <div>
               <p className="font-accent italic text-lg text-[#8C7046]">
-                Primary Room Category · {hotelConfig.property.totalRooms} Rooms
+                {accommodationContent.badgeLabel || `Primary Room Category · ${hotelConfig.property.totalRooms} Rooms`}
               </p>
               <h2 className="font-display text-2xl sm:text-3xl text-[#202D29] mt-1 leading-tight">
-                {hotelConfig.property.roomCategory}
+                {accommodationContent.roomCategoryTitle || hotelConfig.property.roomCategory}
               </h2>
               <p className="text-xs text-[#6F7D70] mt-2 leading-relaxed">
-                Occupancy: {hotelConfig.property.standardOccupancy} · {hotelConfig.property.extraBedPolicy} · {hotelConfig.property.floors} elevator-served floors
+                {accommodationContent.occupancySummary ||
+                  `Occupancy: ${hotelConfig.property.standardOccupancy} · ${accommodationContent.extraBedNote || hotelConfig.property.extraBedPolicy} · ${hotelConfig.property.floors} elevator-served floors`}
               </p>
             </div>
 
             <p className="text-sm sm:text-base text-[#525852] leading-relaxed">
-              Designed for calm rest after travel or workdays in Anpara and Sonbhadra,
-              every guest room combines air conditioning, seasonal room heating, fresh
-              double bedding, attached hot-and-cold water bath facilities, television,
-              Wi-Fi, and direct room service.
+              {accommodationContent.roomDescription ||
+                'Designed for calm rest after travel or workdays in Anpara and Sonbhadra, every guest room combines air conditioning, seasonal room heating, fresh double bedding, attached hot-and-cold water bath facilities, television, Wi-Fi, and direct room service.'}
             </p>
 
             {/* Transparent Tariff & Timings */}
@@ -421,7 +347,7 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
                   Current Room Tariff
                 </span>
                 <span className="text-sm font-semibold text-[#202D29]">
-                  Enquire for Current Tariff
+                  {accommodationContent.tariffLabel || 'Enquire for Current Tariff'}
                 </span>
               </div>
               <div className="px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 tabular-nums">
@@ -489,7 +415,7 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
               onClick={() => setEnquiryModalOpen(true)}
               className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3.5 bg-[#202D29] text-[#FCFAF6] text-sm font-medium tracking-wide hover:bg-[#2F413B] transition-colors cursor-pointer group"
             >
-              <span>Enquire About This Room</span>
+              <span>{accommodationContent.primaryCtaLabel || 'Enquire About This Room'}</span>
               <ArrowRight className="w-4 h-4 text-[#D6BE96] transition-transform duration-150 group-hover:translate-x-1 shrink-0" />
             </motion.button>
 
@@ -514,12 +440,12 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 sm:gap-5 pb-5 sm:pb-6 border-b border-[#202D29]/12">
           <div>
             <p className="font-accent italic text-base sm:text-lg text-[#8C7046]">
-              Interactive Amenity Explorer
+              {accommodationContent.explorerKicker || 'Interactive Amenity Explorer'}
             </p>
             <h3 className="font-display sri-card-title sm:text-3xl text-[#202D29] mt-1">
               {compact
                 ? 'Included Inside Every Furnished AC Double Room'
-                : 'Complete In-Room Features & Provisions'}
+                : accommodationContent.explorerHeadline || 'Complete In-Room Features & Provisions'}
             </h3>
           </div>
 
@@ -532,8 +458,8 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
               const active = activeTab === tab;
               const count =
                 tab === 'All'
-                  ? ALL_ROOM_AMENITIES.length
-                  : ALL_ROOM_AMENITIES.filter((a) => a.category === tab).length;
+                  ? dynamicAmenities.length
+                  : dynamicAmenities.filter((a) => a.category === tab).length;
               return (
                 <button
                   key={tab}
@@ -671,7 +597,7 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
       {lightboxOpen && (
         <Suspense fallback={null}>
           <GalleryLightbox
-            items={[images.guestRoom]}
+            items={[{ ...images.guestRoom, src: roomSrc }]}
             activeIndex={0}
             onClose={() => setLightboxOpen(false)}
             onNavigate={() => {}}

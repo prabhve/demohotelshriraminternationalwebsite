@@ -41,10 +41,32 @@
         "googleMapsReviewsLabel": { "type": "string", "maxLength": 60 },
         "justdialRating": { "type": "string", "maxLength": 16 },
         "trustSectionVisible": { "type": "boolean" },
+        "enquiryAutoCloseEnabled": { "type": "boolean" },
+        "enquiryAutoCloseDays": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" },
         "updatedBy": { "type": "string", "maxLength": 128 }
       },
-      "required": ["name", "mobileDisplay", "email", "totalRooms", "updatedBy"]
+      "required": ["name", "mobileDisplay", "whatsappDigits", "landlineDisplay", "email", "addressFull", "totalRooms", "floors", "checkInTime", "checkOutTime", "updatedBy"]
+    },
+    "CmsPage": {
+      "title": "CmsPage",
+      "description": "Normalized CMS page inventory document linking route paths, page SEO metadata, publication status, and ordered section keys.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "maxLength": 64 },
+        "routePath": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 180 },
+        "seoTitle": { "type": "string", "maxLength": 180 },
+        "seoDescription": { "type": "string", "maxLength": 360 },
+        "sectionKeys": { "type": "array" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "publishedVersion": { "type": "number" },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "slug", "routePath", "title", "sectionKeys", "status", "updatedBy"]
     },
     "CmsSection": {
       "title": "CmsSection",
@@ -155,7 +177,7 @@
     },
     "PmsRoom": {
       "title": "PmsRoom",
-      "description": "Individual room inventory and live PMS housekeeping/occupancy/hold record for the 40 guest rooms.",
+      "description": "Individual room inventory and live PMS housekeeping/occupancy/hold record for the 40 guest rooms (room-101 to room-313).",
       "type": "object",
       "properties": {
         "roomNumber": { "type": "string", "maxLength": 16 },
@@ -176,9 +198,10 @@
     },
     "PmsBooking": {
       "title": "PmsBooking",
-      "description": "Transaction-protected hotel reservation, check-in/out stay, guest folio, payments ledger, and hold tracking.",
+      "description": "Transaction-protected hotel reservation and stay summary document synchronized atomically with room assignments, folios, payments, holds, and housekeeping.",
       "type": "object",
       "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "reference": { "type": "string", "maxLength": 40 },
         "bookingKind": { "type": "string", "enum": ["Room Stay", "Banquet Event", "Corporate Group"] },
         "bookingSource": { "type": "string", "enum": ["Website Enquiry", "Walk-In", "Phone / WhatsApp", "Corporate"] },
@@ -212,6 +235,10 @@
         "checkedInBy": { "type": "string", "maxLength": 128 },
         "checkedOutAt": { "type": "string", "maxLength": 40 },
         "checkedOutBy": { "type": "string", "maxLength": 128 },
+        "earlyCheckOut": { "type": "boolean" },
+        "earlyCheckOutReleasedRemaining": { "type": "boolean" },
+        "extendedFromCheckOutDate": { "type": "string", "maxLength": 20 },
+        "extensionHistory": { "type": "array" },
         "cancelledAt": { "type": "string", "maxLength": 40 },
         "cancelledBy": { "type": "string", "maxLength": 128 },
         "cancellationReason": { "type": "string", "maxLength": 300 },
@@ -221,6 +248,114 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["reference", "bookingKind", "guestName", "guestPhone", "checkInDate", "status", "createdBy"]
+    },
+    "PmsRoomAssignment": {
+      "title": "PmsRoomAssignment",
+      "description": "Normalized per-room stay assignment record (ID: asg-{bookingId}-{roomNumber}) enabling fast room occupancy queries and conflict prevention.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingReference": { "type": "string", "maxLength": 40 },
+        "roomNumber": { "type": "string", "maxLength": 16 },
+        "floor": { "type": "number" },
+        "guestName": { "type": "string", "maxLength": 120 },
+        "checkInDate": { "type": "string", "maxLength": 20 },
+        "checkOutDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["Reserved", "Checked In", "Checked Out", "Released"] },
+        "nightlyRate": { "type": "number" },
+        "assignedAt": { "type": "string", "maxLength": 40 },
+        "releasedAt": { "type": "string", "maxLength": 40 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "bookingId", "bookingReference", "roomNumber", "floor", "guestName", "checkInDate", "checkOutDate", "status", "updatedBy"]
+    },
+    "PmsGuestFolio": {
+      "title": "PmsGuestFolio",
+      "description": "Normalized guest folio billing ledger (ID: folio-{bookingId}) tracking room charges, extra charges, discounts, and settlement totals.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingReference": { "type": "string", "maxLength": 40 },
+        "guestName": { "type": "string", "maxLength": 120 },
+        "guestPhone": { "type": "string", "maxLength": 30 },
+        "roomNumbers": { "type": "array" },
+        "nights": { "type": "number" },
+        "nightlyRate": { "type": "number" },
+        "baseAmount": { "type": "number" },
+        "extraChargesAmount": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "balanceAmount": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["Unpaid", "Partial", "Paid"] },
+        "folioStatus": { "type": "string", "enum": ["Open", "Settled", "Void"] },
+        "extraCharges": { "type": "array" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "bookingId", "bookingReference", "guestName", "totalAmount", "paidAmount", "balanceAmount", "paymentStatus", "folioStatus", "updatedBy"]
+    },
+    "PmsPaymentRecord": {
+      "title": "PmsPaymentRecord",
+      "description": "Individual normalized payment receipt linked to a booking and guest folio (ID: pay-{bookingId}-{entryId}).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingReference": { "type": "string", "maxLength": 40 },
+        "folioId": { "type": "string", "maxLength": 128 },
+        "guestName": { "type": "string", "maxLength": 120 },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "enum": ["Cash", "UPI", "Card", "Bank Transfer", "Advance"] },
+        "note": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["Recorded", "Refunded", "Void"] },
+        "recordedBy": { "type": "string", "maxLength": 180 },
+        "recordedAt": { "type": "string", "maxLength": 40 },
+        "createdByUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "bookingId", "bookingReference", "folioId", "guestName", "amount", "method", "status", "recordedBy", "recordedAt", "createdByUid"]
+    },
+    "PmsReservationHold": {
+      "title": "PmsReservationHold",
+      "description": "Normalized room hold tracking record (ID: hold-{bookingId}) for temporary holds, expiry windows, extensions, and conversions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingReference": { "type": "string", "maxLength": 40 },
+        "guestName": { "type": "string", "maxLength": 120 },
+        "guestPhone": { "type": "string", "maxLength": 30 },
+        "roomNumbers": { "type": "array" },
+        "holdUntilDate": { "type": "string", "maxLength": 20 },
+        "holdUntilTime": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["Active", "Extended", "Converted", "Released", "Expired"] },
+        "notes": { "type": "string", "maxLength": 300 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "bookingId", "bookingReference", "guestName", "roomNumbers", "status", "updatedBy"]
+    },
+    "PmsHousekeepingRecord": {
+      "title": "PmsHousekeepingRecord",
+      "description": "Normalized room housekeeping state & inspection record (ID: hk-room-{roomNumber}) supporting housekeeping-tier updates without financial mutation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomNumber": { "type": "string", "maxLength": 16 },
+        "floor": { "type": "number" },
+        "roomStatus": { "type": "string", "enum": ["Available", "Occupied", "Reserved", "Housekeeping", "Maintenance"] },
+        "housekeepingStatus": { "type": "string", "enum": ["Clean", "Inspecting", "Needs Cleaning"] },
+        "assignedStaff": { "type": "string", "maxLength": 120 },
+        "lastCleanedAt": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "roomNumber", "floor", "roomStatus", "housekeepingStatus", "updatedBy"]
     },
     "EnquiryRecord": {
       "title": "EnquiryRecord",
@@ -267,6 +402,23 @@
         "diningVenue": { "type": "string", "maxLength": 100 },
         "cuisinePreference": { "type": "string", "maxLength": 80 },
         "specialRequests": { "type": "string", "maxLength": 1000 },
+        "workflowStatus": {
+          "type": "string",
+          "enum": ["new", "whatsapp_handoff", "contacted", "follow_up", "converted", "closed_manual", "closed_inactive", "rejected"]
+        },
+        "conversionStatus": { "type": "string", "enum": ["unconverted", "converted_to_pms_booking"] },
+        "isClosed": { "type": "boolean" },
+        "closedReason": {
+          "type": "string",
+          "enum": ["converted_to_booking", "manual_close", "inactivity_timeout", "rejected", "archived"]
+        },
+        "closedAt": { "type": "string", "maxLength": 40 },
+        "convertedBookingId": { "type": "string", "maxLength": 128 },
+        "convertedBookingReference": { "type": "string", "maxLength": 40 },
+        "convertedAt": { "type": "string", "maxLength": 40 },
+        "convertedBy": { "type": "string", "maxLength": 180 },
+        "keepOpen": { "type": "boolean" },
+        "lastActivityAt": { "type": "string", "format": "date-time" },
         "assignedStaff": { "type": "string", "maxLength": 120 },
         "followUpDate": { "type": "string", "maxLength": 20 },
         "linkedBookingId": { "type": "string", "maxLength": 128 },
@@ -308,6 +460,21 @@
       },
       "required": ["uid", "email", "role", "active", "updatedBy"]
     },
+    "StaffRoleDefinition": {
+      "title": "StaffRoleDefinition",
+      "description": "Canonical staff role capability matrix document (ID: owner, manager, reception, housekeeping, editor).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["owner", "manager", "reception", "housekeeping", "editor"] },
+        "label": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 300 },
+        "allowedTabs": { "type": "array" },
+        "permissions": { "type": "object" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "label", "allowedTabs", "permissions", "updatedBy"]
+    },
     "StaffAccount": {
       "title": "StaffAccount",
       "description": "Authorized hotel staff roster and assigned access tier.",
@@ -334,7 +501,7 @@
         "actorUid": { "type": "string", "maxLength": 128 },
         "actorRole": { "type": "string", "enum": ["owner", "manager", "reception", "housekeeping", "editor", "system"] },
         "action": { "type": "string", "maxLength": 80 },
-        "entityType": { "type": "string", "enum": ["booking", "room", "enquiry", "cms", "media", "event", "staff", "settings"] },
+        "entityType": { "type": "string", "enum": ["booking", "room", "enquiry", "cms", "media", "event", "staff", "settings", "database"] },
         "entityId": { "type": "string", "maxLength": 128 },
         "reference": { "type": "string", "maxLength": 64 },
         "oldSummary": { "type": "string", "maxLength": 500 },
@@ -346,9 +513,25 @@
     }
   },
   "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Verified UID-to-Role access control documents managed exclusively by Owner."
+    },
+    "/staff_roles/{roleId}": {
+      "schema": { "$ref": "#/entities/StaffRoleDefinition" },
+      "description": "Canonical RBAC role permissions matrix for owner, manager, reception, housekeeping, and editor."
+    },
+    "/staff_accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/StaffAccount" },
+      "description": "Authorized hotel staff roster managed exclusively by Owner."
+    },
     "/site_settings/{settingId}": {
       "schema": { "$ref": "#/entities/SiteSettings" },
       "description": "Hotel profile and global website configuration."
+    },
+    "/cms_pages/{pageId}": {
+      "schema": { "$ref": "#/entities/CmsPage" },
+      "description": "Normalized page registry mapping routes, SEO defaults, and modular CMS section keys."
     },
     "/cms_blocks/{blockId}": {
       "schema": { "$ref": "#/entities/CmsSection" },
@@ -374,33 +557,45 @@
       "schema": { "$ref": "#/entities/HotelEvent" },
       "description": "Hotel events, festive gatherings, and banquet promotions."
     },
+    "/enquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/EnquiryRecord" },
+      "description": "Publicly submitted enquiries stored before WhatsApp handoff and managed by hotel staff."
+    },
     "/pms_rooms/{roomId}": {
       "schema": { "$ref": "#/entities/PmsRoom" },
       "description": "40-room PMS inventory, occupancy, reservation hold, and housekeeping state."
     },
     "/pms_bookings/{bookingId}": {
       "schema": { "$ref": "#/entities/PmsBooking" },
-      "description": "PMS reservations, check-ins, check-outs, guest folios, and payment ledgers."
+      "description": "PMS reservations, check-ins, check-outs, guest folios, and payment summaries."
     },
-    "/enquiries/{enquiryId}": {
-      "schema": { "$ref": "#/entities/EnquiryRecord" },
-      "description": "Publicly submitted enquiries stored before WhatsApp handoff and managed by hotel staff."
+    "/pms_room_assignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/PmsRoomAssignment" },
+      "description": "Normalized per-room stay assignments synchronized with PMS bookings."
+    },
+    "/pms_folios/{folioId}": {
+      "schema": { "$ref": "#/entities/PmsGuestFolio" },
+      "description": "Normalized guest folio billing ledgers synchronized with PMS bookings and extra charges."
+    },
+    "/pms_payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PmsPaymentRecord" },
+      "description": "Normalized payment transaction receipts linked to guest folios and bookings."
+    },
+    "/pms_reservation_holds/{holdId}": {
+      "schema": { "$ref": "#/entities/PmsReservationHold" },
+      "description": "Normalized reservation hold lifecycle and expiry records."
+    },
+    "/pms_housekeeping/{taskId}": {
+      "schema": { "$ref": "#/entities/PmsHousekeepingRecord" },
+      "description": "Normalized room housekeeping status and cleaning/inspection logs."
     },
     "/monitoring_events/{eventId}": {
       "schema": { "$ref": "#/entities/MonitoringEvent" },
       "description": "Anonymous live website monitoring events (admin/staff reads only)."
     },
-    "/admins/{adminId}": {
-      "schema": { "$ref": "#/entities/AdminUser" },
-      "description": "Verified UID-to-Role access control documents managed exclusively by Owner."
-    },
-    "/staff_accounts/{accountId}": {
-      "schema": { "$ref": "#/entities/StaffAccount" },
-      "description": "Authorized hotel staff roster managed exclusively by Owner."
-    },
     "/audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
-      "description": "Immutable operational audit log for PMS, CMS, Enquiries, Media, and RBAC."
+      "description": "Immutable operational audit log for PMS, CMS, Enquiries, Media, Database, and RBAC."
     }
   }
 }

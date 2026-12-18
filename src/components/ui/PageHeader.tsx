@@ -4,6 +4,7 @@ import { ChevronRight } from 'lucide-react';
 import type { BreadcrumbItem } from '../../types/hotel';
 import { TextMaskReveal } from '../motion/TextMaskReveal';
 import { EditorialLine } from '../motion/EditorialLine';
+import { useEffectiveReducedMotion } from '../../hooks/useEffectiveReducedMotion';
 
 interface PageHeaderProps {
   kicker: string;
@@ -18,6 +19,7 @@ export function PageHeader({
   description,
   breadcrumbs,
 }: PageHeaderProps) {
+  const reduceMotion = useEffectiveReducedMotion();
   // Window scroll tracking prevents Motion target ref hydration errors across Suspense page mounts
   const { scrollY } = useScroll();
   const contentY = useTransform(scrollY, [0, 380], ['0%', '14%']);
@@ -34,8 +36,8 @@ export function PageHeader({
       />
 
       <motion.div
-        style={{ y: contentY, opacity: contentOpacity }}
-        className="relative z-10 sri-container will-change-transform"
+        style={reduceMotion ? undefined : { y: contentY, opacity: contentOpacity }}
+        className={`relative z-10 sri-container ${reduceMotion ? '' : 'will-change-transform'}`}
       >
         <motion.nav
           aria-label="Breadcrumb"

@@ -1,14 +1,21 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useSiteContent } from '../../context/SiteContentContext';
+import { useEffectiveReducedMotion } from '../../hooks/useEffectiveReducedMotion';
 
 const INTRO_STORAGE_KEY = 'sri_intro_seen_v1';
 
 export function IntroCurtain() {
   const { hotelConfig } = useSiteContent();
+  const reduceMotion = useEffectiveReducedMotion();
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
+    if (reduceMotion) {
+      setVisible(false);
+      return;
+    }
+
     try {
       if (window.sessionStorage.getItem(INTRO_STORAGE_KEY) === '1') {
         return;
@@ -35,7 +42,11 @@ export function IntroCurtain() {
       window.clearTimeout(dismissTimer);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, []);
+  }, [reduceMotion]);
+
+  if (reduceMotion) {
+    return null;
+  }
 
   return (
     <AnimatePresence>

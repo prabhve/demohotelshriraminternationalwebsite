@@ -76,16 +76,33 @@ const ALLOWED_VIDEO_TYPES = new Set([
   'video/quicktime',
 ]);
 
+export function validateMediaFile(file: File): { kind: 'image' | 'video' } {
+  const mime = (file.type || '').toLowerCase();
+  const isVideo = mime.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(file.name);
+  if (isVideo) {
+    if (!ALLOWED_VIDEO_TYPES.has(mime) && !/\.(mp4|webm|mov)$/i.test(file.name)) {
+      throw new Error(`Unsupported video format "${file.name}". Use MP4, WebM, or MOV.`);
+    }
+    if (file.size > 40 * 1024 * 1024) {
+      throw new Error(`Video "${file.name}" exceeds the 40 MB limit.`);
+    }
+    return { kind: 'video' };
+  }
+
+  if (!ALLOWED_IMAGE_TYPES.has(mime) && !mime.startsWith('image/')) {
+    throw new Error(`Unsupported file "${file.name}". Only JPEG, PNG, WebP, AVIF, MP4, WebM, or MOV files are allowed.`);
+  }
+  if (file.size > 20 * 1024 * 1024) {
+    throw new Error(`Image "${file.name}" exceeds the 20 MB limit.`);
+  }
+  return { kind: 'image' };
+}
+
 export async function compressLocalImageFile(
   file: File,
   maxDimension = 1600
 ): Promise<CompressedUploadResult> {
-  if (!ALLOWED_IMAGE_TYPES.has(file.type.toLowerCase()) && !file.type.startsWith('image/')) {
-    throw new Error('Only JPEG, PNG, WebP, or AVIF image files are supported.');
-  }
-  if (file.size > 20 * 1024 * 1024) {
-    throw new Error('Image file must be under 20 MB.');
-  }
+  validateMediaFile(file);
 
   const objectUrl = URL.createObjectURL(file);
   try {
@@ -336,39 +353,51 @@ export async function uploadMediaAsset(options: {
     }
   }
 
-  // 2. Server upload fallback (works on non-serverless Node host, reports ephemeral on Vercel)
-  if (adminBearerToken) {
-    try {
-      const resp = await fetch('/api/admin/upload', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminBearerToken}`,
-        },
-        body: JSON.stringify({
-          fileName: compressed.fileName,
-          dataUrl: compressed.dataUrl,
-        }),
-      });
-      const json = (await resp.json().catch(() => null)) as
-        | { ok?: boolean; url?: string; ephemeralFilesystem?: boolean; error?: string }
-        | null;
-      if (resp.ok && json?.ok && json.url) {
-        onProgress?.(100);
-        return {
-          src: json.url,
-          mediaType: 'image',
-          width: compressed.width,
-          height: compressed.height,
-          orientation: compressed.orientation,
-          byteSize: compressed.byteSize,
-          previewUrl: json.url,
-          storageTier: 'server_upload',
-        };
-      }
-    } catch {
-      // Fall through cleanly
+  // 2. Server upload fallback (works via HttpOnly session cookie or Bearer token; reports ephemeral on Vercel)
+  const effectiveBearer = adminBearerToken || '';
+
+  try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest',
+    };
+    if (effectiveBearer) {
+      headers.Authorization = `Bearer ${effectiveBearer}`;
     }
+
+    const resp = await fetch('/api/admin/upload', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify({
+        fileName: compressed.fileName,
+        dataUrl: compressed.dataUrl,
+      }),
+    });
+    const json = (await resp.json().catch(() => null)) as
+      | { ok?: boolean; url?: string; ephemeralFilesystem?: boolean; error?: string }
+      | null;
+    if (resp.status === 403) {
+      throw new Error(json?.error || 'Your staff role is not permitted to upload media.');
+    }
+    if (resp.ok && json?.ok && json.url) {
+      onProgress?.(100);
+      return {
+        src: json.url,
+        mediaType: 'image',
+        width: compressed.width,
+        height: compressed.height,
+        orientation: compressed.orientation,
+        byteSize: compressed.byteSize,
+        previewUrl: json.url,
+        storageTier: 'server_upload',
+      };
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('not permitted')) {
+      throw err;
+    }
+    // Fall through cleanly on network/transient server errors
   }
 
   // 3. Session preview fallback (warn caller honestly that Cloud Sign-In is needed for durable cross-device persistence)

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useSiteContent } from '../../context/SiteContentContext';
 import { useResolvedMediaSrc } from '../../hooks/useResolvedMediaSrc';
+import { useEffectiveReducedMotion } from '../../hooks/useEffectiveReducedMotion';
 import { fetchResolvedMediaSrc } from '../../services/mediaResolver';
 import { trackMonitoringEvent } from '../../services/monitoringService';
 import type { HeroSlideConfig } from '../../types/admin';
@@ -28,9 +29,11 @@ interface HomeHeroProps {
 function HeroSlideMedia({
   slide,
   isPrimary,
+  reduceMotion,
 }: {
   slide: HeroSlideConfig;
   isPrimary: boolean;
+  reduceMotion: boolean;
 }) {
   const resolvedSrc = useResolvedMediaSrc(slide.src);
   const effectiveSrc = resolvedSrc || slide.src;
@@ -39,9 +42,10 @@ function HeroSlideMedia({
     return (
       <video
         src={effectiveSrc}
-        autoPlay
+        autoPlay={!reduceMotion}
+        controls={reduceMotion}
         muted
-        loop
+        loop={!reduceMotion}
         playsInline
         preload="auto"
         style={{ objectPosition: slide.objectPosition || '50% 50%' }}
@@ -75,15 +79,16 @@ export function HomeHero({ onOpenBooking }: HomeHeroProps) {
     hotelConfig,
     buildQuickWhatsAppUrl,
   } = useSiteContent();
+  const reduceMotion = useEffectiveReducedMotion();
   const touchStartX = useRef<number | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [paused, setPaused] = useState(!heroSlideshow.autoPlay);
+  const [paused, setPaused] = useState(() => !heroSlideshow.autoPlay || reduceMotion);
   const [typedCount, setTypedCount] = useState(0);
   const [isDesktopParallax, setIsDesktopParallax] = useState(false);
 
   useEffect(() => {
-    setPaused(!heroSlideshow.autoPlay);
-  }, [heroSlideshow.autoPlay]);
+    setPaused(!heroSlideshow.autoPlay || reduceMotion);
+  }, [heroSlideshow.autoPlay, reduceMotion]);
 
   const heroSlides: HeroSlideConfig[] = useMemo(() => {
     const visibleConfigured = heroSlideshow.slides
@@ -137,11 +142,12 @@ export function HomeHero({ onOpenBooking }: HomeHeroProps) {
     return () => mq.removeEventListener?.('change', update);
   }, []);
 
+  const allowDesktopParallax = isDesktopParallax && !reduceMotion;
   const { scrollY } = useScroll();
   const bgParallaxY = useTransform(
     scrollY,
     [0, 850],
-    ['0%', isDesktopParallax ? '6%' : '0%']
+    ['0%', allowDesktopParallax ? '6%' : '0%']
   );
 
   const safeIndex = activeIndex % heroSlides.length;
@@ -179,13 +185,17 @@ export function HomeHero({ onOpenBooking }: HomeHeroProps) {
   }, [safeIndex, heroSlides]);
 
   useEffect(() => {
+    if (reduceMotion) {
+      setTypedCount(secondaryPhrase.length);
+      return;
+    }
     if (typedCount >= secondaryPhrase.length) return;
     const timer = window.setTimeout(
       () => setTypedCount((c) => c + 1),
       typedCount === 0 ? 380 : 34
     );
     return () => window.clearTimeout(timer);
-  }, [secondaryPhrase.length, typedCount]);
+  }, [reduceMotion, secondaryPhrase.length, typedCount]);
 
   const whatsappHeroHref = buildQuickWhatsAppUrl(
     `I would like to enquire about room availability and current tariff at ${hotelConfig.name}, ${hotelConfig.address.locality}.`
@@ -195,8 +205,14 @@ export function HomeHero({ onOpenBooking }: HomeHeroProps) {
   const primaryCtaPath = homeCopy.heroPrimaryCtaPath || '/accommodation';
   const secondaryCtaLabel = homeCopy.heroSecondaryCtaLabel || 'Book Your Stay';
 
-  const slideAnimation =
-    heroSlideshow.transition === 'slide'
+  const slideAnimation = reduceMotion
+    ? {
+        initial: { opacity: 0 },
+        animate: { opacity: 1 },
+        exit: { opacity: 0 },
+        transition: { duration: 0.24, ease: [0.22, 1, 0.36, 1] as const },
+      }
+    : heroSlideshow.transition === 'slide'
       ? {
           initial: { opacity: 0, x: 40 },
           animate: { opacity: 1, x: 0 },
@@ -239,9 +255,9 @@ export function HomeHero({ onOpenBooking }: HomeHeroProps) {
     >
       {/* Background Cinematic Slideshow */}
       <motion.div
-        style={isDesktopParallax ? { y: bgParallaxY } : undefined}
+        style={allowDesktopParallax ? { y: bgParallaxY } : undefined}
         className={
-          isDesktopParallax
+          allowDesktopParallax
             ? 'absolute inset-x-0 -top-[12%] -bottom-[12%] will-change-transform'
             : 'absolute inset-0'
         }
@@ -255,7 +271,11 @@ export function HomeHero({ onOpenBooking }: HomeHeroProps) {
             transition={slideAnimation.transition}
             className="absolute inset-0"
           >
-            <HeroSlideMedia slide={currentSlide} isPrimary={safeIndex === 0} />
+            <HeroSlideMedia
+              slide={currentSlide}
+              isPrimary={safeIndex === 0}
+              reduceMotion={reduceMotion}
+            />
           </motion.div>
         </AnimatePresence>
 
@@ -310,8 +330,8 @@ export function HomeHero({ onOpenBooking }: HomeHeroProps) {
               className="mt-3 sm:mt-3.5 font-accent italic text-lg min-[360px]:text-xl sm:text-2xl text-[#E7D4B3] min-h-[1.75rem]"
             >
               <span aria-hidden="true">
-                {secondaryPhrase.slice(0, typedCount)}
-                {typedCount < secondaryPhrase.length && (
+                {secondaryPhrase.slice(0, reduceMotion ? secondaryPhrase.length : typedCount)}
+                {!reduceMotion && typedCount < secondaryPhrase.length && (
                   <span className="inline-block w-[1.5px] h-4 sm:h-5 bg-[#A88A5C] ml-1 align-middle animate-pulse" />
                 )}
               </span>

@@ -1,11 +1,13 @@
 import 'dotenv/config';
 import express from 'express';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
 import { processEnquiryRequest } from './server/enquiryHandler.js';
 import { handleAdminAction } from './server/adminAuthHandler.js';
+import { handleCloseStaleEnquiriesCron } from './server/cronEnquiryHandler.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -15,12 +17,14 @@ const isProduction = process.env.NODE_ENV === 'production';
 
 async function createServer() {
   const app = express();
+  const httpServer = http.createServer(app);
   app.set('trust proxy', 1);
 
   // Baseline security headers
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=()');
     next();
   });
 
@@ -49,6 +53,15 @@ async function createServer() {
   app.post('/api/enquiries', handleEnquiry);
   app.post('/api/contact', handleEnquiry);
 
+  app.all('/api/cron/close-stale-enquiries', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const result = await handleCloseStaleEnquiriesCron({
+      method: req.method.toUpperCase(),
+      authHeader: req.headers.authorization,
+    });
+    res.status(result.statusCode).json(result.body);
+  });
+
   app.all('/api/admin/:action', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const clientIp =
@@ -57,19 +70,45 @@ async function createServer() {
         : undefined) ||
       req.ip ||
       'unknown';
+    const xForwardedProto =
+      typeof req.headers['x-forwarded-proto'] === 'string'
+        ? req.headers['x-forwarded-proto'].split(',')[0]?.trim().toLowerCase()
+        : '';
+    const isHttps = req.secure || xForwardedProto === 'https';
+
     const result = await handleAdminAction({
       action: req.params.action || '',
       method: req.method.toUpperCase(),
       body: req.body,
       authHeader: req.headers.authorization,
+      cookieHeader: req.headers.cookie,
+      origin: typeof req.headers.origin === 'string' ? req.headers.origin : undefined,
+      host:
+        (typeof req.headers['x-forwarded-host'] === 'string'
+          ? req.headers['x-forwarded-host']
+          : undefined) ||
+        (typeof req.headers.host === 'string' ? req.headers.host : undefined),
+      xRequestedWith:
+        typeof req.headers['x-requested-with'] === 'string'
+          ? req.headers['x-requested-with']
+          : undefined,
+      isHttps,
       clientIp,
     });
+    if (result.headers) {
+      for (const [k, v] of Object.entries(result.headers)) {
+        res.setHeader(k, v);
+      }
+    }
     res.status(result.statusCode).json(result.body);
   });
 
   if (!isProduction) {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: { server: httpServer },
+        ws: { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -100,7 +139,7 @@ async function createServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.info(`Hotel Shri Ram International server listening on port ${PORT}`);
   });
 }

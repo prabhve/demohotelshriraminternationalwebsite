@@ -72,7 +72,7 @@ function HotelPinWithWindow() {
 }
 
 export default function GoogleMapsJsView({ apiKey }: { apiKey: string }) {
-  const { hotelConfig } = useSiteContent();
+  const { hotelConfig, locationContent } = useSiteContent();
   const hotelPosition = {
     lat: hotelConfig.coordinates.lat,
     lng: hotelConfig.coordinates.lng,
@@ -89,7 +89,7 @@ export default function GoogleMapsJsView({ apiKey }: { apiKey: string }) {
         <GoogleMap
           mapId="DEMO_MAP_ID"
           defaultCenter={hotelPosition}
-          defaultZoom={16}
+          defaultZoom={locationContent.defaultZoom || 16}
           gestureHandling="cooperative"
           streetViewControl={false}
           mapTypeControl={true}

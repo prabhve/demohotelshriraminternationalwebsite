@@ -130,6 +130,19 @@ export const ROUTE_SEO: Record<string, PageSeoConfig> = {
     ],
     schemaType: 'FAQPage',
   },
+  '/events': {
+    path: '/events',
+    title: 'Events & Gatherings | Hotel Shri Ram International, Anpara',
+    description:
+      'Upcoming hotel events, banquet showcases, seasonal dining programs, and corporate gatherings at Hotel Shri Ram International, Anpara.',
+    ogImage: HOTEL_IMAGES.banquetHall.src,
+    ogImageAlt: HOTEL_IMAGES.banquetHall.alt,
+    breadcrumbs: [
+      { name: 'Home', path: '/' },
+      { name: 'Events', path: '/events' },
+    ],
+    schemaType: 'CollectionPage',
+  },
 };
 
 export function buildStructuredDataGraph(page: PageSeoConfig, origin: string) {

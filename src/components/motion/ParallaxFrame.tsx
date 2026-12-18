@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { motion, useMotionValue, useTransform } from 'motion/react';
+import { useEffectiveReducedMotion } from '../../hooks/useEffectiveReducedMotion';
 
 interface ParallaxFrameProps {
   children: ReactNode;
@@ -14,6 +15,7 @@ export function ParallaxFrame({
   offsetPx = 14,
   scaleRange = [1.02, 1.0],
 }: ParallaxFrameProps) {
+  const reduceMotion = useEffectiveReducedMotion();
   const containerRef = useRef<HTMLDivElement>(null);
   const progress = useMotionValue(0.5);
   const [enableParallax, setEnableParallax] = useState(false);
@@ -29,10 +31,11 @@ export function ParallaxFrame({
     return () => mq.removeEventListener?.('change', update);
   }, []);
 
-  const safeOffset = enableParallax ? Math.min(Math.abs(offsetPx), 14) : 0;
-  const bleedPx = enableParallax ? safeOffset + 14 : 0;
-  const edgeScale = enableParallax ? Math.max(1.02, scaleRange[0]) : 1;
-  const midScale = enableParallax ? Math.max(1.02, scaleRange[1]) : 1;
+  const activeParallax = enableParallax && !reduceMotion;
+  const safeOffset = activeParallax ? Math.min(Math.abs(offsetPx), 14) : 0;
+  const bleedPx = activeParallax ? safeOffset + 14 : 0;
+  const edgeScale = activeParallax ? Math.max(1.02, scaleRange[0]) : 1;
+  const midScale = activeParallax ? Math.max(1.02, scaleRange[1]) : 1;
 
   const y = useTransform(progress, [0, 1], [-safeOffset, safeOffset]);
   const scale = useTransform(
@@ -42,7 +45,7 @@ export function ParallaxFrame({
   );
 
   useEffect(() => {
-    if (!enableParallax) {
+    if (!activeParallax) {
       progress.set(0.5);
       return;
     }
@@ -76,9 +79,9 @@ export function ParallaxFrame({
       window.removeEventListener('resize', scheduleMeasure);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [enableParallax, progress]);
+  }, [activeParallax, progress]);
 
-  if (!enableParallax) {
+  if (!activeParallax) {
     return (
       <div ref={containerRef} className={`relative w-full overflow-hidden ${className}`}>
         <div className="w-full h-full">{children}</div>

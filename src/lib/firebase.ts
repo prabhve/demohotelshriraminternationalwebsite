@@ -89,6 +89,8 @@ export async function testFirestoreConnection(): Promise<boolean> {
   }
 }
 
-void testFirestoreConnection();
+if (typeof window !== 'undefined') {
+  void testFirestoreConnection();
+}
 
 export { signInWithPopup, signInWithEmailAndPassword, signOut };

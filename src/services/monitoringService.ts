@@ -93,10 +93,12 @@ export function formatEnquirySummary(payload: AnyEnquiryPayload): string {
 
   return [
     `Dates: ${payload.checkInDate} to ${payload.checkOutDate}`,
-    `Rooms: ${payload.numberOfRooms} (${payload.stayPurpose})`,
+    `Rooms: ${payload.numberOfRooms} × ${payload.roomPreference} (${payload.stayPurpose})`,
     `Guests: ${payload.adults} Adults, ${payload.children} Children`,
     extras ? `Extras: ${extras}` : '',
-    payload.specialRequests ? `Notes: ${payload.specialRequests}` : '',
+    payload.accessibilityRequirements ? `Accessibility: ${payload.accessibilityRequirements}` : '',
+    payload.specialRequests ? `Requests: ${payload.specialRequests}` : '',
+    payload.additionalNotes ? `Notes: ${payload.additionalNotes}` : '',
   ]
     .filter(Boolean)
     .join(' · ')
@@ -110,54 +112,63 @@ export async function recordPublicEnquiryToCloud(options: {
   sourcePage: string;
 }): Promise<boolean> {
   const { reference, handoffNonce, payload, sourcePage } = options;
-  try {
-    const safeId = reference.replace(/[^a-zA-Z0-9_-]/g, '') || makeDocId('enq');
-    const structuredFields: Record<string, unknown> = {};
+  const safeId = reference.replace(/[^a-zA-Z0-9_-]/g, '') || makeDocId('enq');
+  const structuredFields: Record<string, unknown> = {};
 
-    if (
-      payload.enquiryType === 'Room Reservation' ||
-      payload.enquiryType === 'Business / Corporate Stay' ||
-      payload.enquiryType === 'Family Stay' ||
-      payload.enquiryType === 'Group Stay'
-    ) {
-      structuredFields.checkInDate = payload.checkInDate.slice(0, 20);
-      structuredFields.checkOutDate = payload.checkOutDate.slice(0, 20);
-      structuredFields.numberOfRooms = payload.numberOfRooms;
-      structuredFields.adults = payload.adults;
-      structuredFields.children = payload.children;
-      structuredFields.stayPurpose = payload.stayPurpose.slice(0, 60);
-      structuredFields.earlyCheckIn = Boolean(payload.earlyCheckIn);
-      structuredFields.lateCheckOut = Boolean(payload.lateCheckOut);
-      structuredFields.extraBed = Boolean(payload.extraBed);
-      if (payload.specialRequests?.trim()) {
-        structuredFields.specialRequests = payload.specialRequests.trim().slice(0, 1000);
-      }
-    } else if (payload.enquiryType === 'Banquet & Events') {
-      structuredFields.eventType = payload.eventType.slice(0, 100);
-      structuredFields.eventDate = payload.eventDate.slice(0, 20);
-      structuredFields.expectedGuestCount = payload.expectedGuestCount.slice(0, 80);
-      if (payload.specialRequirements?.trim()) {
-        structuredFields.specialRequests = payload.specialRequirements.trim().slice(0, 1000);
-      }
-    } else if (payload.enquiryType === 'Dining Enquiry') {
-      structuredFields.diningVenue = payload.diningVenue.slice(0, 100);
-      if (payload.cuisinePreference?.trim()) {
-        structuredFields.cuisinePreference = payload.cuisinePreference.trim().slice(0, 80);
-      }
-      if (payload.guestCount?.trim()) {
-        structuredFields.expectedGuestCount = payload.guestCount.trim().slice(0, 80);
-      }
-      if (payload.preferredDate?.trim()) {
-        structuredFields.checkInDate = payload.preferredDate.trim().slice(0, 20);
-      }
-      structuredFields.specialRequests = payload.message.trim().slice(0, 1000);
-    } else if (payload.enquiryType === 'General Contact') {
-      if (payload.preferredDate?.trim()) {
-        structuredFields.checkInDate = payload.preferredDate.trim().slice(0, 20);
-      }
-      structuredFields.specialRequests = payload.message.trim().slice(0, 1000);
+  if (
+    payload.enquiryType === 'Room Reservation' ||
+    payload.enquiryType === 'Business / Corporate Stay' ||
+    payload.enquiryType === 'Family Stay' ||
+    payload.enquiryType === 'Group Stay'
+  ) {
+    structuredFields.checkInDate = payload.checkInDate.slice(0, 20);
+    structuredFields.checkOutDate = payload.checkOutDate.slice(0, 20);
+    structuredFields.numberOfRooms = payload.numberOfRooms;
+    structuredFields.adults = payload.adults;
+    structuredFields.children = payload.children;
+    structuredFields.stayPurpose = payload.stayPurpose.slice(0, 60);
+    structuredFields.earlyCheckIn = Boolean(payload.earlyCheckIn);
+    structuredFields.lateCheckOut = Boolean(payload.lateCheckOut);
+    structuredFields.extraBed = Boolean(payload.extraBed);
+    const combinedRequests = [
+      payload.accessibilityRequirements?.trim()
+        ? `Accessibility: ${payload.accessibilityRequirements.trim()}`
+        : '',
+      payload.specialRequests?.trim() ? payload.specialRequests.trim() : '',
+      payload.additionalNotes?.trim() ? `Notes: ${payload.additionalNotes.trim()}` : '',
+    ]
+      .filter(Boolean)
+      .join(' | ');
+    if (combinedRequests) {
+      structuredFields.specialRequests = combinedRequests.slice(0, 1000);
     }
+  } else if (payload.enquiryType === 'Banquet & Events') {
+    structuredFields.eventType = payload.eventType.slice(0, 100);
+    structuredFields.eventDate = payload.eventDate.slice(0, 20);
+    structuredFields.expectedGuestCount = payload.expectedGuestCount.slice(0, 80);
+    if (payload.specialRequirements?.trim()) {
+      structuredFields.specialRequests = payload.specialRequirements.trim().slice(0, 1000);
+    }
+  } else if (payload.enquiryType === 'Dining Enquiry') {
+    structuredFields.diningVenue = payload.diningVenue.slice(0, 100);
+    if (payload.cuisinePreference?.trim()) {
+      structuredFields.cuisinePreference = payload.cuisinePreference.trim().slice(0, 80);
+    }
+    if (payload.guestCount?.trim()) {
+      structuredFields.expectedGuestCount = payload.guestCount.trim().slice(0, 80);
+    }
+    if (payload.preferredDate?.trim()) {
+      structuredFields.checkInDate = payload.preferredDate.trim().slice(0, 20);
+    }
+    structuredFields.specialRequests = payload.message.trim().slice(0, 1000);
+  } else if (payload.enquiryType === 'General Contact') {
+    if (payload.preferredDate?.trim()) {
+      structuredFields.checkInDate = payload.preferredDate.trim().slice(0, 20);
+    }
+    structuredFields.specialRequests = payload.message.trim().slice(0, 1000);
+  }
 
+  try {
     await setDoc(doc(db, 'enquiries', safeId), {
       reference: reference.slice(0, 40),
       ...(payload.clientSubmissionId
@@ -171,13 +182,21 @@ export async function recordPublicEnquiryToCloud(options: {
       summary: formatEnquirySummary(payload),
       sourcePage: sourcePage.slice(0, 80) || '/',
       status: 'enquiry_received',
+      workflowStatus: 'new',
+      conversionStatus: 'unconverted',
+      isClosed: false,
+      keepOpen: false,
       whatsappHandoffStatus: 'not_initiated',
       ...structuredFields,
+      lastActivityAt: serverTimestamp(),
       createdAt: serverTimestamp(),
     });
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : 'Database write error';
+    throw new Error(
+      `Your enquiry could not be saved to hotel reception (${detail}). Your form details remain preserved—please retry or call reception.`
+    );
   }
 }
 
@@ -194,6 +213,8 @@ export async function markWhatsappHandoffInitiated(
       whatsappHandoffStatus: 'initiated',
       whatsappHandoffAt: serverTimestamp(),
       status: 'whatsapp_handoff_initiated',
+      workflowStatus: 'whatsapp_handoff',
+      lastActivityAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
     return true;

@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import Lenis from 'lenis';
+import { useEffectiveReducedMotion } from '../../hooks/useEffectiveReducedMotion';
 
 interface SmoothScrollProviderProps {
   children: ReactNode;
@@ -8,10 +9,11 @@ interface SmoothScrollProviderProps {
 
 export function SmoothScrollProvider({ children }: SmoothScrollProviderProps) {
   const { pathname, hash } = useLocation();
+  const reduceMotion = useEffectiveReducedMotion();
   const lenisRef = useRef<Lenis | null>(null);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || reduceMotion) return;
 
     // Keep native touch scrolling crisp on mobile/tablet; apply silky inertia on desktop pointer devices
     const isDesktopPointer = window.matchMedia?.('(pointer: fine)').matches ?? true;
@@ -70,30 +72,30 @@ export function SmoothScrollProvider({ children }: SmoothScrollProviderProps) {
       lenis.destroy();
       lenisRef.current = null;
     };
-  }, []);
+  }, [reduceMotion]);
 
-  // Reset scroll cleanly on route changes, or scroll smoothly to hash target if present
+  // Reset scroll cleanly on route changes, or scroll cleanly to hash target if present
   useEffect(() => {
     if (hash) {
       const timer = window.setTimeout(() => {
         const el = document.querySelector(hash);
         if (el instanceof HTMLElement) {
-          if (lenisRef.current) {
+          if (lenisRef.current && !reduceMotion) {
             lenisRef.current.scrollTo(el, { offset: -88, duration: 0.95 });
           } else {
-            el.scrollIntoView({ behavior: 'smooth' });
+            el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth' });
           }
         }
       }, 90);
       return () => window.clearTimeout(timer);
     }
 
-    if (lenisRef.current) {
+    if (lenisRef.current && !reduceMotion) {
       lenisRef.current.scrollTo(0, { immediate: true });
     } else {
       window.scrollTo({ top: 0, behavior: 'auto' });
     }
-  }, [pathname, hash]);
+  }, [pathname, hash, reduceMotion]);
 
   return <>{children}</>;
 }

@@ -56,11 +56,17 @@ export async function submitEnquiry(
     sourcePage: currentPath,
   });
 
+  if (!cloudPersisted) {
+    throw new Error(
+      'Unable to confirm database persistence for your enquiry. Please try again or call reception.'
+    );
+  }
+
   void trackMonitoringEvent('enquiry_submit', currentPath, enrichedPayload.enquiryType);
 
   return {
     ...data,
-    cloudPersisted,
+    cloudPersisted: true,
     handoffNonce,
   };
 }

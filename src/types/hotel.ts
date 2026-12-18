@@ -59,6 +59,8 @@ export interface RoomEnquiryPayload {
   earlyCheckIn?: boolean;
   lateCheckOut?: boolean;
   extraBed?: boolean;
+  accessibilityRequirements?: string;
+  additionalNotes?: string;
   specialRequests?: string;
   clientSubmissionId?: string;
   website?: string; // Honeypot field for spam protection
@@ -156,6 +158,9 @@ export interface PageSeoConfig {
   path: string;
   title: string;
   description: string;
+  canonicalUrl?: string;
+  ogTitle?: string;
+  ogDescription?: string;
   ogImage: string;
   ogImageAlt: string;
   breadcrumbs: BreadcrumbItem[];

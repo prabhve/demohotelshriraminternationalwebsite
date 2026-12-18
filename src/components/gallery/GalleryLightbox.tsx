@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronLeft, ChevronRight, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useResolvedMediaSrc } from '../../hooks/useResolvedMediaSrc';
+import { useEffectiveReducedMotion } from '../../hooks/useEffectiveReducedMotion';
 import type { HotelImageAsset } from '../../types/hotel';
 
 interface GalleryLightboxProps {
@@ -18,6 +19,7 @@ export function GalleryLightbox({
   onClose,
   onNavigate,
 }: GalleryLightboxProps) {
+  const reduceMotion = useEffectiveReducedMotion();
   const [zoomed, setZoomed] = useState(false);
   const touchStartX = useRef<number | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
@@ -139,7 +141,7 @@ export function GalleryLightbox({
                 <video
                   src={resolvedSrc || current.src}
                   controls
-                  autoPlay
+                  autoPlay={!reduceMotion}
                   playsInline
                   className="max-h-[58dvh] sm:max-h-[66dvh] w-auto max-w-full bg-black"
                 />

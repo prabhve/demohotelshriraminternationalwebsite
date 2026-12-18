@@ -21,7 +21,12 @@ import {
 } from 'lucide-react';
 import { auth, db } from '../../lib/firebase';
 import { recordAuditLog } from '../../services/auditService';
-import type { RolePermissions } from '../../utils/rbac';
+import { validateStaffAccountInput } from '../../services/dbValidation';
+import {
+  getRolePermissions,
+  VALID_STAFF_ROLES,
+  type RolePermissions,
+} from '../../utils/rbac';
 import type {
   AuditLogRecord,
   StaffAccountRecord,
@@ -33,6 +38,7 @@ interface StaffAuditTabProps {
   actorEmail: string;
   actorRole: StaffRole;
   permissions: RolePermissions;
+  mode?: 'staff' | 'audit';
 }
 
 interface AdminUidDoc {
@@ -65,10 +71,17 @@ export function StaffAuditTab({
   actorEmail,
   actorRole,
   permissions,
+  mode,
 }: StaffAuditTabProps) {
   const [subTab, setSubTab] = useState<'staff' | 'audit'>(
-    permissions.canManageStaff ? 'staff' : 'audit'
+    mode || (permissions.canManageStaff ? 'staff' : 'audit')
   );
+
+  useEffect(() => {
+    if (mode) {
+      setSubTab(mode);
+    }
+  }, [mode]);
 
   // Staff records & active UID role links
   const [staffAccounts, setStaffAccounts] = useState<StaffAccountRecord[]>([]);
@@ -173,20 +186,24 @@ export function StaffAuditTab({
     setSaving(true);
     try {
       const accountId = `staff-${cleanEmail.replace(/[^a-z0-9]/g, '-').slice(0, 64)}`;
-      await setDoc(doc(db, 'staff_accounts', accountId), {
-        id: accountId,
-        email: cleanEmail,
-        displayName: cleanName.slice(0, 120),
-        role: staffRole,
-        active: true,
-        notes: staffNotes.trim().slice(0, 300),
-        updatedBy: auth.currentUser.uid,
-        updatedAt: new Date().toISOString(),
-      });
+      const validatedAccount = validateStaffAccountInput(
+        {
+          id: accountId,
+          email: cleanEmail,
+          displayName: cleanName,
+          role: staffRole,
+          active: true,
+          notes: staffNotes.trim(),
+        },
+        auth.currentUser.uid
+      );
+      await setDoc(doc(db, 'staff_accounts', accountId), validatedAccount);
 
       if (cleanUid) {
         if (!/^[a-zA-Z0-9_-]{10,128}$/.test(cleanUid)) {
           setErrorMsg('Firebase UID format looks invalid. Directory entry saved without UID binding.');
+        } else if (cleanUid === auth.currentUser.uid && actorRole === 'owner' && staffRole !== 'owner') {
+          setErrorMsg('Owner cannot self-demote via UID link. Directory entry saved without UID change.');
         } else {
           await setDoc(doc(db, 'admins', cleanUid), {
             uid: cleanUid,
@@ -269,37 +286,39 @@ export function StaffAuditTab({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-2 border-b border-[#202D29]/12 pb-3">
-        {permissions.canManageStaff && (
-          <button
-            type="button"
-            onClick={() => setSubTab('staff')}
-            className={`min-h-[40px] px-4 py-2 text-xs font-medium inline-flex items-center gap-2 cursor-pointer ${
-              subTab === 'staff'
-                ? 'bg-[#202D29] text-[#FCFAF6]'
-                : 'bg-white border border-[#202D29]/15 text-[#202D29]'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            <span>Staff Roles &amp; Permissions</span>
-          </button>
-        )}
+      {!mode && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-[#202D29]/12 pb-3">
+          {permissions.canManageStaff && (
+            <button
+              type="button"
+              onClick={() => setSubTab('staff')}
+              className={`min-h-[40px] px-4 py-2 text-xs font-medium inline-flex items-center gap-2 cursor-pointer ${
+                subTab === 'staff'
+                  ? 'bg-[#202D29] text-[#FCFAF6]'
+                  : 'bg-white border border-[#202D29]/15 text-[#202D29]'
+              }`}
+            >
+              <Users className="w-4 h-4" />
+              <span>Staff Roles &amp; Permissions</span>
+            </button>
+          )}
 
-        {permissions.canViewAuditLogs && (
-          <button
-            type="button"
-            onClick={() => setSubTab('audit')}
-            className={`min-h-[40px] px-4 py-2 text-xs font-medium inline-flex items-center gap-2 cursor-pointer ${
-              subTab === 'audit'
-                ? 'bg-[#202D29] text-[#FCFAF6]'
-                : 'bg-white border border-[#202D29]/15 text-[#202D29]'
-            }`}
-          >
-            <History className="w-4 h-4" />
-            <span>Immutable Audit Trail ({auditLogs.length})</span>
-          </button>
-        )}
-      </div>
+          {permissions.canViewAuditLogs && (
+            <button
+              type="button"
+              onClick={() => setSubTab('audit')}
+              className={`min-h-[40px] px-4 py-2 text-xs font-medium inline-flex items-center gap-2 cursor-pointer ${
+                subTab === 'audit'
+                  ? 'bg-[#202D29] text-[#FCFAF6]'
+                  : 'bg-white border border-[#202D29]/15 text-[#202D29]'
+              }`}
+            >
+              <History className="w-4 h-4" />
+              <span>Immutable Audit Trail ({auditLogs.length})</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {errorMsg && (
         <div className="p-3 bg-red-50 border border-red-200 text-xs text-red-800">{errorMsg}</div>
@@ -505,6 +524,27 @@ export function StaffAuditTab({
                 </div>
               )}
             </div>
+
+            <div className="bg-white border border-[#202D29]/12 p-5 space-y-3">
+              <h2 className="font-display text-lg text-[#202D29] pb-2 border-b border-[#202D29]/10">
+                Enforced 5-Role Permission Matrix
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
+                {VALID_STAFF_ROLES.map((r) => {
+                  const p = getRolePermissions(r);
+                  return (
+                    <div key={r} className="p-3 bg-[#FCFAF6] border border-[#202D29]/10 space-y-1">
+                      <p className="font-semibold text-[#202D29]">
+                        {p.roleLabel} <span className="font-mono text-[#8C7046]">({r})</span>
+                      </p>
+                      <p className="text-[#525852]">
+                        Tabs: {p.allowedTabs.join(', ')}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -535,6 +575,7 @@ export function StaffAuditTab({
                 <option value="event">Events</option>
                 <option value="staff">Staff &amp; RBAC</option>
                 <option value="settings">Hotel Settings</option>
+                <option value="database">Database &amp; System</option>
               </select>
             </div>
           </div>

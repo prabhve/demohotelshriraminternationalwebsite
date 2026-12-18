@@ -18,6 +18,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -40,15 +41,27 @@ import { ROUTE_SEO } from '../data/seoMetadata';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { recordAuditLog } from '../services/auditService';
 import {
+  assertValidFirestoreId,
+  stripUndefinedDeep,
+  validateCmsSectionInput,
+  validateEventInput,
+  validateGalleryAssetInput,
+  validateSiteSettingsInput,
+} from '../services/dbValidation';
+import {
   buildQuickWhatsAppUrl as rawBuildQuickWhatsAppUrl,
   buildWhatsAppUrl as rawBuildWhatsAppUrl,
   setLiveWhatsAppDigits,
 } from '../utils/whatsapp';
 import type {
   AboutCopyContent,
+  AccommodationContent,
   BanquetCopyContent,
   BanquetFeatureItem,
   CmsRevisionRecord,
+  CmsSectionMeta,
+  ContactCopyContent,
+  DiningContent,
   DiningVenueItem,
   EditableSeoMap,
   EditableSiteSettings,
@@ -56,17 +69,21 @@ import type {
   ExternalTrustProfileItem,
   FacilityGroupItem,
   FaqItem,
+  FaqPageConfig,
   GalleryAssetRecord,
+  GalleryPageConfig,
   HeroSlideshowConfig,
   HomeCopyContent,
   HomeSectionConfig,
   ImageSlotKey,
   LandmarkItem,
+  LocationContent,
   PageCopyMap,
   QuickHighlightItem,
   RoomFacilityItem,
   StaffRole,
   StayPurposeItem,
+  TrustSectionConfig,
 } from '../types/admin';
 import { ADMIN_AUTHORIZED_EMAIL } from '../types/admin';
 
@@ -107,6 +124,8 @@ export const DEFAULT_SITE_SETTINGS: EditableSiteSettings = {
   googleMapsReviewsLabel: HOTEL_CONFIG.externalDirectoryMetrics.googleMaps.reviewsLabel,
   justdialRating: HOTEL_CONFIG.externalDirectoryMetrics.justdial.rating,
   trustSectionVisible: true,
+  enquiryAutoCloseEnabled: true,
+  enquiryAutoCloseDays: 3,
 };
 
 export const DEFAULT_HOME_COPY: HomeCopyContent = {
@@ -124,12 +143,45 @@ export const DEFAULT_HOME_COPY: HomeCopyContent = {
     'Positioned right beside Anpara Police Station at Auri More, Hotel Shri Ram International brings together 40 furnished air-conditioned guest rooms across three elevator-served floors, on-site multicuisine dining, Platinum Cafe, Hills Bar & Lounge, and an indoor air-conditioned banquet and conference hall.',
   introPara2:
     'Whether arriving by rail at Anpara Railway Station for regional power-project assignments, travelling along NH-75 with family, or gathering guests for a celebration, every essential stays seamlessly within reach under one roof.',
+  introImageSrc: '',
+  introImageCaption: 'Three-storey elevation at Auri More, Near Police Station',
+  roomExplorerKicker: 'Interactive Room Explorer',
+  roomExplorerHeadline: `Inspect Our ${HOTEL_CONFIG.property.roomCategory}`,
+  diningKicker: 'Culinary & Evening Spaces',
+  diningHeadline: 'Dining, Cafe & Indoor Lounge',
+  facilitiesKicker: 'Essential Property Amenities',
+  facilitiesHeadline: 'Facilities Built for Work & Family Stays',
+  facilitiesDescription:
+    'Three elevator-served floors backed by generator power, on-site vehicle parking, daily housekeeping, free Wi-Fi, and 24-hour front desk support.',
+  facilitiesCtaLabel: 'Explore All Facilities',
   banquetKicker: 'Gatherings & Conferences',
   banquetHeadline: 'Indoor Air-Conditioned Banquet & Conference Hall',
   banquetDescription:
     'Host family celebrations, receptions, community gatherings, and business meetings inside our air-conditioned hall featuring a raised stage, in-house catering coordination, generator power backup, and 40 guest rooms on-site for visiting attendees.',
+  banquetImageSrc: '',
+  banquetCtaLabel: 'Explore Banquet Hall',
+  banquetCtaPath: '/banquet',
+  galleryKicker: 'Property Showcase',
+  galleryHeadline: 'Inside Hotel Shri Ram International',
+  galleryDescription:
+    'Explore real photographs of our NH-75 hotel facade, covered arrival portico, furnished AC double rooms, Platinum Cafe, Hills Bar & Lounge, and banquet hall.',
+  galleryCtaLabel: 'Open Full Photo Gallery',
   locationKicker: 'Auri More · NH-75 Connectivity',
   locationHeadline: 'Easy to Reach in Anpara, Sonbhadra',
+  locationImageSrc: '',
+  faqKicker: 'Guest Information',
+  faqHeadline: 'Frequently Asked Questions',
+  faqDescription:
+    'Check-in timings, guest ID requirements, room inventory, extra bedding, parking, and banquet booking guidance before arrival.',
+  faqCtaLabel: 'View All FAQs',
+  footerCtaKicker: 'Direct Reception Assistance',
+  footerCtaHeadline: 'Planning a Stay or Event in Anpara?',
+  footerCtaDescription:
+    'Speak directly with reception for confirmed room availability, current tariffs, group accommodations, or indoor banquet hall enquiries.',
+  footerCtaPrimaryLabel: 'Send Enquiry Online',
+  footerCtaPrimaryPath: '/contact',
+  footerCtaSecondaryLabel: 'View Room Details',
+  footerCtaSecondaryPath: '/accommodation',
 };
 
 export const DEFAULT_ABOUT_COPY: AboutCopyContent = {
@@ -143,12 +195,29 @@ export const DEFAULT_ABOUT_COPY: AboutCopyContent = {
     'Located at Auri More, Near Police Station, NH-75 in Anpara, Sonbhadra, Hotel Shri Ram International serves individual travellers, corporate guests visiting regional power projects, families, and event hosts with dependable comfort and straightforward hospitality.',
   overviewPara2:
     'Our three-storey building houses 40 furnished air-conditioned double rooms linked by a guest elevator and backed by on-site generator power, daily housekeeping, Wi-Fi connectivity, laundry service, luggage storage assistance, travel assistance, and on-site vehicle parking.',
+  layout: 'image-left',
+  connectivityLayout: 'image-right',
+  primaryImageSrc: '',
+  primaryImageCaption: `Three-storey hotel facade and arrival portico facing ${HOTEL_CONFIG.address.corridor} at ${HOTEL_CONFIG.address.line1}.`,
+  secondaryImageSrc: '',
   highlight1Title: 'Three-Storey Convenience',
   highlight1Desc:
     '40 furnished AC double rooms spread across three floors with elevator access, bedside intercom support, and seasonal heating for winter stays.',
   highlight2Title: 'Integrated Dining & Events',
   highlight2Desc:
     'In-house multicuisine kitchen, ground-floor Platinum Cafe frontage, Hills Bar & Lounge, and an indoor air-conditioned banquet and conference hall with a raised stage.',
+  highlights: [
+    {
+      title: 'Three-Storey Convenience',
+      description:
+        '40 furnished AC double rooms spread across three floors with elevator access, bedside intercom support, and seasonal heating for winter stays.',
+    },
+    {
+      title: 'Integrated Dining & Events',
+      description:
+        'In-house multicuisine kitchen, ground-floor Platinum Cafe frontage, Hills Bar & Lounge, and an indoor air-conditioned banquet and conference hall with a raised stage.',
+    },
+  ],
   connectivityKicker: 'Direct Highway & Rail Access',
   connectivityHeadline: 'Easy Orientation for Visiting Guests',
   connectivityPara1:
@@ -164,6 +233,13 @@ export const DEFAULT_BANQUET_COPY: BanquetCopyContent = {
   sectionHeadline: 'Comfortable Indoor Venue on NH-75',
   sectionDescription:
     'Whether planning a formal family reception or a corporate briefing in Anpara, our indoor air-conditioned hall provides an organized venue with direct access from Auri More, on-site parking, and 40 guest rooms for visiting guests.',
+  bannerImageSrc: '',
+  bannerCaption:
+    'Indoor air-conditioned banquet and conference hall featuring a built-in raised stage at Hotel Shri Ram International.',
+  hallCapacityNote:
+    'Hall seating layouts, catering details, and applicable charges are shared directly by hotel management based on your event date and guest count.',
+  ctaLabel: 'Enquire for Your Event',
+  ctaPath: '#banquet-enquiry',
   occasions: [
     'Family celebrations & milestone dinners',
     'Wedding receptions & engagement ceremonies',
@@ -334,11 +410,176 @@ export const DEFAULT_HOME_SECTIONS: HomeSectionConfig[] = [
   { id: 'intro', label: 'Property Introduction', visible: true, order: 2 },
   { id: 'roomExplorer', label: 'Accommodation Explorer', visible: true, order: 3 },
   { id: 'dining', label: 'Dining & Lounge Preview', visible: true, order: 4 },
-  { id: 'banquet', label: 'Banquet & Events Preview', visible: true, order: 5 },
-  { id: 'events', label: 'Upcoming Events & Gatherings', visible: true, order: 6 },
-  { id: 'location', label: 'Location & Directions', visible: true, order: 7 },
-  { id: 'trust', label: 'Verified External Profiles', visible: true, order: 8 },
+  { id: 'facilities', label: 'Facilities Highlights', visible: true, order: 5 },
+  { id: 'banquet', label: 'Banquet & Events Preview', visible: true, order: 6 },
+  { id: 'gallery', label: 'Gallery Showcase Preview', visible: true, order: 7 },
+  { id: 'events', label: 'Upcoming Events & Gatherings', visible: true, order: 8 },
+  { id: 'location', label: 'Location & Directions', visible: true, order: 9 },
+  { id: 'faq', label: 'FAQ Quick Answers', visible: true, order: 10 },
+  { id: 'trust', label: 'Verified External Profiles', visible: true, order: 11 },
+  { id: 'footerCta', label: 'Reception CTA Banner', visible: true, order: 12 },
 ];
+
+export const DEFAULT_ACCOMMODATION_CONTENT: AccommodationContent = {
+  badgeLabel: `Primary Room Category · ${HOTEL_CONFIG.property.totalRooms} Rooms`,
+  roomCategoryTitle: HOTEL_CONFIG.property.roomCategory,
+  roomDescription:
+    'Designed for calm rest after travel or workdays in Anpara and Sonbhadra, every guest room combines air conditioning, seasonal room heating, fresh double bedding, attached hot-and-cold water bath facilities, television, Wi-Fi, and direct room service.',
+  occupancySummary: `Occupancy: ${HOTEL_CONFIG.property.standardOccupancy} · ${HOTEL_CONFIG.property.extraBedPolicy} · ${HOTEL_CONFIG.property.floors} elevator-served floors`,
+  extraBedNote: HOTEL_CONFIG.property.extraBedPolicy,
+  tariffLabel: 'Enquire for Current Tariff',
+  roomImageSrc: '',
+  primaryCtaLabel: 'Enquire About This Room',
+  primaryCtaPath: '/contact?type=room#enquiry-desk',
+  explorerKicker: 'Interactive Amenity Explorer',
+  explorerHeadline: 'Complete In-Room Features & Provisions',
+};
+
+export const DEFAULT_DINING_CONTENT: DiningContent = {
+  showcaseKicker: 'Three Distinct Culinary & Lounge Spaces',
+  showcaseHeadline: 'Explore On-Site Dining',
+  cuisineTitle: 'Freshly Cooked Multicuisine Meals & In-Room Dining',
+  cuisineSubtitle: '01. Hotel Kitchen & Dining Room',
+  cuisineDescription:
+    'Every dish is prepared fresh in our in-house kitchen for resident guests and visiting diners. Current daily menu options are shared directly by our dining desk.',
+  cuisines: [
+    {
+      name: 'North Indian Vegetarian',
+      note: 'Freshly prepared regional and classic vegetarian dishes served dine-in or via room service.',
+    },
+    {
+      name: 'North Indian Non-Vegetarian',
+      note: 'Traditional North Indian non-vegetarian preparations cooked to order in the hotel kitchen.',
+    },
+    {
+      name: 'Chinese Cuisine',
+      note: 'Popular savoury Indo-Chinese selections prepared for individual diners and family tables.',
+    },
+  ],
+  roomServiceBadge: 'Room Service Available',
+  roomServiceNote:
+    'For current menu selections, dietary requests, or group dining coordination, please send a direct dining enquiry to reception.',
+  enquiryKicker: 'Culinary Coordination',
+  enquiryHeadline: 'Menu & Group Dining Enquiry',
+  enquiryDescription:
+    'Planning a family dinner, group meal, Platinum Cafe visit, or lounge gathering? Send your venue and cuisine preferences directly to our team for current menu details and assistance.',
+};
+
+export const DEFAULT_GALLERY_CONFIG: GalleryPageConfig = {
+  visibleCategories: [
+    'Exterior',
+    'Guest Room',
+    'Platinum Cafe',
+    'Hills Bar & Lounge',
+    'Banquet',
+    'Property Facilities',
+  ],
+  showFeaturedFirst: true,
+  showMediaCount: true,
+};
+
+export const DEFAULT_LOCATION_CONTENT: LocationContent = {
+  lat: HOTEL_CONFIG.coordinates.lat,
+  lng: HOTEL_CONFIG.coordinates.lng,
+  gpsLabel: HOTEL_CONFIG.coordinates.label,
+  defaultZoom: 16,
+  mapTitle: `Interactive Google Map — ${HOTEL_CONFIG.name}, ${HOTEL_CONFIG.address.locality}`,
+  displayAddress: HOTEL_CONFIG.address.full,
+  googleMapsProfileUrl: HOTEL_CONFIG.externalLinks.googleMapsProfile,
+  googleMapsDirectionsUrl: HOTEL_CONFIG.externalLinks.googleMapsDirections,
+  transitCardTitle: 'Arriving by Train or Highway?',
+  transitCardDescription:
+    'Anpara Railway Station lies approximately 1 km from the hotel. Call reception in advance if you would like travel assistance or arrival coordination.',
+  arrivalWhatsappPrompt:
+    'Could you please share directions and arrival guidance to Hotel Shri Ram International at Auri More, NH-75, Anpara?',
+};
+
+export const DEFAULT_CONTACT_CONTENT: ContactCopyContent = {
+  formSectionKicker: 'Reception Enquiry Form',
+  formSectionTitle: 'Submit a Room, Dining, or Event Enquiry',
+  formIntro:
+    'Select the nature of your stay or event. Enquiries are stored securely in our reception desk system with an optional WhatsApp handoff.',
+  tariffNote: HOTEL_CONFIG.property.tariffNotice,
+  confirmationGuidance:
+    'Our reception desk responds directly by phone or WhatsApp during your preferred contact window.',
+};
+
+export const DEFAULT_FAQ_CONFIG: FaqPageConfig = {
+  visibleCategories: [
+    'Accommodation',
+    'Booking & Policies',
+    'Dining & Lounge',
+    'Banquet & Events',
+    'Location & Arrival',
+  ],
+  escalationTitle: 'Have Another Question?',
+  escalationDescription:
+    'Contact hotel reception directly for current room tariffs, group stay coordination, or banquet hall enquiries.',
+  escalationCtaLabel: 'Contact Reception',
+  escalationCtaPath: '/contact#enquiry-desk',
+};
+
+export const DEFAULT_TRUST_CONFIG: TrustSectionConfig = {
+  visible: true,
+  kicker: 'Independent Traveller Listings',
+  headline: 'Verified External Profiles',
+  description:
+    'Read current, independently hosted guest feedback directly on each platform. Ratings and guest reviews remain attributed solely to their respective live directories.',
+  googleMapsRating: HOTEL_CONFIG.externalDirectoryMetrics.googleMaps.rating,
+  googleMapsReviewsLabel: HOTEL_CONFIG.externalDirectoryMetrics.googleMaps.reviewsLabel,
+  justdialRating: HOTEL_CONFIG.externalDirectoryMetrics.justdial.rating,
+};
+
+export const DEFAULT_ROOM_FACILITIES: RoomFacilityItem[] = ROOM_FACILITIES.map((item, idx) => ({
+  ...item,
+  category:
+    idx <= 2 ? 'Sleep & Climate' : idx <= 5 ? 'Bath & Care' : 'Essentials & Service',
+  iconName:
+    idx === 0
+      ? 'BedDouble'
+      : idx === 1
+        ? 'Snowflake'
+        : idx === 2
+          ? 'Flame'
+          : idx === 3
+            ? 'Bath'
+            : idx === 4
+              ? 'Sparkles'
+              : idx === 5
+                ? 'Shirt'
+                : idx === 6
+                  ? 'Tv'
+                  : idx === 7
+                    ? 'PhoneCall'
+                    : idx === 8
+                      ? 'Droplets'
+                      : idx === 9
+                        ? 'Wifi'
+                        : 'UtensilsCrossed',
+}));
+
+export const DEFAULT_FACILITY_GROUPS: FacilityGroupItem[] = FACILITY_GROUPS.map((g, idx) => ({
+  ...g,
+  subtitle:
+    idx === 0
+      ? '40 Furnished AC Double Rooms Across Three Floors'
+      : idx === 1
+        ? 'Hospitality Spaces Under One Roof'
+        : idx === 2
+          ? 'Dependable Utilities Right on NH-75'
+          : 'Practical Local Support in Anpara',
+  iconName:
+    idx === 0 ? 'Snowflake' : idx === 1 ? 'UtensilsCrossed' : idx === 2 ? 'Building' : 'ConciergeBell',
+  imageSlot:
+    idx === 0
+      ? 'guestRoom'
+      : idx === 1
+        ? 'banquetHall'
+        : idx === 2
+          ? 'facadeBanner'
+          : 'gateEntrance',
+  visible: true,
+}));
 
 const SLOT_BY_ID: Record<string, ImageSlotKey> = {
   'facade-banner': 'facadeBanner',
@@ -372,6 +613,12 @@ export const DEFAULT_DINING_VENUES: DiningVenueItem[] = DINING_VENUES.map((v) =>
         ? 'hillsBarLounge'
         : null,
   placeholderNote: 'placeholderNote' in v ? v.placeholderNote : undefined,
+  ctaLabel:
+    v.id === 'platinum-cafe'
+      ? 'Enquire About Platinum Cafe'
+      : v.id === 'hills-bar-lounge'
+        ? 'Enquire About Lounge or Group Meals'
+        : 'Request Menu & Dining Enquiry',
   visible: true,
 }));
 
@@ -440,6 +687,13 @@ export interface SiteContentContextValue {
   homeCopy: HomeCopyContent;
   aboutCopy: AboutCopyContent;
   banquetCopy: BanquetCopyContent;
+  accommodationContent: AccommodationContent;
+  diningContent: DiningContent;
+  galleryConfig: GalleryPageConfig;
+  locationContent: LocationContent;
+  contactContent: ContactCopyContent;
+  faqConfig: FaqPageConfig;
+  trustConfig: TrustSectionConfig;
   pageCopy: PageCopyMap;
   quickHighlights: QuickHighlightItem[];
   roomFacilities: RoomFacilityItem[];
@@ -457,6 +711,8 @@ export interface SiteContentContextValue {
   draftBlocks: Record<string, unknown>;
   draftSectionKeys: string[];
   publishedBlocks: Record<string, unknown>;
+  cmsMeta: Record<string, CmsSectionMeta>;
+  settingsMeta: { updatedAt?: string; updatedBy?: string };
   revisions: CmsRevisionRecord[];
   isPreviewMode: boolean;
   canPreviewDrafts: boolean;
@@ -464,6 +720,7 @@ export interface SiteContentContextValue {
   cloudConnected: boolean;
   isOnline: boolean;
   lastSyncAt: string | null;
+  syncError: string | null;
   firebaseUser: User | null;
   staffRole: StaffRole | null;
   buildWhatsAppUrl: (message: string) => string;
@@ -475,6 +732,7 @@ export interface SiteContentContextValue {
   publishSection: (sectionKey: string, note?: string) => Promise<{ syncedToCloud: boolean }>;
   publishAllDrafts: (note?: string) => Promise<{ count: number }>;
   rollbackToRevision: (revision: CmsRevisionRecord) => Promise<{ syncedToCloud: boolean }>;
+  loadRevisionIntoDraft: (revision: CmsRevisionRecord) => Promise<{ syncedToCloud: boolean }>;
   saveGalleryAsset: (asset: GalleryAssetRecord) => Promise<{ syncedToCloud: boolean }>;
   reorderGalleryAssets: (orderedIds: string[]) => Promise<void>;
   removeGalleryAsset: (assetId: string) => Promise<{ syncedToCloud: boolean }>;
@@ -489,9 +747,16 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
   const [staffRole, setStaffRole] = useState<StaffRole | null>(null);
 
   const [cloudSettings, setCloudSettings] = useState<EditableSiteSettings | null>(null);
+  const [settingsMeta, setSettingsMeta] = useState<{ updatedAt?: string; updatedBy?: string }>({});
   const [publishedBlocks, setPublishedBlocks] = useState<Record<string, unknown>>({});
   const [blockVersions, setBlockVersions] = useState<Record<string, number>>({});
+  const [publishedMetaMap, setPublishedMetaMap] = useState<
+    Record<string, { version: number; publishedAt?: string; publishedBy?: string }>
+  >({});
   const [draftBlocks, setDraftBlocks] = useState<Record<string, unknown>>({});
+  const [draftMetaMap, setDraftMetaMap] = useState<
+    Record<string, { draftUpdatedAt?: string; draftUpdatedBy?: string }>
+  >({});
   const [revisions, setRevisions] = useState<CmsRevisionRecord[]>([]);
   const [cloudGallery, setCloudGallery] = useState<GalleryAssetRecord[] | null>(null);
   const [publishedEvents, setPublishedEvents] = useState<EventRecord[]>([]);
@@ -502,6 +767,7 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   const [isPreviewMode, setPreviewModeState] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -537,7 +803,7 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
         const snap = await getDoc(doc(db, 'admins', user.uid));
         if (snap.exists()) {
           const data = snap.data() as { role?: StaffRole; active?: boolean };
-          if (data.active && data.role) {
+          if (data.active && data.role && user.emailVerified) {
             setStaffRole(data.role);
             return;
           }
@@ -559,9 +825,19 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
 
   // Sync live Firestore public CMS state (site_settings, cms_blocks, gallery_assets, published events)
   useEffect(() => {
+    const parseIso = (rawTs: unknown): string | undefined => {
+      if (!rawTs) return undefined;
+      if (typeof rawTs === 'string') return rawTs;
+      if (typeof rawTs === 'object' && rawTs !== null && 'toDate' in rawTs) {
+        return (rawTs as { toDate: () => Date }).toDate().toISOString();
+      }
+      return undefined;
+    };
+
     const markSync = () => {
       setCloudConnected(true);
       setLastSyncAt(new Date().toISOString());
+      setSyncError(null);
     };
 
     const unsubSettings = onSnapshot(
@@ -569,11 +845,17 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
       (snap) => {
         markSync();
         if (snap.exists()) {
-          setCloudSettings(snap.data() as EditableSiteSettings);
+          const data = snap.data() as EditableSiteSettings & { updatedAt?: unknown };
+          setCloudSettings(data);
+          setSettingsMeta({
+            updatedAt: parseIso(data.updatedAt),
+            updatedBy: data.updatedBy,
+          });
         }
       },
-      () => {
+      (err) => {
         setCloudConnected(false);
+        setSyncError(err.message || 'Live settings sync interrupted.');
       }
     );
 
@@ -583,22 +865,32 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
         markSync();
         const map: Record<string, unknown> = {};
         const vers: Record<string, number> = {};
+        const meta: Record<string, { version: number; publishedAt?: string; publishedBy?: string }> = {};
         snap.forEach((docSnap) => {
           const data = docSnap.data() as {
             sectionKey?: string;
             payload?: unknown;
             version?: number;
+            updatedAt?: unknown;
+            updatedBy?: string;
           };
           if (data.sectionKey && data.payload !== undefined) {
             map[data.sectionKey] = data.payload;
-            vers[data.sectionKey] = data.version || 1;
+            const version = data.version || 1;
+            vers[data.sectionKey] = version;
+            meta[data.sectionKey] = {
+              version,
+              publishedAt: parseIso(data.updatedAt),
+              publishedBy: data.updatedBy,
+            };
           }
         });
         setPublishedBlocks(map);
         setBlockVersions(vers);
+        setPublishedMetaMap(meta);
       },
-      () => {
-        // Retain defaults safely
+      (err) => {
+        setSyncError(err.message || 'Live CMS block sync interrupted.');
       }
     );
 
@@ -615,8 +907,8 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
           setCloudGallery(list);
         }
       },
-      () => {
-        // Retain defaults safely
+      (err) => {
+        setSyncError(err.message || 'Live media gallery sync interrupted.');
       }
     );
 
@@ -648,24 +940,47 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!canManageCms) {
       setDraftBlocks({});
+      setDraftMetaMap({});
       setRevisions([]);
       setStaffEvents([]);
       return;
     }
 
+    const parseIso = (rawTs: unknown): string | undefined => {
+      if (!rawTs) return undefined;
+      if (typeof rawTs === 'string') return rawTs;
+      if (typeof rawTs === 'object' && rawTs !== null && 'toDate' in rawTs) {
+        return (rawTs as { toDate: () => Date }).toDate().toISOString();
+      }
+      return undefined;
+    };
+
     const unsubDrafts = onSnapshot(
       query(collection(db, 'cms_drafts'), limit(50)),
       (snap) => {
         const map: Record<string, unknown> = {};
+        const dMeta: Record<string, { draftUpdatedAt?: string; draftUpdatedBy?: string }> = {};
         snap.forEach((docSnap) => {
-          const data = docSnap.data() as { sectionKey?: string; payload?: unknown };
+          const data = docSnap.data() as {
+            sectionKey?: string;
+            payload?: unknown;
+            updatedAt?: unknown;
+            updatedBy?: string;
+          };
           if (data.sectionKey && data.payload !== undefined) {
             map[data.sectionKey] = data.payload;
+            dMeta[data.sectionKey] = {
+              draftUpdatedAt: parseIso(data.updatedAt),
+              draftUpdatedBy: data.updatedBy,
+            };
           }
         });
         setDraftBlocks(map);
+        setDraftMetaMap(dMeta);
       },
-      () => {}
+      (err) => {
+        setSyncError(err.message || 'Unable to sync CMS drafts.');
+      }
     );
 
     const unsubRevs = onSnapshot(
@@ -694,7 +1009,9 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
         list.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
         setRevisions(list);
       },
-      () => {}
+      (err) => {
+        setSyncError(err.message || 'Unable to sync CMS revision history.');
+      }
     );
 
     const unsubAllEvents = onSnapshot(
@@ -707,7 +1024,9 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
         list.sort((a, b) => (b.eventDate || '').localeCompare(a.eventDate || ''));
         setStaffEvents(list);
       },
-      () => {}
+      (err) => {
+        setSyncError(err.message || 'Unable to sync Events list.');
+      }
     );
 
     return () => {
@@ -754,6 +1073,40 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
     setLiveWhatsAppDigits(settings.whatsappDigits);
   }, [settings.whatsappDigits]);
 
+  const locationContent: LocationContent = useMemo(
+    () => ({
+      ...DEFAULT_LOCATION_CONTENT,
+      ...(unwrapBlockPayload<Partial<LocationContent>>(activeBlocks.locationContent, false) || {}),
+    }),
+    [activeBlocks.locationContent]
+  );
+
+  const trustConfig: TrustSectionConfig = useMemo(() => {
+    const raw = unwrapBlockPayload<Partial<TrustSectionConfig>>(activeBlocks.trustConfig, false) || {};
+    return {
+      ...DEFAULT_TRUST_CONFIG,
+      visible:
+        typeof raw.visible === 'boolean'
+          ? raw.visible
+          : settings.trustSectionVisible ?? DEFAULT_TRUST_CONFIG.visible,
+      googleMapsRating: raw.googleMapsRating || settings.googleMapsRating || DEFAULT_TRUST_CONFIG.googleMapsRating,
+      googleMapsReviewsLabel:
+        raw.googleMapsReviewsLabel ||
+        settings.googleMapsReviewsLabel ||
+        DEFAULT_TRUST_CONFIG.googleMapsReviewsLabel,
+      justdialRating: raw.justdialRating || settings.justdialRating || DEFAULT_TRUST_CONFIG.justdialRating,
+      ...(raw.kicker ? { kicker: raw.kicker } : {}),
+      ...(raw.headline ? { headline: raw.headline } : {}),
+      ...(raw.description ? { description: raw.description } : {}),
+    };
+  }, [
+    activeBlocks.trustConfig,
+    settings.googleMapsRating,
+    settings.googleMapsReviewsLabel,
+    settings.justdialRating,
+    settings.trustSectionVisible,
+  ]);
+
   const hotelConfig = useMemo(() => {
     const mobileDigits = settings.mobileDisplay.replace(/[^\d]/g, '') || '919598614567';
     const landlineDigits = settings.landlineDisplay.replace(/[^\d]/g, '');
@@ -777,9 +1130,14 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
         state: settings.addressState,
         postalCode: settings.addressPostalCode,
         country: HOTEL_CONFIG.address.country,
-        full: settings.addressFull,
+        full: locationContent.displayAddress || settings.addressFull,
       },
-      coordinates: HOTEL_CONFIG.coordinates,
+      coordinates: {
+        ...HOTEL_CONFIG.coordinates,
+        lat: locationContent.lat || HOTEL_CONFIG.coordinates.lat,
+        lng: locationContent.lng || HOTEL_CONFIG.coordinates.lng,
+        label: locationContent.gpsLabel || HOTEL_CONFIG.coordinates.label,
+      },
       contact: {
         mobileDisplay: settings.mobileDisplay,
         mobileHref: `tel:+${mobileDigits}`,
@@ -802,21 +1160,26 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
         parkingAndSecurity: settings.parkingAndSecurity,
         tariffNotice: settings.tariffNotice,
       },
-      externalLinks: HOTEL_CONFIG.externalLinks,
+      externalLinks: {
+        ...HOTEL_CONFIG.externalLinks,
+        googleMapsProfile: locationContent.googleMapsProfileUrl || HOTEL_CONFIG.externalLinks.googleMapsProfile,
+        googleMapsDirections:
+          locationContent.googleMapsDirectionsUrl || HOTEL_CONFIG.externalLinks.googleMapsDirections,
+      },
       externalDirectoryMetrics: {
         googleMaps: {
-          rating: settings.googleMapsRating,
+          rating: trustConfig.googleMapsRating,
           scale: '5',
-          reviewsLabel: settings.googleMapsReviewsLabel,
+          reviewsLabel: trustConfig.googleMapsReviewsLabel,
         },
         justdial: {
-          rating: settings.justdialRating,
+          rating: trustConfig.justdialRating,
           scale: '5',
           reviewsLabel: HOTEL_CONFIG.externalDirectoryMetrics.justdial.reviewsLabel,
         },
       },
     };
-  }, [settings]);
+  }, [locationContent, settings, trustConfig]);
 
   const allGalleryAssets: GalleryAssetRecord[] = useMemo(() => {
     if (cloudGallery && cloudGallery.length > 0) return cloudGallery;
@@ -897,6 +1260,46 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
     [activeBlocks.banquetCopy]
   );
 
+  const accommodationContent: AccommodationContent = useMemo(
+    () => ({
+      ...DEFAULT_ACCOMMODATION_CONTENT,
+      ...(unwrapBlockPayload<Partial<AccommodationContent>>(activeBlocks.accommodationContent, false) || {}),
+    }),
+    [activeBlocks.accommodationContent]
+  );
+
+  const diningContent: DiningContent = useMemo(
+    () => ({
+      ...DEFAULT_DINING_CONTENT,
+      ...(unwrapBlockPayload<Partial<DiningContent>>(activeBlocks.diningContent, false) || {}),
+    }),
+    [activeBlocks.diningContent]
+  );
+
+  const galleryConfig: GalleryPageConfig = useMemo(
+    () => ({
+      ...DEFAULT_GALLERY_CONFIG,
+      ...(unwrapBlockPayload<Partial<GalleryPageConfig>>(activeBlocks.galleryConfig, false) || {}),
+    }),
+    [activeBlocks.galleryConfig]
+  );
+
+  const contactContent: ContactCopyContent = useMemo(
+    () => ({
+      ...DEFAULT_CONTACT_CONTENT,
+      ...(unwrapBlockPayload<Partial<ContactCopyContent>>(activeBlocks.contactContent, false) || {}),
+    }),
+    [activeBlocks.contactContent]
+  );
+
+  const faqConfig: FaqPageConfig = useMemo(
+    () => ({
+      ...DEFAULT_FAQ_CONFIG,
+      ...(unwrapBlockPayload<Partial<FaqPageConfig>>(activeBlocks.faqConfig, false) || {}),
+    }),
+    [activeBlocks.faqConfig]
+  );
+
   const pageCopy: PageCopyMap = useMemo(() => {
     const raw = unwrapBlockPayload<Partial<PageCopyMap>>(activeBlocks.pageCopy, false) || {};
     return {
@@ -916,7 +1319,7 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
   );
 
   const roomFacilities = useMemo(
-    () => unwrapBlockPayload<RoomFacilityItem[]>(activeBlocks.roomFacilities, true) || ROOM_FACILITIES,
+    () => unwrapBlockPayload<RoomFacilityItem[]>(activeBlocks.roomFacilities, true) || DEFAULT_ROOM_FACILITIES,
     [activeBlocks.roomFacilities]
   );
 
@@ -941,7 +1344,7 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
   );
 
   const facilityGroups = useMemo(
-    () => unwrapBlockPayload<FacilityGroupItem[]>(activeBlocks.facilityGroups, true) || FACILITY_GROUPS,
+    () => unwrapBlockPayload<FacilityGroupItem[]>(activeBlocks.facilityGroups, true) || DEFAULT_FACILITY_GROUPS,
     [activeBlocks.facilityGroups]
   );
 
@@ -972,51 +1375,69 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
 
   const draftSectionKeys = useMemo(() => Object.keys(draftBlocks), [draftBlocks]);
 
+  const cmsMeta = useMemo(() => {
+    const allKeys = new Set([
+      ...Object.keys(publishedMetaMap),
+      ...Object.keys(draftMetaMap),
+    ]);
+    const out: Record<string, CmsSectionMeta> = {};
+    for (const key of allKeys) {
+      const pub = publishedMetaMap[key];
+      const dft = draftMetaMap[key];
+      out[key] = {
+        sectionKey: key,
+        version: pub?.version || 0,
+        hasDraftChanges: Boolean(draftBlocks[key] !== undefined),
+        publishedAt: pub?.publishedAt,
+        publishedBy: pub?.publishedBy,
+        draftUpdatedAt: dft?.draftUpdatedAt,
+        draftUpdatedBy: dft?.draftUpdatedBy,
+      };
+    }
+    return out;
+  }, [draftBlocks, draftMetaMap, publishedMetaMap]);
+
   const events = useMemo(() => {
     if (canManageCms && staffEvents.length > 0) return staffEvents;
     return publishedEvents;
   }, [canManageCms, publishedEvents, staffEvents]);
-
-  const stripUndefinedDeep = <V,>(value: V): V => {
-    if (Array.isArray(value)) {
-      return value.map((item) => stripUndefinedDeep(item)) as unknown as V;
-    }
-    if (
-      value !== null &&
-      typeof value === 'object' &&
-      Object.getPrototypeOf(value) === Object.prototype
-    ) {
-      const out: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-        if (v !== undefined) {
-          out[k] = stripUndefinedDeep(v);
-        }
-      }
-      return out as V;
-    }
-    return value;
-  };
 
   const saveSiteSettings = useCallback(
     async (next: EditableSiteSettings): Promise<{ syncedToCloud: boolean }> => {
       if (!auth.currentUser) {
         throw new Error('Sign in with Google Admin account to save hotel settings.');
       }
-      const cleanPayload = stripUndefinedDeep<EditableSiteSettings>({
-        ...next,
-        updatedBy: auth.currentUser.uid,
-      });
+      if (staffRole !== 'owner' && staffRole !== 'manager' && staffRole !== 'editor') {
+        throw new Error('Your staff role is not permitted to update website settings.');
+      }
+      const cleanPayload = validateSiteSettingsInput(next, auth.currentUser.uid);
       try {
-        await setDoc(doc(db, 'site_settings', 'hotelProfile'), {
-          ...cleanPayload,
-          updatedAt: serverTimestamp(),
-        });
+        if (staffRole === 'owner') {
+          await setDoc(doc(db, 'site_settings', 'hotelProfile'), {
+            ...cleanPayload,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await updateDoc(doc(db, 'site_settings', 'hotelProfile'), {
+            announcementBanner: cleanPayload.announcementBanner,
+            announcementEnabled: cleanPayload.announcementEnabled,
+            trustSectionVisible: cleanPayload.trustSectionVisible,
+            tagline: cleanPayload.tagline,
+            subtitle: cleanPayload.subtitle,
+            brandLogo: cleanPayload.brandLogo,
+            updatedBy: cleanPayload.updatedBy,
+            updatedAt: serverTimestamp(),
+          });
+        }
         await recordAuditLog({
-          action: 'settings_update',
+          action: staffRole === 'owner' ? 'settings_update' : 'cms_banner_settings_update',
           entityType: 'settings',
           entityId: 'hotelProfile',
-          newSummary: `Updated hotel settings (${next.name}, Tariff INR ${next.defaultRoomTariff})`,
-          actorRole: staffRole || 'owner',
+          newSummary:
+            staffRole === 'owner'
+              ? `Updated hotel settings (${cleanPayload.name}, Tariff INR ${cleanPayload.defaultRoomTariff})`
+              : `Updated announcement banner / display toggles (${cleanPayload.announcementEnabled ? 'Banner ON' : 'Banner OFF'})`,
+          actorRole: staffRole,
         });
         return { syncedToCloud: true };
       } catch (error) {
@@ -1031,36 +1452,45 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
       if (!auth.currentUser) {
         throw new Error('Sign in with Google Admin account to save CMS drafts.');
       }
-      const mapPayload = stripUndefinedDeep(Array.isArray(payload) ? { items: payload } : payload);
+      const actor = auth.currentUser.email || auth.currentUser.uid;
+      const validated = validateCmsSectionInput(sectionKey, payload, actor);
       try {
-        await setDoc(doc(db, 'cms_drafts', sectionKey), {
-          sectionKey,
-          payload: mapPayload,
-          updatedBy: auth.currentUser.uid,
+        await setDoc(doc(db, 'cms_drafts', validated.sectionKey), {
+          sectionKey: validated.sectionKey,
+          payload: validated.payload,
+          updatedBy: validated.updatedBy,
           updatedAt: serverTimestamp(),
+        });
+        await recordAuditLog({
+          action: 'cms_save_draft',
+          entityType: 'cms',
+          entityId: validated.sectionKey,
+          newSummary: `Saved CMS draft for ${validated.sectionKey}`,
+          actorRole: staffRole || 'owner',
         });
         return { syncedToCloud: true };
       } catch (error) {
         handleFirestoreError(error, OperationType.WRITE, `cms_drafts/${sectionKey}`);
       }
     },
-    []
+    [staffRole]
   );
 
   const discardDraftSection = useCallback(
     async (sectionKey: string): Promise<void> => {
       if (!auth.currentUser) return;
+      const cleanKey = assertValidFirestoreId(sectionKey, 'CMS sectionKey');
       try {
-        await deleteDoc(doc(db, 'cms_drafts', sectionKey));
+        await deleteDoc(doc(db, 'cms_drafts', cleanKey));
         await recordAuditLog({
           action: 'cms_discard_draft',
           entityType: 'cms',
-          entityId: sectionKey,
-          newSummary: `Discarded unpublished draft for ${sectionKey}`,
+          entityId: cleanKey,
+          newSummary: `Discarded unpublished draft for ${cleanKey}`,
           actorRole: staffRole || 'owner',
         });
       } catch (error) {
-        handleFirestoreError(error, OperationType.DELETE, `cms_drafts/${sectionKey}`);
+        handleFirestoreError(error, OperationType.DELETE, `cms_drafts/${cleanKey}`);
       }
     },
     [staffRole]
@@ -1075,37 +1505,41 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
       if (!auth.currentUser) {
         throw new Error('Sign in with Google Admin account to publish CMS changes.');
       }
-      const mapPayload = stripUndefinedDeep(
-        (Array.isArray(payload) ? { items: payload } : payload) as Record<string, unknown>
-      );
+      const actor = auth.currentUser.email || auth.currentUser.uid;
       const nextVersion = (blockVersions[sectionKey] || 0) + 1;
-      const revId = `${sectionKey}-v${nextVersion}-${Date.now()}`;
+      const validated = validateCmsSectionInput(
+        sectionKey,
+        payload,
+        actor,
+        nextVersion
+      );
+      const revId = `${validated.sectionKey}-v${nextVersion}-${Date.now()}`;
       try {
         const batch = writeBatch(db);
-        batch.set(doc(db, 'cms_blocks', sectionKey), {
-          sectionKey,
-          payload: mapPayload,
+        batch.set(doc(db, 'cms_blocks', validated.sectionKey), {
+          sectionKey: validated.sectionKey,
+          payload: validated.payload,
           version: nextVersion,
-          updatedBy: auth.currentUser.uid,
+          updatedBy: validated.updatedBy,
           updatedAt: serverTimestamp(),
         });
         batch.set(doc(db, 'cms_revisions', revId), {
-          sectionKey,
+          sectionKey: validated.sectionKey,
           version: nextVersion,
-          payload: mapPayload,
-          publishedBy: auth.currentUser.email || auth.currentUser.uid,
+          payload: validated.payload,
+          publishedBy: actor,
           publishedAt: serverTimestamp(),
-          note: (options?.note || `Published ${sectionKey} v${nextVersion}`).slice(0, 240),
+          note: (options?.note || `Published ${validated.sectionKey} v${nextVersion}`).slice(0, 240),
         });
-        batch.delete(doc(db, 'cms_drafts', sectionKey));
+        batch.delete(doc(db, 'cms_drafts', validated.sectionKey));
         await batch.commit();
 
         await recordAuditLog({
           action: 'cms_publish',
           entityType: 'cms',
-          entityId: sectionKey,
+          entityId: validated.sectionKey,
           reference: `v${nextVersion}`,
-          newSummary: options?.note || `Published CMS section ${sectionKey} (v${nextVersion})`,
+          newSummary: options?.note || `Published CMS section ${validated.sectionKey} (v${nextVersion})`,
           actorRole: staffRole || 'owner',
         });
 
@@ -1136,32 +1570,33 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
       const entries = Object.entries(draftBlocks);
       if (entries.length === 0) return { count: 0 };
 
+      const actor = auth.currentUser.email || auth.currentUser.uid;
       const batch = writeBatch(db);
       for (const [sectionKey, draftPayload] of entries) {
-        const mapPayload = stripUndefinedDeep(
-          (Array.isArray(draftPayload) ? { items: draftPayload } : draftPayload) as Record<
-            string,
-            unknown
-          >
-        );
         const nextVersion = (blockVersions[sectionKey] || 0) + 1;
-        const revId = `${sectionKey}-v${nextVersion}-${Date.now()}`;
-        batch.set(doc(db, 'cms_blocks', sectionKey), {
+        const validated = validateCmsSectionInput(
           sectionKey,
-          payload: mapPayload,
+          draftPayload,
+          actor,
+          nextVersion
+        );
+        const revId = `${validated.sectionKey}-v${nextVersion}-${Date.now()}`;
+        batch.set(doc(db, 'cms_blocks', validated.sectionKey), {
+          sectionKey: validated.sectionKey,
+          payload: validated.payload,
           version: nextVersion,
-          updatedBy: auth.currentUser.uid,
+          updatedBy: validated.updatedBy,
           updatedAt: serverTimestamp(),
         });
         batch.set(doc(db, 'cms_revisions', revId), {
-          sectionKey,
+          sectionKey: validated.sectionKey,
           version: nextVersion,
-          payload: mapPayload,
-          publishedBy: auth.currentUser.email || auth.currentUser.uid,
+          payload: validated.payload,
+          publishedBy: actor,
           publishedAt: serverTimestamp(),
-          note: (note || `Batch publish ${sectionKey} v${nextVersion}`).slice(0, 240),
+          note: (note || `Batch publish ${validated.sectionKey} v${nextVersion}`).slice(0, 240),
         });
-        batch.delete(doc(db, 'cms_drafts', sectionKey));
+        batch.delete(doc(db, 'cms_drafts', validated.sectionKey));
       }
       await batch.commit();
 
@@ -1185,6 +1620,22 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
       });
     },
     [saveCmsSection]
+  );
+
+  const loadRevisionIntoDraft = useCallback(
+    async (revision: CmsRevisionRecord): Promise<{ syncedToCloud: boolean }> => {
+      const res = await saveDraftSection(revision.sectionKey, revision.payload);
+      await recordAuditLog({
+        action: 'cms_revision_to_draft',
+        entityType: 'cms',
+        entityId: revision.sectionKey,
+        reference: `v${revision.version}`,
+        newSummary: `Loaded revision v${revision.version} of ${revision.sectionKey} into draft`,
+        actorRole: staffRole || 'owner',
+      });
+      return res;
+    },
+    [saveDraftSection, staffRole]
   );
 
   const saveGalleryAsset = useCallback(
@@ -1214,34 +1665,12 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
           }
         }
 
-        const cleanDoc: Record<string, unknown> = {
-          id: asset.id,
-          mediaType: asset.mediaType || 'image',
-          src: asset.src,
-          slotKey: asset.slotKey,
-          alt: asset.alt,
-          title: asset.title,
-          caption: asset.caption,
-          category: asset.category,
-          width: asset.width,
-          height: asset.height,
-          orientation: asset.orientation,
-          sortOrder: asset.sortOrder,
-          visible: asset.visible,
-          updatedBy: auth.currentUser.uid,
-          updatedAt: serverTimestamp(),
-        };
-        if (asset.mediaId) cleanDoc.mediaId = asset.mediaId;
-        if (asset.storagePath) cleanDoc.storagePath = asset.storagePath;
-        if (asset.libraryCategory) cleanDoc.libraryCategory = asset.libraryCategory;
-        if (asset.assignedPage) cleanDoc.assignedPage = asset.assignedPage;
-        if (asset.assignedSection) cleanDoc.assignedSection = asset.assignedSection;
-        if (asset.description) cleanDoc.description = asset.description;
-        if (typeof asset.byteSize === 'number') cleanDoc.byteSize = asset.byteSize;
-        if (typeof asset.durationSec === 'number') cleanDoc.durationSec = asset.durationSec;
-        if (typeof asset.featured === 'boolean') cleanDoc.featured = asset.featured;
+        const cleanDoc = validateGalleryAssetInput(asset, auth.currentUser.uid);
 
-        batch.set(doc(db, 'gallery_assets', asset.id), cleanDoc);
+        batch.set(doc(db, 'gallery_assets', asset.id), {
+          ...cleanDoc,
+          updatedAt: serverTimestamp(),
+        });
         await batch.commit();
 
         await recordAuditLog({
@@ -1268,12 +1697,11 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
       orderedIds.forEach((id, idx) => {
         const asset = map.get(id);
         if (!asset) return;
+        const clean = validateGalleryAssetInput({ ...asset, sortOrder: idx }, auth.currentUser!.uid);
         batch.set(
           doc(db, 'gallery_assets', asset.id),
           {
-            ...asset,
-            sortOrder: idx,
-            updatedBy: auth.currentUser!.uid,
+            ...clean,
             updatedAt: serverTimestamp(),
           },
           { merge: true }
@@ -1296,18 +1724,19 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
       if (!auth.currentUser) {
         throw new Error('Sign in with Google Admin account to remove media assets.');
       }
+      const cleanId = assertValidFirestoreId(assetId, 'GalleryAsset');
       try {
-        await deleteDoc(doc(db, 'gallery_assets', assetId));
+        await deleteDoc(doc(db, 'gallery_assets', cleanId));
         await recordAuditLog({
           action: 'media_delete',
           entityType: 'media',
-          entityId: assetId,
-          newSummary: `Deleted gallery asset ${assetId}`,
+          entityId: cleanId,
+          newSummary: `Deleted gallery asset ${cleanId}`,
           actorRole: staffRole || 'owner',
         });
         return { syncedToCloud: true };
       } catch (error) {
-        handleFirestoreError(error, OperationType.DELETE, `gallery_assets/${assetId}`);
+        handleFirestoreError(error, OperationType.DELETE, `gallery_assets/${cleanId}`);
       }
     },
     [staffRole]
@@ -1318,41 +1747,16 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
       if (!auth.currentUser) {
         throw new Error('Sign in with Google Admin account to save events.');
       }
-      const cleanEvent: Record<string, unknown> = {
-        id: event.id,
-        slug: event.slug,
-        title: event.title,
-        description: event.description || '',
-        eventDate: event.eventDate || '',
-        eventTime: event.eventTime || '',
-        location: event.location || '',
-        category: event.category || 'Celebration',
-        bannerImage: event.bannerImage || '',
-        galleryImages: event.galleryImages || [],
-        ctaLabel: event.ctaLabel || 'Enquire for This Event',
-        ctaPath: event.ctaPath || '/banquet',
-        status: event.status,
-        placements: event.placements || ['events_listing'],
-        updatedBy: auth.currentUser.uid,
-        updatedAt: new Date().toISOString(),
-        createdAt: event.createdAt || new Date().toISOString(),
-      };
-      if (event.videoUrl) cleanEvent.videoUrl = event.videoUrl;
-      if (event.expectedGuestCount) cleanEvent.expectedGuestCount = event.expectedGuestCount;
-      if (event.requirements) cleanEvent.requirements = event.requirements;
-      if (event.publishStartAt) cleanEvent.publishStartAt = event.publishStartAt;
-      if (event.publishEndAt) cleanEvent.publishEndAt = event.publishEndAt;
-      if (event.seoTitle) cleanEvent.seoTitle = event.seoTitle;
-      if (event.seoDescription) cleanEvent.seoDescription = event.seoDescription;
+      const cleanEvent = validateEventInput(event, auth.currentUser.uid);
 
       try {
-        await setDoc(doc(db, 'events', event.id), cleanEvent);
+        await setDoc(doc(db, 'events', String(cleanEvent.id)), cleanEvent);
         await recordAuditLog({
           action: 'event_save',
           entityType: 'event',
-          entityId: event.id,
-          reference: event.slug,
-          newSummary: `${event.title} (${event.status})`,
+          entityId: String(cleanEvent.id),
+          reference: String(cleanEvent.slug),
+          newSummary: `${cleanEvent.title} (${cleanEvent.status})`,
           actorRole: staffRole || 'owner',
         });
         return { syncedToCloud: true };
@@ -1406,6 +1810,13 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
     homeCopy,
     aboutCopy,
     banquetCopy,
+    accommodationContent,
+    diningContent,
+    galleryConfig,
+    locationContent,
+    contactContent,
+    faqConfig,
+    trustConfig,
     pageCopy,
     quickHighlights,
     roomFacilities,
@@ -1423,6 +1834,8 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
     draftBlocks,
     draftSectionKeys,
     publishedBlocks,
+    cmsMeta,
+    settingsMeta,
     revisions,
     isPreviewMode: effectivePreview,
     canPreviewDrafts,
@@ -1430,6 +1843,7 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
     cloudConnected,
     isOnline,
     lastSyncAt,
+    syncError,
     firebaseUser,
     staffRole,
     buildWhatsAppUrl,
@@ -1441,6 +1855,7 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
     publishSection,
     publishAllDrafts,
     rollbackToRevision,
+    loadRevisionIntoDraft,
     saveGalleryAsset,
     reorderGalleryAssets,
     removeGalleryAsset,

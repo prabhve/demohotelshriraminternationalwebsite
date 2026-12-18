@@ -10,7 +10,7 @@ import { RoomEnquiryForm } from '../components/forms';
 import { TiltCard } from '../components/interactions/TiltCard';
 
 export default function AccommodationPage() {
-  const { hotelConfig, stayPurposes, pageCopy, routeSeo } = useSiteContent();
+  const { hotelConfig, accommodationContent, stayPurposes, pageCopy, routeSeo } = useSiteContent();
   const [selectedPurpose, setSelectedPurpose] = useState<StayPurpose>('Individual Stay');
 
   const handleSelectPurpose = (purpose: StayPurpose) => {
@@ -133,7 +133,7 @@ export default function AccommodationPage() {
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[#6F7D70]">Applicable Tariff</span>
                   <span className="font-medium text-[#202D29] text-right">
-                    Confirmed by reception
+                    {accommodationContent.tariffLabel || 'Confirmed by reception'}
                   </span>
                 </div>
               </div>

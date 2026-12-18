@@ -20,7 +20,7 @@ const VALID_PURPOSES: StayPurpose[] = [
 ];
 
 export default function ContactPage() {
-  const { hotelConfig, pageCopy, routeSeo } = useSiteContent();
+  const { hotelConfig, contactContent, pageCopy, routeSeo } = useSiteContent();
   const [searchParams] = useSearchParams();
 
   const initialFormProps = useMemo(() => {
@@ -158,11 +158,40 @@ export default function ContactPage() {
                     </p>
                   </div>
                 </StaggerItem>
+                {(contactContent.tariffNote || contactContent.confirmationGuidance) && (
+                  <StaggerItem className="pt-4 border-t border-[#202D29]/10 space-y-1.5 text-xs text-[#525852]">
+                    {contactContent.tariffNote && (
+                      <p className="font-medium text-[#202D29]">{contactContent.tariffNote}</p>
+                    )}
+                    {contactContent.confirmationGuidance && (
+                      <p className="leading-relaxed">{contactContent.confirmationGuidance}</p>
+                    )}
+                  </StaggerItem>
+                )}
               </StaggerGroup>
             </Reveal>
 
             {/* Right: Reusable Enquiry System */}
-            <Reveal className="lg:col-span-8" delay={0.08}>
+            <Reveal className="lg:col-span-8 space-y-4" delay={0.08}>
+              {(contactContent.formSectionTitle || contactContent.formIntro) && (
+                <div className="bg-[#F2EEE5]/70 border border-[#202D29]/12 px-5 py-4">
+                  {contactContent.formSectionKicker && (
+                    <p className="text-[11px] uppercase tracking-[0.14em] font-medium text-[#8C7046]">
+                      {contactContent.formSectionKicker}
+                    </p>
+                  )}
+                  {contactContent.formSectionTitle && (
+                    <h3 className="font-display text-lg sm:text-xl text-[#202D29] mt-0.5">
+                      {contactContent.formSectionTitle}
+                    </h3>
+                  )}
+                  {contactContent.formIntro && (
+                    <p className="text-xs sm:text-sm text-[#525852] mt-1 leading-relaxed">
+                      {contactContent.formIntro}
+                    </p>
+                  )}
+                </div>
+              )}
               <UnifiedEnquiryForm {...initialFormProps} />
             </Reveal>
           </div>

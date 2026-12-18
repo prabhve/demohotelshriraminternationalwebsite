@@ -21,12 +21,13 @@ import { StaggerGroup, StaggerItem } from '../components/motion/StaggerGroup';
 import { TiltCard } from '../components/interactions/TiltCard';
 
 export default function LocationPage() {
-  const { hotelConfig, nearbyLandmarks, pageCopy, buildQuickWhatsAppUrl, routeSeo } =
+  const { hotelConfig, locationContent, nearbyLandmarks, pageCopy, buildQuickWhatsAppUrl, routeSeo } =
     useSiteContent();
   const [addressCopied, setAddressCopied] = useState(false);
 
   const directionsWhatsAppHref = buildQuickWhatsAppUrl(
-    'Could you please share directions and arrival guidance to Hotel Shri Ram International at Auri More, NH-75, Anpara?'
+    locationContent.arrivalWhatsappPrompt ||
+      'Could you please share directions and arrival guidance to Hotel Shri Ram International at Auri More, NH-75, Anpara?'
   );
 
   const handleCopyAddress = async () => {
@@ -229,12 +230,11 @@ export default function LocationPage() {
                       strokeWidth={1.5}
                     />
                     <h3 className="font-display text-lg sm:text-xl text-[#FCFAF6]">
-                      Arriving by Train or Highway?
+                      {locationContent.transitCardTitle || 'Arriving by Train or Highway?'}
                     </h3>
                     <p className="text-sm text-[#FCFAF6]/80 mt-2.5 leading-relaxed">
-                      Anpara Railway Station lies approximately 1 km from the hotel. Call
-                      reception in advance if you would like travel assistance or arrival
-                      coordination.
+                      {locationContent.transitCardDescription ||
+                        'Anpara Railway Station lies approximately 1 km from the hotel. Call reception in advance if you would like travel assistance or arrival coordination.'}
                     </p>
                   </div>
                   <a

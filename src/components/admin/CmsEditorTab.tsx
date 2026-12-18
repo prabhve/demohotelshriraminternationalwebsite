@@ -1,68 +1,203 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ArrowDown,
-  ArrowUp,
+  AlertTriangle,
   CheckCircle2,
+  Clock,
+  ExternalLink,
   Eye,
   History,
-  Plus,
   RotateCcw,
   Save,
   Send,
-  Trash2,
+  ShieldAlert,
   Undo2,
+  X,
 } from 'lucide-react';
 import { useSiteContent } from '../../context/SiteContentContext';
+import { CMS_NAV_ITEMS, type CmsPageSlug } from '../../utils/adminRoutes';
+import type { RolePermissions } from '../../utils/rbac';
 import type {
   AboutCopyContent,
+  AccommodationContent,
   BanquetCopyContent,
+  BanquetFeatureItem,
   CmsRevisionRecord,
+  ContactCopyContent,
+  DiningContent,
   DiningVenueItem,
   EditableSeoMap,
   EditableSiteSettings,
   ExternalTrustProfileItem,
   FacilityGroupItem,
   FaqItem,
-  HeroSlideConfig,
+  FaqPageConfig,
+  GalleryPageConfig,
   HeroSlideshowConfig,
   HomeCopyContent,
   HomeSectionConfig,
   LandmarkItem,
+  LocationContent,
   PageCopyMap,
   QuickHighlightItem,
   RoomFacilityItem,
+  StayPurposeItem,
+  TrustSectionConfig,
 } from '../../types/admin';
+import {
+  AboutCmsEditor,
+  BanquetCmsEditor,
+  HomeCmsEditor,
+} from './cms/HomeAboutBanquetEditors';
+import {
+  AccommodationCmsEditor,
+  DiningCmsEditor,
+  FacilitiesCmsEditor,
+  VenueCmsEditor,
+} from './cms/RoomsDiningFacilitiesEditors';
+import {
+  ContactCmsEditor,
+  FaqCmsEditor,
+  GalleryCmsEditor,
+  GlobalSettingsCmsEditor,
+  LocationCmsEditor,
+  ReviewsTrustCmsEditor,
+  SeoCmsEditor,
+} from './cms/PagesTrustSeoEditors';
 
-type CmsModuleKey =
-  | 'settings'
-  | 'heroSlideshow'
-  | 'homeSections'
-  | 'homeCopy'
-  | 'aboutCopy'
-  | 'banquetCopy'
-  | 'pageCopy'
-  | 'diningVenues'
-  | 'facilities'
-  | 'landmarks_highlights'
-  | 'faq_trust'
-  | 'routeSeo';
+interface CmsEditorTabProps {
+  permissions: RolePermissions;
+  activePageSlug?: CmsPageSlug;
+  onSelectPageSlug?: (slug: CmsPageSlug) => void;
+}
 
-const CMS_MODULES: { key: CmsModuleKey; label: string; sectionKey?: string }[] = [
-  { key: 'settings', label: 'Hotel Profile, Contacts & Banner' },
-  { key: 'heroSlideshow', label: 'Hero Slideshow (Photos & Videos)', sectionKey: 'heroSlideshow' },
-  { key: 'homeSections', label: 'Homepage Section Order & Visibility', sectionKey: 'homeSections' },
-  { key: 'homeCopy', label: 'Homepage Headlines & CTAs', sectionKey: 'homeCopy' },
-  { key: 'aboutCopy', label: 'About Page Copy', sectionKey: 'aboutCopy' },
-  { key: 'banquetCopy', label: 'Banquet Hall Copy & Occasions', sectionKey: 'banquetCopy' },
-  { key: 'pageCopy', label: 'All Subpages Headers & CTAs', sectionKey: 'pageCopy' },
-  { key: 'diningVenues', label: 'Dining Venues & Lounges', sectionKey: 'diningVenues' },
-  { key: 'facilities', label: 'Room & Property Facilities', sectionKey: 'facilityGroups' },
-  { key: 'landmarks_highlights', label: 'Landmarks & Highlights', sectionKey: 'nearbyLandmarks' },
-  { key: 'faq_trust', label: 'FAQs & Review Profiles', sectionKey: 'faqItems' },
-  { key: 'routeSeo', label: 'SEO Titles & Meta Tags', sectionKey: 'routeSeo' },
-];
+export const CMS_PAGE_SECTION_KEYS: Record<CmsPageSlug, string[]> = {
+  settings: [],
+  home: ['heroSlideshow', 'homeCopy', 'homeSections', 'quickHighlights'],
+  about: ['aboutCopy'],
+  accommodation: ['pageCopy', 'accommodationContent', 'roomFacilities', 'stayPurposes'],
+  dining: ['pageCopy', 'diningContent', 'diningVenues'],
+  'platinum-cafe': ['diningVenues'],
+  'hills-bar-lounge': ['diningVenues'],
+  facilities: ['pageCopy', 'facilityGroups'],
+  banquet: ['banquetCopy', 'banquetFeatures'],
+  gallery: ['pageCopy', 'galleryConfig'],
+  location: ['pageCopy', 'locationContent', 'nearbyLandmarks'],
+  contact: ['pageCopy', 'contactContent'],
+  faq: ['pageCopy', 'faqConfig', 'faqItems'],
+  'reviews-trust': ['trustConfig', 'externalTrustProfiles'],
+  seo: ['routeSeo'],
+};
 
-export function CmsEditorTab() {
+const PUBLIC_PREVIEW_ROUTE: Record<CmsPageSlug, string> = {
+  settings: '/',
+  home: '/',
+  about: '/about',
+  accommodation: '/accommodation',
+  dining: '/dining',
+  'platinum-cafe': '/dining',
+  'hills-bar-lounge': '/dining',
+  facilities: '/facilities',
+  banquet: '/banquet',
+  gallery: '/gallery',
+  location: '/location',
+  contact: '/contact',
+  faq: '/faq',
+  'reviews-trust': '/',
+  seo: '/',
+};
+
+export function validateCmsPublishPayload(params: {
+  slug: CmsPageSlug;
+  editSettings: EditableSiteSettings;
+  editHomeCopy: HomeCopyContent;
+  editSlideshow: HeroSlideshowConfig;
+  editAboutCopy: AboutCopyContent;
+  editBanquetCopy: BanquetCopyContent;
+  editLocation: LocationContent;
+  editFaqs: FaqItem[];
+  editSeo: EditableSeoMap;
+}): string[] {
+  const errors: string[] = [];
+  const {
+    slug,
+    editSettings,
+    editHomeCopy,
+    editSlideshow,
+    editAboutCopy,
+    editBanquetCopy,
+    editLocation,
+    editFaqs,
+    editSeo,
+  } = params;
+
+  if (slug === 'settings' || slug === 'contact') {
+    if (!editSettings.name?.trim() || editSettings.name.trim().length < 2) {
+      errors.push('Property name must be at least 2 characters.');
+    }
+    if (!editSettings.mobileDisplay?.trim() || editSettings.mobileDisplay.replace(/[^\d]/g, '').length < 10) {
+      errors.push('Mobile display number must include at least 10 digits.');
+    }
+    if (!editSettings.email?.trim() || !editSettings.email.includes('@')) {
+      errors.push('Valid contact email address is required.');
+    }
+  }
+
+  if (slug === 'home') {
+    if (!editHomeCopy.heroHeadline?.trim()) {
+      errors.push('Homepage Hero Headline cannot be empty.');
+    }
+    const visibleSlides = editSlideshow.slides.filter((s) => s.visible !== false);
+    if (visibleSlides.length === 0) {
+      errors.push('At least 1 visible slide is required in Hero Slideshow.');
+    }
+    if (visibleSlides.some((s) => !s.src?.trim())) {
+      errors.push('Every visible Hero Slide must have a valid media source.');
+    }
+  }
+
+  if (slug === 'about') {
+    if (!editAboutCopy.headerTitle?.trim() || !editAboutCopy.overviewHeadline?.trim()) {
+      errors.push('About page header title and overview headline are required.');
+    }
+  }
+
+  if (slug === 'banquet') {
+    if (!editBanquetCopy.headerTitle?.trim() || !editBanquetCopy.sectionHeadline?.trim()) {
+      errors.push('Banquet page title and section headline are required.');
+    }
+  }
+
+  if (slug === 'location') {
+    if (!Number.isFinite(editLocation.lat) || !Number.isFinite(editLocation.lng)) {
+      errors.push('Valid numeric GPS latitude and longitude are required.');
+    }
+    if (!editLocation.displayAddress?.trim()) {
+      errors.push('Location display address cannot be empty.');
+    }
+  }
+
+  if (slug === 'faq') {
+    const emptyFaq = editFaqs.find((f) => !f.question.trim() || !f.answer.trim());
+    if (emptyFaq) {
+      errors.push('All FAQ entries must have both a question and an answer.');
+    }
+  }
+
+  if (slug === 'seo') {
+    const missingSeo = Object.values(editSeo).find((s) => !s.title?.trim() || !s.description?.trim());
+    if (missingSeo) {
+      errors.push(`SEO title and meta description are required for route "${missingSeo.path}".`);
+    }
+  }
+
+  return errors;
+}
+
+export function CmsEditorTab({
+  permissions,
+  activePageSlug,
+  onSelectPageSlug,
+}: CmsEditorTabProps) {
   const {
     settings,
     heroSlideshow,
@@ -70,10 +205,19 @@ export function CmsEditorTab() {
     homeCopy,
     aboutCopy,
     banquetCopy,
+    banquetFeatures,
+    accommodationContent,
+    diningContent,
+    galleryConfig,
+    locationContent,
+    contactContent,
+    faqConfig,
+    trustConfig,
     pageCopy,
     diningVenues,
     facilityGroups,
     roomFacilities,
+    stayPurposes,
     nearbyLandmarks,
     quickHighlights,
     faqItems,
@@ -81,6 +225,8 @@ export function CmsEditorTab() {
     routeSeo,
     allGalleryAssets,
     draftSectionKeys,
+    cmsMeta,
+    settingsMeta,
     revisions,
     isPreviewMode,
     setPreviewMode,
@@ -90,11 +236,15 @@ export function CmsEditorTab() {
     discardDraftSection,
     publishAllDrafts,
     rollbackToRevision,
+    loadRevisionIntoDraft,
+    saveGalleryAsset,
+    reorderGalleryAssets,
     firebaseUser,
   } = useSiteContent();
 
-  const [activeModule, setActiveModule] = useState<CmsModuleKey>('heroSlideshow');
+  const [selectedSlug, setSelectedSlug] = useState<CmsPageSlug>(activePageSlug || 'settings');
   const [showRevisions, setShowRevisions] = useState(false);
+  const [revisionScope, setRevisionScope] = useState<'page' | 'all'>('page');
 
   // Local editable drafts synchronized with context
   const [editSettings, setEditSettings] = useState<EditableSiteSettings>(settings);
@@ -103,20 +253,95 @@ export function CmsEditorTab() {
   const [editHomeCopy, setEditHomeCopy] = useState<HomeCopyContent>(homeCopy);
   const [editAboutCopy, setEditAboutCopy] = useState<AboutCopyContent>(aboutCopy);
   const [editBanquetCopy, setEditBanquetCopy] = useState<BanquetCopyContent>(banquetCopy);
+  const [editBanquetFeatures, setEditBanquetFeatures] =
+    useState<BanquetFeatureItem[]>(banquetFeatures);
+  const [editAccommodation, setEditAccommodation] =
+    useState<AccommodationContent>(accommodationContent);
+  const [editDiningContent, setEditDiningContent] = useState<DiningContent>(diningContent);
+  const [editGalleryConfig, setEditGalleryConfig] =
+    useState<GalleryPageConfig>(galleryConfig);
+  const [editLocation, setEditLocation] = useState<LocationContent>(locationContent);
+  const [editContact, setEditContact] = useState<ContactCopyContent>(contactContent);
+  const [editFaqConfig, setEditFaqConfig] = useState<FaqPageConfig>(faqConfig);
+  const [editTrustConfig, setEditTrustConfig] = useState<TrustSectionConfig>(trustConfig);
   const [editPageCopy, setEditPageCopy] = useState<PageCopyMap>(pageCopy);
   const [editDining, setEditDining] = useState<DiningVenueItem[]>(diningVenues);
   const [editFacGroups, setEditFacGroups] = useState<FacilityGroupItem[]>(facilityGroups);
   const [editRoomFacs, setEditRoomFacs] = useState<RoomFacilityItem[]>(roomFacilities);
+  const [editStayPurposes, setEditStayPurposes] = useState<StayPurposeItem[]>(stayPurposes);
   const [editLandmarks, setEditLandmarks] = useState<LandmarkItem[]>(nearbyLandmarks);
   const [editHighlights, setEditHighlights] = useState<QuickHighlightItem[]>(quickHighlights);
   const [editFaqs, setEditFaqs] = useState<FaqItem[]>(faqItems);
-  const [editTrust, setEditTrust] = useState<ExternalTrustProfileItem[]>(externalTrustProfiles);
+  const [editTrustProfiles, setEditTrustProfiles] =
+    useState<ExternalTrustProfileItem[]>(externalTrustProfiles);
   const [editSeo, setEditSeo] = useState<EditableSeoMap>(routeSeo);
 
-  const [activePageKey, setActivePageKey] = useState<keyof PageCopyMap>('accommodation');
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Modals for publish confirmation & unsaved changes warning
+  const [pendingSwitchSlug, setPendingSwitchSlug] = useState<CmsPageSlug | null>(null);
+  const [publishConfirmMode, setPublishConfirmMode] = useState<'single' | 'all' | null>(null);
+  const [publishNote, setPublishNote] = useState('');
+
+  useEffect(() => {
+    if (activePageSlug) {
+      setSelectedSlug(activePageSlug);
+    }
+  }, [activePageSlug]);
+
+  const resetLocalEditsToSynced = useCallback(() => {
+    setEditSettings(settings);
+    setEditSlideshow(heroSlideshow);
+    setEditSections(homeSections);
+    setEditHomeCopy(homeCopy);
+    setEditAboutCopy(aboutCopy);
+    setEditBanquetCopy(banquetCopy);
+    setEditBanquetFeatures(banquetFeatures);
+    setEditAccommodation(accommodationContent);
+    setEditDiningContent(diningContent);
+    setEditGalleryConfig(galleryConfig);
+    setEditLocation(locationContent);
+    setEditContact(contactContent);
+    setEditFaqConfig(faqConfig);
+    setEditTrustConfig(trustConfig);
+    setEditPageCopy(pageCopy);
+    setEditDining(diningVenues);
+    setEditFacGroups(facilityGroups);
+    setEditRoomFacs(roomFacilities);
+    setEditStayPurposes(stayPurposes);
+    setEditLandmarks(nearbyLandmarks);
+    setEditHighlights(quickHighlights);
+    setEditFaqs(faqItems);
+    setEditTrustProfiles(externalTrustProfiles);
+    setEditSeo(routeSeo);
+  }, [
+    aboutCopy,
+    accommodationContent,
+    banquetCopy,
+    banquetFeatures,
+    contactContent,
+    diningContent,
+    diningVenues,
+    externalTrustProfiles,
+    facilityGroups,
+    faqConfig,
+    faqItems,
+    galleryConfig,
+    heroSlideshow,
+    homeCopy,
+    homeSections,
+    locationContent,
+    nearbyLandmarks,
+    pageCopy,
+    quickHighlights,
+    roomFacilities,
+    routeSeo,
+    settings,
+    stayPurposes,
+    trustConfig,
+  ]);
 
   useEffect(() => setEditSettings(settings), [settings]);
   useEffect(() => setEditSlideshow(heroSlideshow), [heroSlideshow]);
@@ -124,64 +349,372 @@ export function CmsEditorTab() {
   useEffect(() => setEditHomeCopy(homeCopy), [homeCopy]);
   useEffect(() => setEditAboutCopy(aboutCopy), [aboutCopy]);
   useEffect(() => setEditBanquetCopy(banquetCopy), [banquetCopy]);
+  useEffect(() => setEditBanquetFeatures(banquetFeatures), [banquetFeatures]);
+  useEffect(() => setEditAccommodation(accommodationContent), [accommodationContent]);
+  useEffect(() => setEditDiningContent(diningContent), [diningContent]);
+  useEffect(() => setEditGalleryConfig(galleryConfig), [galleryConfig]);
+  useEffect(() => setEditLocation(locationContent), [locationContent]);
+  useEffect(() => setEditContact(contactContent), [contactContent]);
+  useEffect(() => setEditFaqConfig(faqConfig), [faqConfig]);
+  useEffect(() => setEditTrustConfig(trustConfig), [trustConfig]);
   useEffect(() => setEditPageCopy(pageCopy), [pageCopy]);
   useEffect(() => setEditDining(diningVenues), [diningVenues]);
   useEffect(() => setEditFacGroups(facilityGroups), [facilityGroups]);
   useEffect(() => setEditRoomFacs(roomFacilities), [roomFacilities]);
+  useEffect(() => setEditStayPurposes(stayPurposes), [stayPurposes]);
   useEffect(() => setEditLandmarks(nearbyLandmarks), [nearbyLandmarks]);
   useEffect(() => setEditHighlights(quickHighlights), [quickHighlights]);
   useEffect(() => setEditFaqs(faqItems), [faqItems]);
-  useEffect(() => setEditTrust(externalTrustProfiles), [externalTrustProfiles]);
+  useEffect(() => setEditTrustProfiles(externalTrustProfiles), [externalTrustProfiles]);
   useEffect(() => setEditSeo(routeSeo), [routeSeo]);
 
-  const currentSectionKey = CMS_MODULES.find((m) => m.key === activeModule)?.sectionKey;
+  const hasUnsavedChanges = useMemo(() => {
+    switch (selectedSlug) {
+      case 'settings':
+        return JSON.stringify(editSettings) !== JSON.stringify(settings);
+      case 'home':
+        return (
+          JSON.stringify(editHomeCopy) !== JSON.stringify(homeCopy) ||
+          JSON.stringify(editSlideshow) !== JSON.stringify(heroSlideshow) ||
+          JSON.stringify(editSections) !== JSON.stringify(homeSections) ||
+          JSON.stringify(editHighlights) !== JSON.stringify(quickHighlights)
+        );
+      case 'about':
+        return JSON.stringify(editAboutCopy) !== JSON.stringify(aboutCopy);
+      case 'accommodation':
+        return (
+          JSON.stringify(editPageCopy.accommodation) !== JSON.stringify(pageCopy.accommodation) ||
+          JSON.stringify(editAccommodation) !== JSON.stringify(accommodationContent) ||
+          JSON.stringify(editRoomFacs) !== JSON.stringify(roomFacilities) ||
+          JSON.stringify(editStayPurposes) !== JSON.stringify(stayPurposes)
+        );
+      case 'dining':
+        return (
+          JSON.stringify(editPageCopy.dining) !== JSON.stringify(pageCopy.dining) ||
+          JSON.stringify(editDiningContent) !== JSON.stringify(diningContent) ||
+          JSON.stringify(editDining) !== JSON.stringify(diningVenues)
+        );
+      case 'platinum-cafe':
+      case 'hills-bar-lounge':
+        return JSON.stringify(editDining) !== JSON.stringify(diningVenues);
+      case 'facilities':
+        return (
+          JSON.stringify(editPageCopy.facilities) !== JSON.stringify(pageCopy.facilities) ||
+          JSON.stringify(editFacGroups) !== JSON.stringify(facilityGroups)
+        );
+      case 'banquet':
+        return (
+          JSON.stringify(editBanquetCopy) !== JSON.stringify(banquetCopy) ||
+          JSON.stringify(editBanquetFeatures) !== JSON.stringify(banquetFeatures)
+        );
+      case 'gallery':
+        return (
+          JSON.stringify(editPageCopy.gallery) !== JSON.stringify(pageCopy.gallery) ||
+          JSON.stringify(editGalleryConfig) !== JSON.stringify(galleryConfig)
+        );
+      case 'location':
+        return (
+          JSON.stringify(editPageCopy.location) !== JSON.stringify(pageCopy.location) ||
+          JSON.stringify(editLocation) !== JSON.stringify(locationContent) ||
+          JSON.stringify(editLandmarks) !== JSON.stringify(nearbyLandmarks)
+        );
+      case 'contact':
+        return (
+          JSON.stringify(editPageCopy.contact) !== JSON.stringify(pageCopy.contact) ||
+          JSON.stringify(editContact) !== JSON.stringify(contactContent) ||
+          JSON.stringify(editSettings) !== JSON.stringify(settings)
+        );
+      case 'faq':
+        return (
+          JSON.stringify(editPageCopy.faq) !== JSON.stringify(pageCopy.faq) ||
+          JSON.stringify(editFaqConfig) !== JSON.stringify(faqConfig) ||
+          JSON.stringify(editFaqs) !== JSON.stringify(faqItems)
+        );
+      case 'reviews-trust':
+        return (
+          JSON.stringify(editTrustConfig) !== JSON.stringify(trustConfig) ||
+          JSON.stringify(editTrustProfiles) !== JSON.stringify(externalTrustProfiles)
+        );
+      case 'seo':
+        return JSON.stringify(editSeo) !== JSON.stringify(routeSeo);
+      default:
+        return false;
+    }
+  }, [
+    aboutCopy,
+    accommodationContent,
+    banquetCopy,
+    banquetFeatures,
+    contactContent,
+    diningContent,
+    diningVenues,
+    editAboutCopy,
+    editAccommodation,
+    editBanquetCopy,
+    editBanquetFeatures,
+    editContact,
+    editDining,
+    editDiningContent,
+    editFacGroups,
+    editFaqConfig,
+    editFaqs,
+    editGalleryConfig,
+    editHighlights,
+    editHomeCopy,
+    editLandmarks,
+    editLocation,
+    editPageCopy,
+    editRoomFacs,
+    editSections,
+    editSeo,
+    editSettings,
+    editSlideshow,
+    editStayPurposes,
+    editTrustConfig,
+    editTrustProfiles,
+    externalTrustProfiles,
+    facilityGroups,
+    faqConfig,
+    faqItems,
+    galleryConfig,
+    heroSlideshow,
+    homeCopy,
+    homeSections,
+    locationContent,
+    nearbyLandmarks,
+    pageCopy,
+    quickHighlights,
+    roomFacilities,
+    routeSeo,
+    selectedSlug,
+    settings,
+    stayPurposes,
+    trustConfig,
+  ]);
 
-  const runAction = async (mode: 'draft' | 'publish') => {
+  // Browser navigation guard when local CMS changes are unsaved
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [hasUnsavedChanges]);
+
+  // Escape key closes open workflow modals
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPendingSwitchSlug(null);
+        setPublishConfirmMode(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const commitPageSelect = (slug: CmsPageSlug) => {
+    setSelectedSlug(slug);
+    onSelectPageSlug?.(slug);
+    setNotice('');
+    setErrorMsg('');
+  };
+
+  const handleSelectPage = (slug: CmsPageSlug) => {
+    if (slug === selectedSlug) return;
+    if (hasUnsavedChanges) {
+      setPendingSwitchSlug(slug);
+      return;
+    }
+    commitPageSelect(slug);
+  };
+
+  const currentSectionKeys = useMemo(
+    () => CMS_PAGE_SECTION_KEYS[selectedSlug] || [],
+    [selectedSlug]
+  );
+  const activeDraftKeysForPage = useMemo(
+    () => currentSectionKeys.filter((k) => draftSectionKeys.includes(k)),
+    [currentSectionKeys, draftSectionKeys]
+  );
+
+  // Page-level metadata summary
+  const activePageMeta = useMemo(() => {
+    if (selectedSlug === 'settings') {
+      return {
+        version: 0,
+        publishedAt: settingsMeta.updatedAt,
+        publishedBy: settingsMeta.updatedBy,
+        draftUpdatedAt: undefined,
+        draftUpdatedBy: undefined,
+      };
+    }
+    let maxVer = 0;
+    let latestPubAt: string | undefined;
+    let latestPubBy: string | undefined;
+    let latestDraftAt: string | undefined;
+    let latestDraftBy: string | undefined;
+
+    for (const key of currentSectionKeys) {
+      const m = cmsMeta[key];
+      if (!m) continue;
+      if (m.version > maxVer) maxVer = m.version;
+      if (m.publishedAt && (!latestPubAt || m.publishedAt > latestPubAt)) {
+        latestPubAt = m.publishedAt;
+        latestPubBy = m.publishedBy;
+      }
+      if (m.draftUpdatedAt && (!latestDraftAt || m.draftUpdatedAt > latestDraftAt)) {
+        latestDraftAt = m.draftUpdatedAt;
+        latestDraftBy = m.draftUpdatedBy;
+      }
+    }
+    return {
+      version: maxVer,
+      publishedAt: latestPubAt,
+      publishedBy: latestPubBy,
+      draftUpdatedAt: latestDraftAt,
+      draftUpdatedBy: latestDraftBy,
+    };
+  }, [cmsMeta, currentSectionKeys, selectedSlug, settingsMeta]);
+
+  const validationErrors = useMemo(
+    () =>
+      validateCmsPublishPayload({
+        slug: selectedSlug,
+        editSettings,
+        editHomeCopy,
+        editSlideshow,
+        editAboutCopy,
+        editBanquetCopy,
+        editLocation,
+        editFaqs,
+        editSeo,
+      }),
+    [
+      editAboutCopy,
+      editBanquetCopy,
+      editFaqs,
+      editHomeCopy,
+      editLocation,
+      editSeo,
+      editSettings,
+      editSlideshow,
+      selectedSlug,
+    ]
+  );
+
+  const runAction = async (mode: 'draft' | 'publish', noteText?: string) => {
     setErrorMsg('');
     setNotice('');
+
+    if (mode === 'publish' && !permissions.canPublishCms) {
+      setErrorMsg('Your staff role does not have live publishing permissions.');
+      return;
+    }
+
+    if (mode === 'publish' && validationErrors.length > 0) {
+      setErrorMsg(validationErrors[0]);
+      return;
+    }
+
     setSaving(true);
     try {
-      if (activeModule === 'settings') {
+      if (selectedSlug === 'settings') {
         await saveSiteSettings(editSettings);
-        setNotice('Saved and published Global Hotel Profile & Contacts.');
+        setNotice('Saved and published Global Hotel Settings.');
         return;
       }
 
-      const saveFn = mode === 'draft' ? saveDraftSection : saveCmsSection;
-      if (activeModule === 'heroSlideshow') {
+      const saveFn =
+        mode === 'draft'
+          ? saveDraftSection
+          : <T,>(k: string, p: T) =>
+              saveCmsSection(k, p, noteText?.trim() ? { note: noteText.trim() } : undefined);
+
+      if (selectedSlug === 'home') {
         await saveFn('heroSlideshow', editSlideshow);
-      } else if (activeModule === 'homeSections') {
-        await saveFn('homeSections', editSections);
-      } else if (activeModule === 'homeCopy') {
         await saveFn('homeCopy', editHomeCopy);
-      } else if (activeModule === 'aboutCopy') {
-        await saveFn('aboutCopy', editAboutCopy);
-      } else if (activeModule === 'banquetCopy') {
-        await saveFn('banquetCopy', editBanquetCopy);
-      } else if (activeModule === 'pageCopy') {
-        await saveFn('pageCopy', editPageCopy);
-      } else if (activeModule === 'diningVenues') {
-        await saveFn('diningVenues', editDining);
-      } else if (activeModule === 'facilities') {
-        await saveFn('facilityGroups', editFacGroups);
-        await saveFn('roomFacilities', editRoomFacs);
-      } else if (activeModule === 'landmarks_highlights') {
-        await saveFn('nearbyLandmarks', editLandmarks);
+        await saveFn('homeSections', editSections);
         await saveFn('quickHighlights', editHighlights);
-      } else if (activeModule === 'faq_trust') {
-        await saveFn('faqItems', editFaqs);
-        await saveFn('externalTrustProfiles', editTrust);
-        if (mode === 'publish') {
+      } else if (selectedSlug === 'about') {
+        await saveFn('aboutCopy', editAboutCopy);
+      } else if (selectedSlug === 'accommodation') {
+        await saveFn('pageCopy', {
+          ...pageCopy,
+          accommodation: editPageCopy.accommodation,
+        });
+        await saveFn('accommodationContent', editAccommodation);
+        await saveFn('roomFacilities', editRoomFacs);
+        await saveFn('stayPurposes', editStayPurposes);
+      } else if (selectedSlug === 'dining') {
+        await saveFn('pageCopy', {
+          ...pageCopy,
+          dining: editPageCopy.dining,
+        });
+        await saveFn('diningContent', editDiningContent);
+        await saveFn('diningVenues', editDining);
+      } else if (selectedSlug === 'platinum-cafe' || selectedSlug === 'hills-bar-lounge') {
+        await saveFn('diningVenues', editDining);
+      } else if (selectedSlug === 'facilities') {
+        await saveFn('pageCopy', {
+          ...pageCopy,
+          facilities: editPageCopy.facilities,
+        });
+        await saveFn('facilityGroups', editFacGroups);
+      } else if (selectedSlug === 'banquet') {
+        await saveFn('banquetCopy', editBanquetCopy);
+        await saveFn('banquetFeatures', editBanquetFeatures);
+      } else if (selectedSlug === 'gallery') {
+        await saveFn('pageCopy', {
+          ...pageCopy,
+          gallery: editPageCopy.gallery,
+        });
+        await saveFn('galleryConfig', editGalleryConfig);
+      } else if (selectedSlug === 'location') {
+        await saveFn('pageCopy', {
+          ...pageCopy,
+          location: editPageCopy.location,
+        });
+        await saveFn('locationContent', editLocation);
+        await saveFn('nearbyLandmarks', editLandmarks);
+      } else if (selectedSlug === 'contact') {
+        await saveFn('pageCopy', {
+          ...pageCopy,
+          contact: editPageCopy.contact,
+        });
+        await saveFn('contactContent', editContact);
+        if (mode === 'publish' && permissions.canManageSettings) {
           await saveSiteSettings(editSettings);
         }
-      } else if (activeModule === 'routeSeo') {
+      } else if (selectedSlug === 'faq') {
+        await saveFn('pageCopy', {
+          ...pageCopy,
+          faq: editPageCopy.faq,
+        });
+        await saveFn('faqConfig', editFaqConfig);
+        await saveFn('faqItems', editFaqs);
+      } else if (selectedSlug === 'reviews-trust') {
+        await saveFn('trustConfig', editTrustConfig);
+        await saveFn('externalTrustProfiles', editTrustProfiles);
+        if (mode === 'publish' && permissions.canManageSettings) {
+          await saveSiteSettings({
+            ...editSettings,
+            trustSectionVisible: editTrustConfig.visible,
+            googleMapsRating: editTrustConfig.googleMapsRating,
+            googleMapsReviewsLabel: editTrustConfig.googleMapsReviewsLabel,
+            justdialRating: editTrustConfig.justdialRating,
+          });
+        }
+      } else if (selectedSlug === 'seo') {
         await saveFn('routeSeo', editSeo);
       }
 
       setNotice(
         mode === 'draft'
-          ? 'Saved unpublished draft. Toggle Preview Drafts or open /?preview=draft to review.'
-          : 'Published changes live to the hotel website and saved a rollback revision.'
+          ? 'Saved unpublished draft to Firestore. Enable Draft Preview to review before going live.'
+          : 'Published changes live to the website and recorded a rollback revision.'
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'CMS save failed.');
@@ -190,27 +723,45 @@ export function CmsEditorTab() {
     }
   };
 
-  const handleDiscardCurrentDraft = async () => {
-    if (!currentSectionKey) return;
-    setErrorMsg('');
-    try {
-      await discardDraftSection(currentSectionKey);
-      setNotice(`Discarded draft for ${currentSectionKey}.`);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to discard draft.');
-    }
-  };
-
-  const handlePublishAll = async () => {
+  const handleDiscardCurrentDrafts = async () => {
+    if (activeDraftKeysForPage.length === 0) return;
     setErrorMsg('');
     setSaving(true);
     try {
-      const res = await publishAllDrafts('Published all pending CMS drafts');
-      setNotice(`Published ${res.count} pending draft section(s) live.`);
+      for (const key of activeDraftKeysForPage) {
+        await discardDraftSection(key);
+      }
+      setNotice(`Discarded ${activeDraftKeysForPage.length} unpublished cloud draft(s).`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Batch publish failed.');
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to discard draft.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleConfirmPublish = async () => {
+    if (publishConfirmMode === 'all') {
+      setErrorMsg('');
+      setSaving(true);
+      try {
+        const res = await publishAllDrafts(
+          publishNote.trim() || 'Published all pending CMS drafts'
+        );
+        setNotice(`Published ${res.count} pending draft section(s) live.`);
+        setPublishConfirmMode(null);
+        setPublishNote('');
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Batch publish failed.');
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
+    if (publishConfirmMode === 'single') {
+      await runAction('publish', publishNote);
+      setPublishConfirmMode(null);
+      setPublishNote('');
     }
   };
 
@@ -219,7 +770,7 @@ export function CmsEditorTab() {
     setSaving(true);
     try {
       await rollbackToRevision(rev);
-      setNotice(`Restored ${rev.sectionKey} to revision v${rev.version}.`);
+      setNotice(`Restored live website section "${rev.sectionKey}" to revision v${rev.version}.`);
       setShowRevisions(false);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Rollback failed.');
@@ -228,66 +779,57 @@ export function CmsEditorTab() {
     }
   };
 
-  const addHeroSlide = () => {
-    const fallbackAsset = allGalleryAssets[0];
-    const nextSlide: HeroSlideConfig = {
-      id: `slide-${Date.now()}`,
-      mediaType: fallbackAsset?.mediaType || 'image',
-      src: fallbackAsset?.src || '/assets/hotel/exterior/hotel-facade-banner.jpg',
-      alt: fallbackAsset?.alt || 'Hotel Shri Ram International, Anpara',
-      label: 'New Showcase Slide',
-      caption: 'Hospitality along National Highway 75 at Auri More, Anpara.',
-      ctaLabel: 'Book Your Stay',
-      ctaPath: '/contact',
-      objectPosition: '50% 45%',
-      visible: true,
-      sortOrder: editSlideshow.slides.length,
-      width: fallbackAsset?.width || 1280,
-      height: fallbackAsset?.height || 720,
-    };
-    setEditSlideshow((prev) => ({ ...prev, slides: [...prev.slides, nextSlide] }));
+  const handleLoadRevisionToDraft = async (rev: CmsRevisionRecord) => {
+    setErrorMsg('');
+    setSaving(true);
+    try {
+      await loadRevisionIntoDraft(rev);
+      setPreviewMode(true);
+      setNotice(
+        `Loaded revision v${rev.version} of "${rev.sectionKey}" into Drafts with Draft Preview ON.`
+      );
+      setShowRevisions(false);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to load revision into draft.');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const moveSlide = (idx: number, dir: -1 | 1) => {
-    const next = [...editSlideshow.slides];
-    const target = idx + dir;
-    if (target < 0 || target >= next.length) return;
-    const [item] = next.splice(idx, 1);
-    next.splice(target, 0, item);
-    setEditSlideshow((prev) => ({
-      ...prev,
-      slides: next.map((s, i) => ({ ...s, sortOrder: i })),
-    }));
-  };
+  const filteredRevisions = useMemo(() => {
+    if (revisionScope === 'all') return revisions;
+    if (currentSectionKeys.length === 0) return revisions;
+    return revisions.filter((r) => currentSectionKeys.includes(r.sectionKey));
+  }, [currentSectionKeys, revisionScope, revisions]);
 
-  const moveHomeSection = (idx: number, dir: -1 | 1) => {
-    const next = [...editSections];
-    const target = idx + dir;
-    if (target < 0 || target >= next.length) return;
-    const [item] = next.splice(idx, 1);
-    next.splice(target, 0, item);
-    setEditSections(next.map((s, i) => ({ ...s, order: i })));
-  };
+  const activeNavMeta =
+    CMS_NAV_ITEMS.find((item) => item.slug === selectedSlug) || CMS_NAV_ITEMS[0];
+  const publicPreviewUrl = `${PUBLIC_PREVIEW_ROUTE[selectedSlug]}${
+    isPreviewMode ? '?preview=draft' : ''
+  }`;
 
   return (
     <div className="space-y-5">
       {!firebaseUser && (
         <div className="p-3 bg-amber-50 border border-amber-200 text-xs text-amber-950">
-          Connect Google Admin Sign-In above to save CMS drafts, preview unpublished edits, or
-          publish live updates.
+          Connect Google Cloud Auth above to save CMS drafts, preview unpublished edits, or publish
+          live updates to Firestore.
         </div>
       )}
 
-      {/* Sticky Workflow Action Bar */}
+      {/* Top Workflow Bar */}
       <div className="bg-white border border-[#202D29]/12 p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="font-medium text-[#202D29]">
-            Pending Drafts: {draftSectionKeys.length}
+          <span className="font-medium text-[#202D29] tabular-nums">
+            Pending Cloud Drafts: {draftSectionKeys.length}
           </span>
-          {draftSectionKeys.length > 0 && (
+          {draftSectionKeys.length > 0 && permissions.canPublishCms && (
             <button
               type="button"
-              onClick={() => void handlePublishAll()}
+              onClick={() => {
+                setPublishNote('');
+                setPublishConfirmMode('all');
+              }}
               disabled={saving}
               className="px-3 py-1.5 bg-emerald-800 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
             >
@@ -300,7 +842,7 @@ export function CmsEditorTab() {
             onClick={() => setPreviewMode(!isPreviewMode)}
             className={`px-3 py-1.5 border text-xs inline-flex items-center gap-1.5 cursor-pointer ${
               isPreviewMode
-                ? 'bg-amber-100 border-amber-400 text-amber-950'
+                ? 'bg-amber-100 border-amber-400 text-amber-950 font-medium'
                 : 'border-[#202D29]/20 text-[#202D29]'
             }`}
           >
@@ -308,12 +850,13 @@ export function CmsEditorTab() {
             <span>{isPreviewMode ? 'Draft Preview ON' : 'Enable Draft Preview'}</span>
           </button>
           <a
-            href="/?preview=draft"
+            href={publicPreviewUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="px-3 py-1.5 border border-[#202D29]/20 text-xs text-[#202D29] hover:border-[#A88A5C]"
+            className="px-3 py-1.5 border border-[#202D29]/20 text-xs text-[#202D29] hover:border-[#A88A5C] inline-flex items-center gap-1"
           >
-            Open Draft Site ↗
+            <span>{isPreviewMode ? 'Open Draft Preview' : 'View Live Page'}</span>
+            <ExternalLink className="w-3 h-3" />
           </a>
         </div>
 
@@ -328,7 +871,10 @@ export function CmsEditorTab() {
       </div>
 
       {errorMsg && (
-        <div className="p-3 bg-red-50 border border-red-200 text-xs text-red-800">{errorMsg}</div>
+        <div className="p-3 bg-red-50 border border-red-200 text-xs text-red-800 flex items-center gap-2">
+          <ShieldAlert className="w-4 h-4 shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
       )}
       {notice && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center gap-2">
@@ -337,27 +883,63 @@ export function CmsEditorTab() {
         </div>
       )}
 
-      {/* Revisions History Panel */}
+      {/* Revisions History Drawer */}
       {showRevisions && (
         <div className="bg-white border border-[#202D29]/15 p-4 space-y-3 text-xs">
-          <div className="flex items-center justify-between border-b border-[#202D29]/10 pb-2">
-            <h3 className="font-display text-base text-[#202D29]">
-              CMS Revision History &amp; 1-Click Rollback
-            </h3>
-            <button
-              type="button"
-              onClick={() => setShowRevisions(false)}
-              className="text-xs text-[#6F7D70] cursor-pointer"
-            >
-              Close
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#202D29]/10 pb-2">
+            <div>
+              <h3 className="font-display text-base text-[#202D29]">
+                CMS Revision History &amp; Rollback
+              </h3>
+              <p className="text-[11px] text-[#6F7D70]">
+                Load any prior revision into Draft Preview first or restore it directly live.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="inline-flex border border-[#202D29]/20">
+                <button
+                  type="button"
+                  onClick={() => setRevisionScope('page')}
+                  className={`px-2.5 py-1 text-[11px] cursor-pointer ${
+                    revisionScope === 'page'
+                      ? 'bg-[#202D29] text-[#FCFAF6]'
+                      : 'bg-white text-[#242724]'
+                  }`}
+                >
+                  Current Page
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRevisionScope('all')}
+                  className={`px-2.5 py-1 text-[11px] cursor-pointer ${
+                    revisionScope === 'all'
+                      ? 'bg-[#202D29] text-[#FCFAF6]'
+                      : 'bg-white text-[#242724]'
+                  }`}
+                >
+                  All Sections ({revisions.length})
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRevisions(false)}
+                className="px-2 py-1 text-xs text-[#6F7D70] hover:text-[#202D29] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
           </div>
-          {revisions.length === 0 ? (
-            <p className="text-[#6F7D70]">Publish a CMS update to start recording revisions.</p>
+          {filteredRevisions.length === 0 ? (
+            <p className="text-[#6F7D70]">
+              No revisions found for this filter yet. Publish a CMS update to record a snapshot.
+            </p>
           ) : (
-            <div className="max-h-64 overflow-y-auto divide-y divide-[#202D29]/10">
-              {revisions.slice(0, 25).map((rev) => (
-                <div key={rev.id} className="py-2 flex items-center justify-between gap-3">
+            <div className="max-h-72 overflow-y-auto divide-y divide-[#202D29]/10">
+              {filteredRevisions.slice(0, 40).map((rev) => (
+                <div
+                  key={rev.id}
+                  className="py-2.5 flex flex-wrap items-center justify-between gap-3"
+                >
                   <div>
                     <p className="font-medium text-[#202D29]">
                       {rev.sectionKey} · v{rev.version}
@@ -367,15 +949,28 @@ export function CmsEditorTab() {
                       {rev.note ? ` · ${rev.note}` : ''}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleRollback(rev)}
-                    disabled={saving}
-                    className="px-2.5 py-1 border border-[#202D29]/20 hover:border-[#A88A5C] inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>Restore</span>
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleLoadRevisionToDraft(rev)}
+                      disabled={saving}
+                      className="px-2.5 py-1 border border-[#202D29]/20 hover:border-[#A88A5C] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Eye className="w-3 h-3" />
+                      <span>Load Draft</span>
+                    </button>
+                    {permissions.canPublishCms && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRollback(rev)}
+                        disabled={saving}
+                        className="px-2.5 py-1 bg-[#202D29] text-[#FCFAF6] hover:bg-[#2F413B] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Restore Live</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -383,1136 +978,454 @@ export function CmsEditorTab() {
         </div>
       )}
 
-      {/* Main Split: Left Section Selector + Right Editor */}
+      {/* Split Workspace: 15 Dedicated Page Selectors + Active Page Editor */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <aside className="lg:col-span-3 bg-white border border-[#202D29]/12 p-2 space-y-1">
-          {CMS_MODULES.map((mod) => {
-            const hasDraft = mod.sectionKey && draftSectionKeys.includes(mod.sectionKey);
-            const active = activeModule === mod.key;
+          {CMS_NAV_ITEMS.map((item) => {
+            const keys = CMS_PAGE_SECTION_KEYS[item.slug] || [];
+            const hasDraft = keys.some((k) => draftSectionKeys.includes(k));
+            const active = selectedSlug === item.slug;
             return (
               <button
-                key={mod.key}
+                key={item.slug}
                 type="button"
-                onClick={() => {
-                  setActiveModule(mod.key);
-                  setNotice('');
-                  setErrorMsg('');
-                }}
-                className={`w-full px-3 py-2.5 text-left text-xs font-medium flex items-center justify-between gap-2 cursor-pointer ${
+                onClick={() => handleSelectPage(item.slug)}
+                className={`w-full px-3 py-2 text-left text-xs font-medium flex items-center justify-between gap-2 cursor-pointer ${
                   active
                     ? 'bg-[#202D29] text-[#FCFAF6]'
                     : 'text-[#242724] hover:bg-[#F6F4EF]'
                 }`}
               >
-                <span className="truncate">{mod.label}</span>
-                {hasDraft && (
-                  <span className="px-1.5 py-0.5 bg-amber-400 text-[#202D29] text-[9px] font-semibold">
-                    DRAFT
-                  </span>
-                )}
+                <span className="truncate">{item.label}</span>
+                <span className="flex items-center gap-1 shrink-0">
+                  {active && hasUnsavedChanges && (
+                    <span
+                      title="Unsaved local edits"
+                      className="w-2 h-2 rounded-full bg-amber-400 inline-block"
+                    />
+                  )}
+                  {hasDraft && (
+                    <span className="px-1.5 py-0.5 bg-amber-400 text-[#202D29] text-[9px] font-semibold">
+                      DRAFT
+                    </span>
+                  )}
+                </span>
               </button>
             );
           })}
         </aside>
 
-        <div className="lg:col-span-9 bg-white border border-[#202D29]/12 p-5 space-y-5 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#202D29]/10">
-            <h2 className="font-display text-xl text-[#202D29]">
-              {CMS_MODULES.find((m) => m.key === activeModule)?.label}
-            </h2>
-            <div className="flex flex-wrap items-center gap-2">
-              {currentSectionKey && draftSectionKeys.includes(currentSectionKey) && (
-                <button
-                  type="button"
-                  onClick={() => void handleDiscardCurrentDraft()}
-                  className="px-3 h-9 border border-red-300 text-red-800 inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Undo2 className="w-3.5 h-3.5" />
-                  <span>Discard Draft</span>
-                </button>
+        <div className="lg:col-span-9 bg-white border border-[#202D29]/12 p-4 sm:p-5 space-y-5 text-xs">
+          {/* Header + Actions */}
+          <div className="space-y-3 pb-3 border-b border-[#202D29]/10">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-display text-xl text-[#202D29]">
+                    {activeNavMeta.label} Editor
+                  </h2>
+                  {activePageMeta.version > 0 && (
+                    <span className="px-2 py-0.5 bg-[#F2EEE5] border border-[#202D29]/15 text-[11px] font-mono text-[#202D29]">
+                      v{activePageMeta.version}
+                    </span>
+                  )}
+                  {hasUnsavedChanges && (
+                    <span className="px-2 py-0.5 bg-amber-100 border border-amber-300 text-[10px] font-semibold text-amber-950">
+                      UNSAVED LOCAL EDITS
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-[#6F7D70] font-mono">{activeNavMeta.path}</p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {hasUnsavedChanges && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetLocalEditsToSynced();
+                      setNotice('Reverted local unsaved edits.');
+                    }}
+                    disabled={saving}
+                    className="px-3 h-9 border border-[#202D29]/25 text-[#525852] hover:text-[#202D29] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Cancel Edits</span>
+                  </button>
+                )}
+                {activeDraftKeysForPage.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDiscardCurrentDrafts()}
+                    disabled={saving}
+                    className="px-3 h-9 border border-red-300 text-red-800 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Undo2 className="w-3.5 h-3.5" />
+                    <span>Discard Draft</span>
+                  </button>
+                )}
+                {selectedSlug !== 'settings' && (
+                  <button
+                    type="button"
+                    onClick={() => void runAction('draft')}
+                    disabled={saving}
+                    className="px-3.5 h-9 border border-[#202D29]/25 text-[#202D29] hover:border-[#A88A5C] inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>Save Draft</span>
+                  </button>
+                )}
+                {permissions.canPublishCms && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (validationErrors.length > 0) {
+                        setErrorMsg(validationErrors[0]);
+                        return;
+                      }
+                      setPublishNote('');
+                      setPublishConfirmMode('single');
+                    }}
+                    disabled={saving}
+                    className="px-4 h-9 bg-[#202D29] text-[#FCFAF6] font-medium hover:bg-[#2F413B] inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>{saving ? 'Saving...' : 'Publish Live'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Publishing & Version Metadata Strip */}
+            <div className="p-2.5 bg-[#FCFAF6] border border-[#202D29]/10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#525852]">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="inline-flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5 text-[#8C7046]" />
+                  <strong>Live Status:</strong>{' '}
+                  {activeDraftKeysForPage.length > 0 ? (
+                    <span className="text-amber-800 font-medium">
+                      Pending Draft ({activeDraftKeysForPage.join(', ')})
+                    </span>
+                  ) : (
+                    <span className="text-emerald-800 font-medium">Live &amp; Synchronized</span>
+                  )}
+                </span>
+                {activePageMeta.publishedAt && (
+                  <span className="tabular-nums">
+                    Published: {new Date(activePageMeta.publishedAt).toLocaleString()}
+                    {activePageMeta.publishedBy ? ` (${activePageMeta.publishedBy})` : ''}
+                  </span>
+                )}
+                {activePageMeta.draftUpdatedAt && (
+                  <span className="tabular-nums text-amber-900">
+                    Draft Saved: {new Date(activePageMeta.draftUpdatedAt).toLocaleString()}
+                    {activePageMeta.draftUpdatedBy ? ` (${activePageMeta.draftUpdatedBy})` : ''}
+                  </span>
+                )}
+              </div>
+              {validationErrors.length > 0 && (
+                <span className="text-red-700 font-medium">
+                  {validationErrors.length} validation issue(s)
+                </span>
               )}
-              {activeModule !== 'settings' && (
-                <button
-                  type="button"
-                  onClick={() => void runAction('draft')}
-                  disabled={saving}
-                  className="px-3.5 h-9 border border-[#202D29]/25 text-[#202D29] hover:border-[#A88A5C] inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>Save Draft</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => void runAction('publish')}
-                disabled={saving}
-                className="px-4 h-9 bg-[#202D29] text-[#FCFAF6] font-medium hover:bg-[#2F413B] inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>{saving ? 'Saving...' : 'Publish Live'}</span>
-              </button>
             </div>
           </div>
 
-          {/* 1. GLOBAL SETTINGS */}
-          {activeModule === 'settings' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block font-medium mb-1">Hotel Brand Name</label>
-                <input
-                  type="text"
-                  value={editSettings.name}
-                  onChange={(e) => setEditSettings((s) => ({ ...s, name: e.target.value }))}
-                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20"
-                />
-              </div>
-              <div>
-                <label className="block font-medium mb-1">Short Subtitle</label>
-                <input
-                  type="text"
-                  value={editSettings.subtitle}
-                  onChange={(e) => setEditSettings((s) => ({ ...s, subtitle: e.target.value }))}
-                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20"
-                />
-              </div>
-              <div>
-                <label className="block font-medium mb-1">Mobile / Reception Display</label>
-                <input
-                  type="text"
-                  value={editSettings.mobileDisplay}
-                  onChange={(e) =>
-                    setEditSettings((s) => ({ ...s, mobileDisplay: e.target.value }))
-                  }
-                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20"
-                />
-              </div>
-              <div>
-                <label className="block font-medium mb-1">WhatsApp Digits (Country Code + No)</label>
-                <input
-                  type="text"
-                  value={editSettings.whatsappDigits}
-                  onChange={(e) =>
-                    setEditSettings((s) => ({ ...s, whatsappDigits: e.target.value }))
-                  }
-                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block font-medium mb-1">Landline Display</label>
-                <input
-                  type="text"
-                  value={editSettings.landlineDisplay}
-                  onChange={(e) =>
-                    setEditSettings((s) => ({ ...s, landlineDisplay: e.target.value }))
-                  }
-                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20"
-                />
-              </div>
-              <div>
-                <label className="block font-medium mb-1">Official Contact Email</label>
-                <input
-                  type="email"
-                  value={editSettings.email}
-                  onChange={(e) => setEditSettings((s) => ({ ...s, email: e.target.value }))}
-                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="block font-medium mb-1">Full Property Address</label>
-                <input
-                  type="text"
-                  value={editSettings.addressFull}
-                  onChange={(e) =>
-                    setEditSettings((s) => ({ ...s, addressFull: e.target.value }))
-                  }
-                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20"
-                />
-              </div>
-              <div>
-                <label className="block font-medium mb-1">Check-In Time</label>
-                <input
-                  type="text"
-                  value={editSettings.checkInTime}
-                  onChange={(e) =>
-                    setEditSettings((s) => ({ ...s, checkInTime: e.target.value }))
-                  }
-                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20"
-                />
-              </div>
-              <div>
-                <label className="block font-medium mb-1">Check-Out Time</label>
-                <input
-                  type="text"
-                  value={editSettings.checkOutTime}
-                  onChange={(e) =>
-                    setEditSettings((s) => ({ ...s, checkOutTime: e.target.value }))
-                  }
-                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20"
-                />
-              </div>
-              <div>
-                <label className="block font-medium mb-1">Default PMS Room Tariff (₹)</label>
-                <input
-                  type="number"
-                  value={editSettings.defaultRoomTariff}
-                  onChange={(e) =>
-                    setEditSettings((s) => ({
-                      ...s,
-                      defaultRoomTariff: Number(e.target.value) || 0,
-                    }))
-                  }
-                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20 tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="block font-medium mb-1">Tariff Notice</label>
-                <input
-                  type="text"
-                  value={editSettings.tariffNotice}
-                  onChange={(e) =>
-                    setEditSettings((s) => ({ ...s, tariffNotice: e.target.value }))
-                  }
-                  className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20"
-                />
-              </div>
-              <div className="sm:col-span-2 p-3.5 bg-[#FCFAF6] border border-[#202D29]/12 space-y-2">
-                <label className="inline-flex items-center gap-2 font-medium cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={editSettings.announcementEnabled}
-                    onChange={(e) =>
-                      setEditSettings((s) => ({
-                        ...s,
-                        announcementEnabled: e.target.checked,
-                      }))
-                    }
-                    className="w-4 h-4 accent-[#202D29]"
-                  />
-                  <span>Show Top Header Announcement Bar</span>
-                </label>
-                <input
-                  type="text"
-                  value={editSettings.announcementBanner}
-                  onChange={(e) =>
-                    setEditSettings((s) => ({ ...s, announcementBanner: e.target.value }))
-                  }
-                  placeholder="Optional notice banner across top of website..."
-                  className="w-full h-10 px-3 bg-white border border-[#202D29]/20"
-                />
-              </div>
-            </div>
+          {selectedSlug === 'settings' && (
+            <GlobalSettingsCmsEditor
+              settings={editSettings}
+              onChangeSettings={setEditSettings}
+              canManageSettings={permissions.canManageSettings}
+            />
           )}
 
-          {/* 2. HERO SLIDESHOW EDITOR */}
-          {activeModule === 'heroSlideshow' && (
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 bg-[#FCFAF6] border border-[#202D29]/10">
-                <label className="inline-flex items-center gap-2 font-medium cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={editSlideshow.autoPlay}
-                    onChange={(e) =>
-                      setEditSlideshow((prev) => ({ ...prev, autoPlay: e.target.checked }))
-                    }
-                    className="w-4 h-4 accent-[#202D29]"
-                  />
-                  <span>Auto-Rotate Slideshow</span>
-                </label>
-
-                <div>
-                  <label className="block text-[11px] text-[#6F7D70] mb-1">
-                    Slide Interval (ms)
-                  </label>
-                  <input
-                    type="number"
-                    min={2500}
-                    max={20000}
-                    step={500}
-                    value={editSlideshow.durationMs}
-                    onChange={(e) =>
-                      setEditSlideshow((prev) => ({
-                        ...prev,
-                        durationMs: Math.max(2500, Number(e.target.value) || 6500),
-                      }))
-                    }
-                    className="w-full h-9 px-2.5 bg-white border border-[#202D29]/20 tabular-nums"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] text-[#6F7D70] mb-1">
-                    Transition Style
-                  </label>
-                  <select
-                    value={editSlideshow.transition}
-                    onChange={(e) =>
-                      setEditSlideshow((prev) => ({
-                        ...prev,
-                        transition: e.target.value as HeroSlideshowConfig['transition'],
-                      }))
-                    }
-                    className="w-full h-9 px-2.5 bg-white border border-[#202D29]/20"
-                  >
-                    <option value="crossfade">Smooth Crossfade</option>
-                    <option value="zoom">Subtle Ken Burns Zoom</option>
-                    <option value="slide">Directional Transition</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="flex justify-between items-center">
-                <p className="font-medium text-[#202D29]">
-                  Hero Slides ({editSlideshow.slides.length})
-                </p>
-                <button
-                  type="button"
-                  onClick={addHeroSlide}
-                  className="px-3 py-1.5 bg-[#202D29] text-[#FCFAF6] inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Slide</span>
-                </button>
-              </div>
-
-              <div className="space-y-3">
-                {editSlideshow.slides.map((slide, idx) => (
-                  <div
-                    key={slide.id}
-                    className="p-4 border border-[#202D29]/15 bg-[#FCFAF6] space-y-3"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#202D29]/10">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono font-semibold text-[#202D29]">
-                          Slide #{idx + 1}
-                        </span>
-                        <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={slide.visible}
-                            onChange={(e) =>
-                              setEditSlideshow((prev) => ({
-                                ...prev,
-                                slides: prev.slides.map((s) =>
-                                  s.id === slide.id ? { ...s, visible: e.target.checked } : s
-                                ),
-                              }))
-                            }
-                            className="w-3.5 h-3.5 accent-[#202D29]"
-                          />
-                          <span>Visible</span>
-                        </label>
-                      </div>
-
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => moveSlide(idx, -1)}
-                          disabled={idx === 0}
-                          className="w-7 h-7 border border-[#202D29]/20 inline-flex items-center justify-center disabled:opacity-35 cursor-pointer"
-                        >
-                          <ArrowUp className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => moveSlide(idx, 1)}
-                          disabled={idx === editSlideshow.slides.length - 1}
-                          className="w-7 h-7 border border-[#202D29]/20 inline-flex items-center justify-center disabled:opacity-35 cursor-pointer"
-                        >
-                          <ArrowDown className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setEditSlideshow((prev) => ({
-                              ...prev,
-                              slides: prev.slides.filter((s) => s.id !== slide.id),
-                            }))
-                          }
-                          disabled={editSlideshow.slides.length <= 1}
-                          className="w-7 h-7 border border-red-200 text-red-700 inline-flex items-center justify-center disabled:opacity-35 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div>
-                        <label className="block text-[11px] text-[#6F7D70] mb-1">
-                          Media Type
-                        </label>
-                        <select
-                          value={slide.mediaType}
-                          onChange={(e) =>
-                            setEditSlideshow((prev) => ({
-                              ...prev,
-                              slides: prev.slides.map((s) =>
-                                s.id === slide.id
-                                  ? { ...s, mediaType: e.target.value as 'image' | 'video' }
-                                  : s
-                              ),
-                            }))
-                          }
-                          className="w-full h-9 px-2 bg-white border border-[#202D29]/20"
-                        >
-                          <option value="image">Image</option>
-                          <option value="video">Video</option>
-                        </select>
-                      </div>
-
-                      <div className="sm:col-span-2">
-                        <label className="block text-[11px] text-[#6F7D70] mb-1">
-                          Pick From Media Library
-                        </label>
-                        <select
-                          value={slide.src}
-                          onChange={(e) => {
-                            const asset = allGalleryAssets.find((a) => a.src === e.target.value);
-                            setEditSlideshow((prev) => ({
-                              ...prev,
-                              slides: prev.slides.map((s) =>
-                                s.id === slide.id
-                                  ? {
-                                      ...s,
-                                      src: e.target.value,
-                                      mediaType: asset?.mediaType || s.mediaType,
-                                      alt: asset?.alt || s.alt,
-                                    }
-                                  : s
-                              ),
-                            }));
-                          }}
-                          className="w-full h-9 px-2 bg-white border border-[#202D29]/20"
-                        >
-                          {allGalleryAssets.map((a) => (
-                            <option key={a.id} value={a.src}>
-                              [{a.mediaType === 'video' ? 'VIDEO' : 'PHOTO'}] {a.title}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] text-[#6F7D70] mb-1">
-                          Short Label
-                        </label>
-                        <input
-                          type="text"
-                          value={slide.label}
-                          onChange={(e) =>
-                            setEditSlideshow((prev) => ({
-                              ...prev,
-                              slides: prev.slides.map((s) =>
-                                s.id === slide.id ? { ...s, label: e.target.value } : s
-                              ),
-                            }))
-                          }
-                          className="w-full h-9 px-2.5 bg-white border border-[#202D29]/20"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] text-[#6F7D70] mb-1">CTA Label</label>
-                        <input
-                          type="text"
-                          value={slide.ctaLabel || ''}
-                          onChange={(e) =>
-                            setEditSlideshow((prev) => ({
-                              ...prev,
-                              slides: prev.slides.map((s) =>
-                                s.id === slide.id ? { ...s, ctaLabel: e.target.value } : s
-                              ),
-                            }))
-                          }
-                          className="w-full h-9 px-2.5 bg-white border border-[#202D29]/20"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] text-[#6F7D70] mb-1">CTA Path</label>
-                        <input
-                          type="text"
-                          value={slide.ctaPath || ''}
-                          onChange={(e) =>
-                            setEditSlideshow((prev) => ({
-                              ...prev,
-                              slides: prev.slides.map((s) =>
-                                s.id === slide.id ? { ...s, ctaPath: e.target.value } : s
-                              ),
-                            }))
-                          }
-                          className="w-full h-9 px-2.5 bg-white border border-[#202D29]/20 font-mono"
-                        />
-                      </div>
-
-                      <div className="sm:col-span-2">
-                        <label className="block text-[11px] text-[#6F7D70] mb-1">Caption</label>
-                        <input
-                          type="text"
-                          value={slide.caption}
-                          onChange={(e) =>
-                            setEditSlideshow((prev) => ({
-                              ...prev,
-                              slides: prev.slides.map((s) =>
-                                s.id === slide.id ? { ...s, caption: e.target.value } : s
-                              ),
-                            }))
-                          }
-                          className="w-full h-9 px-2.5 bg-white border border-[#202D29]/20"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-[11px] text-[#6F7D70] mb-1">
-                          Focal Position
-                        </label>
-                        <input
-                          type="text"
-                          value={slide.objectPosition}
-                          onChange={(e) =>
-                            setEditSlideshow((prev) => ({
-                              ...prev,
-                              slides: prev.slides.map((s) =>
-                                s.id === slide.id ? { ...s, objectPosition: e.target.value } : s
-                              ),
-                            }))
-                          }
-                          className="w-full h-9 px-2.5 bg-white border border-[#202D29]/20 font-mono"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+          {selectedSlug === 'home' && (
+            <HomeCmsEditor
+              homeCopy={editHomeCopy}
+              onChangeHomeCopy={setEditHomeCopy}
+              slideshow={editSlideshow}
+              onChangeSlideshow={setEditSlideshow}
+              sections={editSections}
+              onChangeSections={setEditSections}
+              highlights={editHighlights}
+              onChangeHighlights={setEditHighlights}
+              assets={allGalleryAssets}
+            />
           )}
 
-          {/* 3. HOME SECTION ORDER & VISIBILITY */}
-          {activeModule === 'homeSections' && (
-            <div className="space-y-2.5">
-              <p className="text-[#6F7D70]">
-                Toggle sections on/off or reorder how sections stack on the public Homepage.
-              </p>
-              {editSections.map((sec, idx) => (
-                <div
-                  key={sec.id}
-                  className="p-3 border border-[#202D29]/12 bg-[#FCFAF6] flex items-center justify-between gap-3"
-                >
-                  <label className="inline-flex items-center gap-2.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={sec.visible}
-                      onChange={(e) =>
-                        setEditSections((prev) =>
-                          prev.map((s) =>
-                            s.id === sec.id ? { ...s, visible: e.target.checked } : s
-                          )
-                        )
-                      }
-                      className="w-4 h-4 accent-[#202D29]"
-                    />
-                    <span className="font-medium text-[#202D29]">{sec.label}</span>
-                  </label>
-
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => moveHomeSection(idx, -1)}
-                      disabled={idx === 0}
-                      className="w-8 h-8 border border-[#202D29]/20 inline-flex items-center justify-center disabled:opacity-35 cursor-pointer"
-                    >
-                      <ArrowUp className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => moveHomeSection(idx, 1)}
-                      disabled={idx === editSections.length - 1}
-                      className="w-8 h-8 border border-[#202D29]/20 inline-flex items-center justify-center disabled:opacity-35 cursor-pointer"
-                    >
-                      <ArrowDown className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+          {selectedSlug === 'about' && (
+            <AboutCmsEditor
+              aboutCopy={editAboutCopy}
+              onChangeAboutCopy={setEditAboutCopy}
+              assets={allGalleryAssets}
+            />
           )}
 
-          {/* 4. HOME COPY */}
-          {activeModule === 'homeCopy' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {Object.entries(editHomeCopy).map(([field, val]) => (
-                <div
-                  key={field}
-                  className={
-                    String(val || '').length > 80 ? 'sm:col-span-2' : undefined
-                  }
-                >
-                  <label className="block font-medium text-[#242724] mb-1">{field}</label>
-                  {String(val || '').length > 80 ? (
-                    <textarea
-                      rows={3}
-                      value={String(val || '')}
-                      onChange={(e) =>
-                        setEditHomeCopy((prev) => ({ ...prev, [field]: e.target.value }))
-                      }
-                      className="w-full p-2.5 bg-[#FCFAF6] border border-[#202D29]/20"
-                    />
-                  ) : (
-                    <input
-                      type="text"
-                      value={String(val || '')}
-                      onChange={(e) =>
-                        setEditHomeCopy((prev) => ({ ...prev, [field]: e.target.value }))
-                      }
-                      className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20"
-                    />
-                  )}
-                </div>
-              ))}
-            </div>
+          {selectedSlug === 'accommodation' && (
+            <AccommodationCmsEditor
+              pageCopy={editPageCopy.accommodation}
+              onChangePageCopy={(next) =>
+                setEditPageCopy((prev) => ({ ...prev, accommodation: next }))
+              }
+              accommodation={editAccommodation}
+              onChangeAccommodation={setEditAccommodation}
+              roomFacilities={editRoomFacs}
+              onChangeRoomFacilities={setEditRoomFacs}
+              stayPurposes={editStayPurposes}
+              onChangeStayPurposes={setEditStayPurposes}
+              assets={allGalleryAssets}
+            />
           )}
 
-          {/* 5. ABOUT COPY */}
-          {activeModule === 'aboutCopy' && (
-            <div className="space-y-3">
-              {Object.entries(editAboutCopy).map(([field, val]) => (
-                <div key={field}>
-                  <label className="block font-medium mb-1">{field}</label>
-                  {String(val).length > 80 ? (
-                    <textarea
-                      rows={3}
-                      value={String(val)}
-                      onChange={(e) =>
-                        setEditAboutCopy((prev) => ({ ...prev, [field]: e.target.value }))
-                      }
-                      className="w-full p-2.5 bg-[#FCFAF6] border border-[#202D29]/20"
-                    />
-                  ) : (
-                    <input
-                      type="text"
-                      value={String(val)}
-                      onChange={(e) =>
-                        setEditAboutCopy((prev) => ({ ...prev, [field]: e.target.value }))
-                      }
-                      className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20"
-                    />
-                  )}
-                </div>
-              ))}
-            </div>
+          {selectedSlug === 'dining' && (
+            <DiningCmsEditor
+              pageCopy={editPageCopy.dining}
+              onChangePageCopy={(next) =>
+                setEditPageCopy((prev) => ({ ...prev, dining: next }))
+              }
+              diningContent={editDiningContent}
+              onChangeDiningContent={setEditDiningContent}
+              diningVenues={editDining}
+              onChangeDiningVenues={setEditDining}
+              assets={allGalleryAssets}
+            />
           )}
 
-          {/* 6. BANQUET COPY */}
-          {activeModule === 'banquetCopy' && (
-            <div className="space-y-3">
-              {(['headerKicker', 'headerTitle', 'headerDescription', 'sectionKicker', 'sectionHeadline', 'sectionDescription'] as const).map(
-                (field) => (
-                  <div key={field}>
-                    <label className="block font-medium mb-1">{field}</label>
-                    <textarea
-                      rows={2}
-                      value={editBanquetCopy[field]}
-                      onChange={(e) =>
-                        setEditBanquetCopy((prev) => ({ ...prev, [field]: e.target.value }))
-                      }
-                      className="w-full p-2.5 bg-[#FCFAF6] border border-[#202D29]/20"
-                    />
-                  </div>
-                )
-              )}
-              <div>
-                <label className="block font-medium mb-1">
-                  Supported Event Occasions (one per line)
-                </label>
-                <textarea
-                  rows={5}
-                  value={editBanquetCopy.occasions.join('\n')}
-                  onChange={(e) =>
-                    setEditBanquetCopy((prev) => ({
-                      ...prev,
-                      occasions: e.target.value.split('\n').filter(Boolean),
-                    }))
-                  }
-                  className="w-full p-2.5 bg-[#FCFAF6] border border-[#202D29]/20"
-                />
-              </div>
-            </div>
+          {selectedSlug === 'platinum-cafe' && (
+            <VenueCmsEditor
+              venueId="platinum-cafe"
+              diningVenues={editDining}
+              onChangeDiningVenues={setEditDining}
+              assets={allGalleryAssets}
+            />
           )}
 
-          {/* 7. SUBPAGES HEADER & SECTION COPY */}
-          {activeModule === 'pageCopy' && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap gap-1.5">
-                {(Object.keys(editPageCopy) as (keyof PageCopyMap)[]).map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => setActivePageKey(k)}
-                    className={`px-3 py-1.5 border capitalize cursor-pointer ${
-                      activePageKey === k
-                        ? 'bg-[#202D29] text-[#FCFAF6] border-[#202D29]'
-                        : 'bg-[#FCFAF6] border-[#202D29]/15'
-                    }`}
-                  >
-                    {k}
-                  </button>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {(
-                  [
-                    'headerKicker',
-                    'headerTitle',
-                    'headerDescription',
-                    'sectionKicker',
-                    'sectionHeadline',
-                    'sectionDescription',
-                    'ctaLabel',
-                    'ctaPath',
-                  ] as const
-                ).map((field) => (
-                  <div
-                    key={field}
-                    className={
-                      field.includes('Description') ? 'sm:col-span-2' : undefined
-                    }
-                  >
-                    <label className="block font-medium mb-1">{field}</label>
-                    <input
-                      type="text"
-                      value={editPageCopy[activePageKey]?.[field] || ''}
-                      onChange={(e) =>
-                        setEditPageCopy((prev) => ({
-                          ...prev,
-                          [activePageKey]: {
-                            ...prev[activePageKey],
-                            [field]: e.target.value,
-                          },
-                        }))
-                      }
-                      className="w-full h-10 px-3 bg-[#FCFAF6] border border-[#202D29]/20"
-                    />
-                  </div>
-                ))}
-              </div>
-            </div>
+          {selectedSlug === 'hills-bar-lounge' && (
+            <VenueCmsEditor
+              venueId="hills-bar-lounge"
+              diningVenues={editDining}
+              onChangeDiningVenues={setEditDining}
+              assets={allGalleryAssets}
+            />
           )}
 
-          {/* 8. DINING VENUES */}
-          {activeModule === 'diningVenues' && (
-            <div className="space-y-4">
-              {editDining.map((venue, idx) => (
-                <div
-                  key={venue.id}
-                  className="p-4 border border-[#202D29]/12 bg-[#FCFAF6] space-y-3"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-[#202D29]">
-                      {venue.index}. {venue.name}
-                    </span>
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={venue.visible !== false}
-                        onChange={(e) =>
-                          setEditDining((prev) =>
-                            prev.map((v, i) =>
-                              i === idx ? { ...v, visible: e.target.checked } : v
-                            )
-                          )
-                        }
-                        className="w-4 h-4 accent-[#202D29]"
-                      />
-                      <span>Show on Website</span>
-                    </label>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <input
-                      type="text"
-                      value={venue.name}
-                      onChange={(e) =>
-                        setEditDining((prev) =>
-                          prev.map((v, i) => (i === idx ? { ...v, name: e.target.value } : v))
-                        )
-                      }
-                      className="h-9 px-2.5 bg-white border border-[#202D29]/20"
-                    />
-                    <input
-                      type="text"
-                      value={venue.subtitle}
-                      onChange={(e) =>
-                        setEditDining((prev) =>
-                          prev.map((v, i) =>
-                            i === idx ? { ...v, subtitle: e.target.value } : v
-                          )
-                        )
-                      }
-                      className="h-9 px-2.5 bg-white border border-[#202D29]/20"
-                    />
-                    <textarea
-                      rows={2}
-                      value={venue.description}
-                      onChange={(e) =>
-                        setEditDining((prev) =>
-                          prev.map((v, i) =>
-                            i === idx ? { ...v, description: e.target.value } : v
-                          )
-                        )
-                      }
-                      className="sm:col-span-2 p-2.5 bg-white border border-[#202D29]/20"
-                    />
-                    <select
-                      value={venue.customMediaSrc || ''}
-                      onChange={(e) =>
-                        setEditDining((prev) =>
-                          prev.map((v, i) =>
-                            i === idx
-                              ? { ...v, customMediaSrc: e.target.value || undefined }
-                              : v
-                          )
-                        )
-                      }
-                      className="sm:col-span-2 h-9 px-2.5 bg-white border border-[#202D29]/20"
-                    >
-                      <option value="">Default Slot Photo ({venue.imageSlotKey || 'Text card'})</option>
-                      {allGalleryAssets
-                        .filter((a) => a.mediaType !== 'video')
-                        .map((a) => (
-                          <option key={a.id} value={a.src}>
-                            Custom Photo: {a.title}
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-                </div>
-              ))}
-            </div>
+          {selectedSlug === 'facilities' && (
+            <FacilitiesCmsEditor
+              pageCopy={editPageCopy.facilities}
+              onChangePageCopy={(next) =>
+                setEditPageCopy((prev) => ({ ...prev, facilities: next }))
+              }
+              facilityGroups={editFacGroups}
+              onChangeFacilityGroups={setEditFacGroups}
+              assets={allGalleryAssets}
+            />
           )}
 
-          {/* 9. FACILITIES */}
-          {activeModule === 'facilities' && (
-            <div className="space-y-4">
-              {editFacGroups.map((grp, idx) => (
-                <div
-                  key={grp.index}
-                  className="p-4 border border-[#202D29]/12 bg-[#FCFAF6] space-y-2.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-[#202D29]">
-                      {grp.index}. {grp.title}
-                    </span>
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={grp.visible !== false}
-                        onChange={(e) =>
-                          setEditFacGroups((prev) =>
-                            prev.map((g, i) =>
-                              i === idx ? { ...g, visible: e.target.checked } : g
-                            )
-                          )
-                        }
-                        className="w-4 h-4 accent-[#202D29]"
-                      />
-                      <span>Visible</span>
-                    </label>
-                  </div>
-                  <input
-                    type="text"
-                    value={grp.title}
-                    onChange={(e) =>
-                      setEditFacGroups((prev) =>
-                        prev.map((g, i) => (i === idx ? { ...g, title: e.target.value } : g))
-                      )
-                    }
-                    className="w-full h-9 px-2.5 bg-white border border-[#202D29]/20"
-                  />
-                  <textarea
-                    rows={2}
-                    value={grp.summary}
-                    onChange={(e) =>
-                      setEditFacGroups((prev) =>
-                        prev.map((g, i) => (i === idx ? { ...g, summary: e.target.value } : g))
-                      )
-                    }
-                    className="w-full p-2 bg-white border border-[#202D29]/20"
-                  />
-                </div>
-              ))}
-
-              <div className="pt-2 border-t border-[#202D29]/10">
-                <p className="font-semibold text-[#202D29] mb-2">Room Amenity Highlights</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {editRoomFacs.map((rf, idx) => (
-                    <div key={idx} className="p-2.5 bg-[#FCFAF6] border border-[#202D29]/10 space-y-1">
-                      <input
-                        type="text"
-                        value={rf.name}
-                        onChange={(e) =>
-                          setEditRoomFacs((prev) =>
-                            prev.map((r, i) => (i === idx ? { ...r, name: e.target.value } : r))
-                          )
-                        }
-                        className="w-full h-8 px-2 bg-white border border-[#202D29]/20 font-medium"
-                      />
-                      <input
-                        type="text"
-                        value={rf.note}
-                        onChange={(e) =>
-                          setEditRoomFacs((prev) =>
-                            prev.map((r, i) => (i === idx ? { ...r, note: e.target.value } : r))
-                          )
-                        }
-                        className="w-full h-8 px-2 bg-white border border-[#202D29]/20"
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+          {selectedSlug === 'banquet' && (
+            <BanquetCmsEditor
+              banquetCopy={editBanquetCopy}
+              onChangeBanquetCopy={setEditBanquetCopy}
+              banquetFeatures={editBanquetFeatures}
+              onChangeBanquetFeatures={setEditBanquetFeatures}
+              assets={allGalleryAssets}
+            />
           )}
 
-          {/* 10. LANDMARKS & HIGHLIGHTS */}
-          {activeModule === 'landmarks_highlights' && (
-            <div className="space-y-4">
-              <div>
-                <p className="font-semibold text-[#202D29] mb-2">Homepage Highlights Strip</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {editHighlights.map((hl, idx) => (
-                    <div key={idx} className="p-3 bg-[#FCFAF6] border border-[#202D29]/10 space-y-1.5">
-                      <input
-                        type="text"
-                        value={hl.label}
-                        onChange={(e) =>
-                          setEditHighlights((prev) =>
-                            prev.map((h, i) => (i === idx ? { ...h, label: e.target.value } : h))
-                          )
-                        }
-                        className="w-full h-8 px-2 bg-white border border-[#202D29]/20 font-medium"
-                      />
-                      <input
-                        type="text"
-                        value={hl.detail}
-                        onChange={(e) =>
-                          setEditHighlights((prev) =>
-                            prev.map((h, i) => (i === idx ? { ...h, detail: e.target.value } : h))
-                          )
-                        }
-                        className="w-full h-8 px-2 bg-white border border-[#202D29]/20"
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="font-semibold text-[#202D29] mb-2">Nearby Landmarks &amp; Distances</p>
-                <div className="space-y-2">
-                  {editLandmarks.map((lm, idx) => (
-                    <div
-                      key={lm.id || idx}
-                      className="p-3 bg-[#FCFAF6] border border-[#202D29]/10 grid grid-cols-1 sm:grid-cols-3 gap-2"
-                    >
-                      <input
-                        type="text"
-                        value={lm.name}
-                        onChange={(e) =>
-                          setEditLandmarks((prev) =>
-                            prev.map((l, i) => (i === idx ? { ...l, name: e.target.value } : l))
-                          )
-                        }
-                        className="h-8 px-2 bg-white border border-[#202D29]/20 font-medium"
-                      />
-                      <input
-                        type="text"
-                        value={lm.approximateDistance}
-                        onChange={(e) =>
-                          setEditLandmarks((prev) =>
-                            prev.map((l, i) =>
-                              i === idx ? { ...l, approximateDistance: e.target.value } : l
-                            )
-                          )
-                        }
-                        className="h-8 px-2 bg-white border border-[#202D29]/20"
-                      />
-                      <input
-                        type="text"
-                        value={lm.description}
-                        onChange={(e) =>
-                          setEditLandmarks((prev) =>
-                            prev.map((l, i) =>
-                              i === idx ? { ...l, description: e.target.value } : l
-                            )
-                          )
-                        }
-                        className="h-8 px-2 bg-white border border-[#202D29]/20"
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+          {selectedSlug === 'gallery' && (
+            <GalleryCmsEditor
+              pageCopy={editPageCopy.gallery}
+              onChangePageCopy={(next) =>
+                setEditPageCopy((prev) => ({ ...prev, gallery: next }))
+              }
+              galleryConfig={editGalleryConfig}
+              onChangeGalleryConfig={setEditGalleryConfig}
+              assets={allGalleryAssets}
+              onSaveAsset={saveGalleryAsset}
+              onReorderAssets={reorderGalleryAssets}
+            />
           )}
 
-          {/* 11. FAQS & EXTERNAL TRUST PROFILES */}
-          {activeModule === 'faq_trust' && (
-            <div className="space-y-5">
-              <div className="p-3 bg-[#FCFAF6] border border-[#202D29]/12 flex items-center justify-between">
-                <label className="inline-flex items-center gap-2 font-medium cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={editSettings.trustSectionVisible !== false}
-                    onChange={(e) =>
-                      setEditSettings((s) => ({
-                        ...s,
-                        trustSectionVisible: e.target.checked,
-                      }))
-                    }
-                    className="w-4 h-4 accent-[#202D29]"
-                  />
-                  <span>Show Verified External Review Directories Section</span>
-                </label>
-              </div>
-
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <p className="font-semibold text-[#202D29]">FAQs ({editFaqs.length})</p>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setEditFaqs((prev) => [
-                        ...prev,
-                        {
-                          id: `faq-${Date.now()}`,
-                          category: 'Booking & Policies',
-                          question: 'New FAQ Question',
-                          answer: 'Reception guidance...',
-                          visible: true,
-                        },
-                      ])
-                    }
-                    className="px-2.5 py-1 bg-[#202D29] text-[#FCFAF6] inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>Add FAQ</span>
-                  </button>
-                </div>
-
-                {editFaqs.map((faq, idx) => (
-                  <div
-                    key={idx}
-                    className="p-3 bg-[#FCFAF6] border border-[#202D29]/10 space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={faq.visible !== false}
-                          onChange={(e) =>
-                            setEditFaqs((prev) =>
-                              prev.map((f, i) =>
-                                i === idx ? { ...f, visible: e.target.checked } : f
-                              )
-                            )
-                          }
-                          className="w-3.5 h-3.5 accent-[#202D29]"
-                        />
-                        <span>Visible</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditFaqs((prev) => prev.filter((_, i) => i !== idx))
-                        }
-                        className="text-red-700 cursor-pointer"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                    <input
-                      type="text"
-                      value={faq.question}
-                      onChange={(e) =>
-                        setEditFaqs((prev) =>
-                          prev.map((f, i) =>
-                            i === idx ? { ...f, question: e.target.value } : f
-                          )
-                        )
-                      }
-                      className="w-full h-9 px-2.5 bg-white border border-[#202D29]/20 font-medium"
-                    />
-                    <textarea
-                      rows={2}
-                      value={faq.answer}
-                      onChange={(e) =>
-                        setEditFaqs((prev) =>
-                          prev.map((f, i) =>
-                            i === idx ? { ...f, answer: e.target.value } : f
-                          )
-                        )
-                      }
-                      className="w-full p-2 bg-white border border-[#202D29]/20"
-                    />
-                  </div>
-                ))}
-              </div>
-            </div>
+          {selectedSlug === 'location' && (
+            <LocationCmsEditor
+              pageCopy={editPageCopy.location}
+              onChangePageCopy={(next) =>
+                setEditPageCopy((prev) => ({ ...prev, location: next }))
+              }
+              locationContent={editLocation}
+              onChangeLocationContent={setEditLocation}
+              landmarks={editLandmarks}
+              onChangeLandmarks={setEditLandmarks}
+            />
           )}
 
-          {/* 12. ROUTE SEO METADATA */}
-          {activeModule === 'routeSeo' && (
-            <div className="space-y-4">
-              {Object.entries(editSeo).map(([routePath, cfg]) => (
-                <div
-                  key={routePath}
-                  className="p-4 bg-[#FCFAF6] border border-[#202D29]/12 space-y-2.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono font-semibold text-[#202D29]">{routePath}</span>
-                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(cfg.noIndex)}
-                        onChange={(e) =>
-                          setEditSeo((prev) => ({
-                            ...prev,
-                            [routePath]: { ...prev[routePath], noIndex: e.target.checked },
-                          }))
-                        }
-                        className="w-3.5 h-3.5 accent-[#202D29]"
-                      />
-                      <span>noindex</span>
-                    </label>
-                  </div>
-                  <input
-                    type="text"
-                    value={cfg.title}
-                    onChange={(e) =>
-                      setEditSeo((prev) => ({
-                        ...prev,
-                        [routePath]: { ...prev[routePath], title: e.target.value },
-                      }))
-                    }
-                    className="w-full h-9 px-2.5 bg-white border border-[#202D29]/20"
-                  />
-                  <textarea
-                    rows={2}
-                    value={cfg.description}
-                    onChange={(e) =>
-                      setEditSeo((prev) => ({
-                        ...prev,
-                        [routePath]: { ...prev[routePath], description: e.target.value },
-                      }))
-                    }
-                    className="w-full p-2 bg-white border border-[#202D29]/20"
-                  />
-                </div>
-              ))}
-            </div>
+          {selectedSlug === 'contact' && (
+            <ContactCmsEditor
+              pageCopy={editPageCopy.contact}
+              onChangePageCopy={(next) =>
+                setEditPageCopy((prev) => ({ ...prev, contact: next }))
+              }
+              contactContent={editContact}
+              onChangeContactContent={setEditContact}
+              settings={editSettings}
+              onChangeSettings={setEditSettings}
+              canManageSettings={permissions.canManageSettings}
+            />
+          )}
+
+          {selectedSlug === 'faq' && (
+            <FaqCmsEditor
+              pageCopy={editPageCopy.faq}
+              onChangePageCopy={(next) =>
+                setEditPageCopy((prev) => ({ ...prev, faq: next }))
+              }
+              faqConfig={editFaqConfig}
+              onChangeFaqConfig={setEditFaqConfig}
+              faqItems={editFaqs}
+              onChangeFaqItems={setEditFaqs}
+            />
+          )}
+
+          {selectedSlug === 'reviews-trust' && (
+            <ReviewsTrustCmsEditor
+              trustConfig={editTrustConfig}
+              onChangeTrustConfig={setEditTrustConfig}
+              profiles={editTrustProfiles}
+              onChangeProfiles={setEditTrustProfiles}
+            />
+          )}
+
+          {selectedSlug === 'seo' && (
+            <SeoCmsEditor
+              routeSeo={editSeo}
+              onChangeRouteSeo={setEditSeo}
+              assets={allGalleryAssets}
+            />
           )}
         </div>
       </div>
+
+      {/* Unsaved Changes Confirmation Modal */}
+      {pendingSwitchSlug && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white border border-[#202D29]/15 max-w-md w-full p-5 space-y-4 text-xs">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <h3 className="font-display text-lg text-[#202D29]">Unsaved Changes</h3>
+                <p className="text-[#525852] mt-1 leading-relaxed">
+                  You have unsaved edits in <strong>{activeNavMeta.label}</strong>. Save a cloud
+                  draft before switching pages or discard your local edits.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2 pt-3 border-t border-[#202D29]/10">
+              <button
+                type="button"
+                onClick={() => setPendingSwitchSlug(null)}
+                className="px-3.5 h-9 border border-[#202D29]/20 cursor-pointer"
+              >
+                Stay Here
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = pendingSwitchSlug;
+                  resetLocalEditsToSynced();
+                  setPendingSwitchSlug(null);
+                  commitPageSelect(target);
+                }}
+                className="px-3.5 h-9 border border-red-300 text-red-800 cursor-pointer"
+              >
+                Discard &amp; Switch
+              </button>
+              {selectedSlug !== 'settings' && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const target = pendingSwitchSlug;
+                    await runAction('draft');
+                    setPendingSwitchSlug(null);
+                    commitPageSelect(target);
+                  }}
+                  disabled={saving}
+                  className="px-4 h-9 bg-[#202D29] text-[#FCFAF6] font-medium cursor-pointer"
+                >
+                  Save Draft &amp; Switch
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Publish Confirmation Modal */}
+      {publishConfirmMode && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white border border-[#202D29]/15 max-w-md w-full p-5 space-y-4 text-xs">
+            <div className="flex items-center justify-between pb-2.5 border-b border-[#202D29]/10">
+              <h3 className="font-display text-lg text-[#202D29]">
+                {publishConfirmMode === 'all'
+                  ? `Publish All Pending Drafts (${draftSectionKeys.length})`
+                  : `Confirm Publish: ${activeNavMeta.label}`}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPublishConfirmMode(null)}
+                className="w-7 h-7 border border-[#202D29]/15 inline-flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="p-3 bg-[#FCFAF6] border border-[#202D29]/10 space-y-1.5">
+              <p className="text-[#202D29] font-medium">Sections Going Live</p>
+              <p className="font-mono text-[11px] text-[#525852] break-words">
+                {publishConfirmMode === 'all'
+                  ? draftSectionKeys.join(', ')
+                  : currentSectionKeys.length > 0
+                    ? currentSectionKeys.join(', ')
+                    : 'site_settings/hotelProfile'}
+              </p>
+              <p className="text-[11px] text-emerald-800">
+                Pre-publish validation checks passed. A versioned rollback snapshot will be saved.
+              </p>
+            </div>
+
+            <div>
+              <label className="block font-medium text-[#242724] mb-1">
+                Revision Note (Optional)
+              </label>
+              <input
+                type="text"
+                value={publishNote}
+                onChange={(e) => setPublishNote(e.target.value)}
+                placeholder="e.g. Updated seasonal tariff note & hero caption"
+                maxLength={200}
+                className="w-full h-9 px-3 bg-[#FCFAF6] border border-[#202D29]/20"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-[#202D29]/10">
+              <button
+                type="button"
+                onClick={() => setPublishConfirmMode(null)}
+                className="px-3.5 h-9 border border-[#202D29]/20 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmPublish()}
+                disabled={saving}
+                className="px-4 h-9 bg-[#202D29] text-[#FCFAF6] font-medium inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{saving ? 'Publishing...' : 'Publish Live Now'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

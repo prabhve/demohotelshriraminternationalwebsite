@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { ArrowRight, Calendar, Check, Phone } from 'lucide-react';
 import { useSiteContent } from '../context/SiteContentContext';
 import { trackMonitoringEvent } from '../services/monitoringService';
@@ -40,7 +41,7 @@ export default function BanquetPage() {
                   className="aspect-[16/10] border border-[#202D29]/12"
                 >
                   <HotelImage
-                    src={images.banquetHall.src}
+                    src={banquetCopy.bannerImageSrc || images.banquetHall.src}
                     alt={images.banquetHall.alt}
                     width={images.banquetHall.width}
                     height={images.banquetHall.height}
@@ -50,8 +51,8 @@ export default function BanquetPage() {
                 </ParallaxFrame>
               </TiltCard>
               <p className="mt-3 text-xs text-[#6F7D70]">
-                Indoor air-conditioned banquet and conference hall featuring a built-in
-                raised stage at Hotel Shri Ram International.
+                {banquetCopy.bannerCaption ||
+                  'Indoor air-conditioned banquet and conference hall featuring a built-in raised stage at Hotel Shri Ram International.'}
               </p>
             </MaskReveal>
 
@@ -82,17 +83,26 @@ export default function BanquetPage() {
 
               <div className="pt-2 space-y-4">
                 <p className="text-xs text-[#6F7D70] leading-relaxed">
-                  Hall seating layouts, catering details, and applicable charges are
-                  shared directly by hotel management based on your event date and guest
-                  count.
+                  {banquetCopy.hallCapacityNote ||
+                    'Hall seating layouts, catering details, and applicable charges are shared directly by hotel management based on your event date and guest count.'}
                 </p>
-                <a
-                  href="#banquet-enquiry"
-                  className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2.5 px-6 py-3 bg-[#202D29] text-[#FCFAF6] text-sm font-medium hover:bg-[#2F413B] transition-colors group"
-                >
-                  <span>Enquire for Your Event</span>
-                  <ArrowRight className="w-4 h-4 text-[#D6BE96] transition-transform duration-150 group-hover:translate-x-0.5" />
-                </a>
+                {(banquetCopy.ctaPath || '#banquet-enquiry').startsWith('#') ? (
+                  <a
+                    href={banquetCopy.ctaPath || '#banquet-enquiry'}
+                    className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2.5 px-6 py-3 bg-[#202D29] text-[#FCFAF6] text-sm font-medium hover:bg-[#2F413B] transition-colors group"
+                  >
+                    <span>{banquetCopy.ctaLabel || 'Enquire for Your Event'}</span>
+                    <ArrowRight className="w-4 h-4 text-[#D6BE96] transition-transform duration-150 group-hover:translate-x-0.5" />
+                  </a>
+                ) : (
+                  <Link
+                    to={banquetCopy.ctaPath || '/contact'}
+                    className="w-full sm:w-auto min-h-[46px] inline-flex items-center justify-center gap-2.5 px-6 py-3 bg-[#202D29] text-[#FCFAF6] text-sm font-medium hover:bg-[#2F413B] transition-colors group"
+                  >
+                    <span>{banquetCopy.ctaLabel || 'Enquire for Your Event'}</span>
+                    <ArrowRight className="w-4 h-4 text-[#D6BE96] transition-transform duration-150 group-hover:translate-x-0.5" />
+                  </Link>
+                )}
               </div>
             </Reveal>
           </div>
@@ -160,19 +170,29 @@ export default function BanquetPage() {
                         </span>
                       </p>
                       <h3 className="font-display text-xl text-[#202D29] mt-1">
-                        {ev.title}
+                        <Link to={`/events/${ev.slug}`} className="hover:text-[#8C7046]">
+                          {ev.title}
+                        </Link>
                       </h3>
                       <p className="text-sm text-[#525852] mt-1.5 leading-relaxed">
                         {ev.description}
                       </p>
                     </div>
-                    <a
-                      href="#banquet-enquiry"
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[#202D29] hover:text-[#8C7046] pt-2"
-                    >
-                      <span>{ev.ctaLabel || 'Enquire About Similar Event'}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </a>
+                    <div className="pt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <Link
+                        to={`/events/${ev.slug}`}
+                        className="font-medium text-[#8C7046] hover:text-[#202D29]"
+                      >
+                        Event Details
+                      </Link>
+                      <a
+                        href="#banquet-enquiry"
+                        className="inline-flex items-center gap-1.5 font-medium text-[#202D29] hover:text-[#8C7046]"
+                      >
+                        <span>{ev.ctaLabel || 'Enquire About Similar Event'}</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </a>
+                    </div>
                   </div>
                 </article>
               ))}

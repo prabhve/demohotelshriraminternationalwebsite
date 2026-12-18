@@ -1,6 +1,7 @@
 import { Suspense, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Expand, Film } from 'lucide-react';
+import { ArrowRight, Calendar, Expand, Film } from 'lucide-react';
 import { useSiteContent } from '../context/SiteContentContext';
 import { trackMonitoringEvent } from '../services/monitoringService';
 import type { GalleryCategory } from '../types/hotel';
@@ -26,14 +27,37 @@ const CATEGORIES: GalleryCategory[] = [
 ];
 
 export default function GalleryPage() {
-  const { galleryItems, pageCopy, routeSeo } = useSiteContent();
+  const { galleryItems, galleryConfig, publishedEvents, pageCopy, routeSeo } = useSiteContent();
   const [selectedCategory, setSelectedCategory] = useState<GalleryCategory>('All');
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
+  const galleryEvents = useMemo(
+    () =>
+      publishedEvents.filter(
+        (ev) => ev.status === 'published' && ev.placements?.includes('gallery')
+      ),
+    [publishedEvents]
+  );
+
+  const visibleCategoryTabs = useMemo(() => {
+    const allowed = new Set(galleryConfig.visibleCategories);
+    return CATEGORIES.filter((cat) => cat === 'All' || allowed.has(cat));
+  }, [galleryConfig.visibleCategories]);
+
+  const permittedItems = useMemo(() => {
+    const allowed = new Set(galleryConfig.visibleCategories);
+    const filtered = galleryItems.filter((item) => allowed.has(item.category));
+    if (!galleryConfig.showFeaturedFirst) return filtered;
+    return [...filtered].sort((a, b) => {
+      if (Boolean(b.featured) !== Boolean(a.featured)) return b.featured ? 1 : -1;
+      return (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
+    });
+  }, [galleryConfig.showFeaturedFirst, galleryConfig.visibleCategories, galleryItems]);
+
   const visibleItems = useMemo(() => {
-    if (selectedCategory === 'All') return galleryItems;
-    return galleryItems.filter((item) => item.category === selectedCategory);
-  }, [galleryItems, selectedCategory]);
+    if (selectedCategory === 'All') return permittedItems;
+    return permittedItems.filter((item) => item.category === selectedCategory);
+  }, [permittedItems, selectedCategory]);
 
   return (
     <>
@@ -53,12 +77,12 @@ export default function GalleryPage() {
               aria-label="Filter gallery by category"
               className="flex flex-wrap items-center gap-1.5 sm:gap-2"
             >
-              {CATEGORIES.map((category) => {
+              {visibleCategoryTabs.map((category) => {
                 const active = selectedCategory === category;
                 const count =
                   category === 'All'
-                    ? galleryItems.length
-                    : galleryItems.filter((i) => i.category === category).length;
+                    ? permittedItems.length
+                    : permittedItems.filter((i) => i.category === category).length;
 
                 return (
                   <button
@@ -86,17 +110,21 @@ export default function GalleryPage() {
                     )}
                     <span className="relative z-10">
                       {category}{' '}
-                      <span className="opacity-70 tabular-nums">({count})</span>
+                      {galleryConfig.showMediaCount && (
+                        <span className="opacity-70 tabular-nums">({count})</span>
+                      )}
                     </span>
                   </button>
                 );
               })}
             </div>
 
-            <p className="text-xs text-[#6F7D70] shrink-0">
-              Showing {visibleItems.length} authentic property{' '}
-              {visibleItems.length === 1 ? 'photograph' : 'photographs'}
-            </p>
+            {galleryConfig.showMediaCount && (
+              <p className="text-xs text-[#6F7D70] shrink-0">
+                Showing {visibleItems.length} authentic property{' '}
+                {visibleItems.length === 1 ? 'media item' : 'media items'}
+              </p>
+            )}
           </div>
 
           {/* Editorial Responsive Grid with 3D Tilt & Smooth Category Transitions */}
@@ -189,6 +217,59 @@ export default function GalleryPage() {
               })}
             </motion.div>
           </AnimatePresence>
+
+          {galleryEvents.length > 0 && (
+            <div className="mt-12 pt-10 border-t border-[#202D29]/12 space-y-6">
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <p className="font-accent italic text-lg text-[#8C7046]">
+                    Scheduled Celebrations
+                  </p>
+                  <h2 className="font-display text-2xl sm:text-3xl text-[#202D29]">
+                    Event Gallery &amp; Highlights
+                  </h2>
+                </div>
+                <Link
+                  to="/events"
+                  className="inline-flex items-center gap-1.5 text-sm font-medium text-[#202D29] hover:text-[#8C7046]"
+                >
+                  <span>All Events</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {galleryEvents.map((ev) => (
+                  <Link
+                    key={ev.id}
+                    to={`/events/${ev.slug}`}
+                    className="group bg-[#F2EEE5]/60 border border-[#202D29]/12 hover:border-[#A88A5C] transition-colors overflow-hidden flex flex-col justify-between"
+                  >
+                    {ev.bannerImage && (
+                      <div className="aspect-[16/10] bg-[#E6DFD1] overflow-hidden">
+                        <HotelImage
+                          src={ev.bannerImage}
+                          alt={ev.title}
+                          containerClassName="w-full h-full"
+                          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
+                        />
+                      </div>
+                    )}
+                    <div className="p-4 sm:p-5 space-y-1.5">
+                      <p className="inline-flex items-center gap-1.5 text-xs text-[#8C7046] tabular-nums">
+                        <Calendar className="w-3.5 h-3.5" />
+                        <span>{ev.eventDate || 'Upcoming'}</span>
+                      </p>
+                      <h3 className="font-display text-lg text-[#202D29] group-hover:text-[#8C7046]">
+                        {ev.title}
+                      </h3>
+                      <p className="text-xs text-[#525852] line-clamp-2">{ev.description}</p>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </section>
 
