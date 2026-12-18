@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
-import { HOTEL_CONFIG } from '../../config/hotel';
+import { useSiteContent } from '../../context/SiteContentContext';
 import type { StayPurpose } from '../../types/hotel';
 import { RoomEnquiryForm } from '../forms/RoomEnquiryForm';
 
@@ -25,6 +25,7 @@ export function RoomEnquiryModal({
   initialAdults = 2,
   initialRooms = 1,
 }: RoomEnquiryModalProps) {
+  const { hotelConfig } = useSiteContent();
   const closeBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -79,11 +80,11 @@ export function RoomEnquiryModal({
                   id="room-enquiry-modal-title"
                   className="font-display text-xl sm:text-2xl text-[#FCFAF6] mt-0.5 leading-snug"
                 >
-                  {HOTEL_CONFIG.property.roomCategory}
+                  {hotelConfig.property.roomCategory}
                 </h2>
                 <p className="text-[11.5px] sm:text-xs text-[#FCFAF6]/75 mt-1">
-                  Enquire for Current Tariff · Check-in {HOTEL_CONFIG.property.checkInTime} / Check-out{' '}
-                  {HOTEL_CONFIG.property.checkOutTime}
+                  Enquire for Current Tariff · Check-in {hotelConfig.property.checkInTime} / Check-out{' '}
+                  {hotelConfig.property.checkOutTime}
                 </p>
               </div>
 

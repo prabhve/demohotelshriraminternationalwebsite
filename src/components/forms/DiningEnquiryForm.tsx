@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AlertCircle, Loader2, MessageCircle } from 'lucide-react';
-import { HOTEL_CONFIG } from '../../config/hotel';
+import { useSiteContent } from '../../context/SiteContentContext';
 import { submitEnquiry } from '../../services/enquiryService';
 import type {
   DiningEnquiryPayload,
@@ -9,7 +9,6 @@ import type {
 } from '../../types/hotel';
 import {
   buildDiningWhatsAppMessage,
-  buildWhatsAppUrl,
   isValidMobileNumber,
   isValidOptionalEmail,
   openWhatsAppHandoff,
@@ -39,6 +38,7 @@ export function DiningEnquiryForm({
   defaultVenue = 'In-House Multicuisine Restaurant',
   idPrefix = 'dining-enq',
 }: DiningEnquiryFormProps) {
+  const { hotelConfig, buildWhatsAppUrl } = useSiteContent();
   const today = getTodayIso();
   const [fullName, setFullName] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
@@ -376,7 +376,7 @@ export function DiningEnquiryForm({
         <p className="text-xs text-[#525852] leading-relaxed max-w-md">
           Submitting prepares a WhatsApp dining enquiry for{' '}
           <span className="text-[#202D29] font-medium tabular-nums whitespace-nowrap">
-            {HOTEL_CONFIG.contact.mobileDisplay}
+            {hotelConfig.contact.mobileDisplay}
           </span>
           . Press Send inside WhatsApp to reach reception.
         </p>

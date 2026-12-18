@@ -53,7 +53,7 @@ export interface RoomEnquiryPayload {
   adults: number;
   children: number;
   numberOfRooms: number;
-  roomPreference: 'Furnished AC Double Room';
+  roomPreference: string;
   stayPurpose: StayPurpose;
   specialRequests?: string;
   website?: string; // Honeypot field for spam protection

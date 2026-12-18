@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
@@ -22,18 +22,19 @@ import {
   Wifi,
   type LucideIcon,
 } from 'lucide-react';
-import { HOTEL_CONFIG } from '../../config/hotel';
-import { HOTEL_IMAGES } from '../../data/hotelContent';
+import { useSiteContent } from '../../context/SiteContentContext';
+import { useResolvedMediaSrc } from '../../hooks/useResolvedMediaSrc';
 import type { StayPurpose } from '../../types/hotel';
 import { TiltCard } from '../interactions/TiltCard';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
-const GalleryLightbox = lazy(() =>
+const GalleryLightbox = lazyWithRetry(() =>
   import('../gallery/GalleryLightbox').then((m) => ({
     default: m.GalleryLightbox,
   }))
 );
 
-const RoomEnquiryModal = lazy(() =>
+const RoomEnquiryModal = lazyWithRetry(() =>
   import('./RoomEnquiryModal').then((m) => ({
     default: m.RoomEnquiryModal,
   }))
@@ -213,6 +214,8 @@ interface RoomExplorerProps {
 }
 
 export function RoomExplorer({ compact = false }: RoomExplorerProps) {
+  const { hotelConfig, images } = useSiteContent();
+  const resolvedRoomSrc = useResolvedMediaSrc(images.guestRoom.src);
   const [showHotspots, setShowHotspots] = useState(true);
   const [activeHotspotId, setActiveHotspotId] = useState<string>('double-bed');
   const [activeTab, setActiveTab] = useState<AmenityCategory>('All');
@@ -243,10 +246,10 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
           >
             <div className="relative w-full aspect-[960/660] bg-[#16201D] overflow-hidden group">
               <img
-                src={HOTEL_IMAGES.guestRoom.src}
-                alt={HOTEL_IMAGES.guestRoom.alt}
-                width={HOTEL_IMAGES.guestRoom.width}
-                height={HOTEL_IMAGES.guestRoom.height}
+                src={resolvedRoomSrc || images.guestRoom.src}
+                alt={images.guestRoom.alt}
+                width={images.guestRoom.width}
+                height={images.guestRoom.height}
                 sizes="(max-width: 1024px) 100vw, 58vw"
                 loading="eager"
                 referrerPolicy="no-referrer"
@@ -375,14 +378,14 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
                     animate={{ opacity: 1 }}
                     className="text-xs text-[#6F7D70]"
                   >
-                    Actual photograph of our {HOTEL_CONFIG.property.roomCategory} at Hotel Shri
-                    Ram International, Anpara. Click “Inspect Room” to highlight visible features.
+                    Actual photograph of our {hotelConfig.property.roomCategory} at{' '}
+                    {hotelConfig.name}, {hotelConfig.address.locality}. Click “Inspect Room” to highlight visible features.
                   </motion.p>
                 )}
               </AnimatePresence>
 
               <div className="pt-3 border-t border-[#202D29]/10 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11.5px] text-[#6F7D70]">
-                <span>Actual Room Photograph · {HOTEL_CONFIG.property.roomCategory}</span>
+                <span>Actual Room Photograph · {hotelConfig.property.roomCategory}</span>
                 <span>AC &amp; Seasonal Heating · En-Suite Bath · Daily Housekeeping</span>
               </div>
             </div>
@@ -394,13 +397,13 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
           <div className="space-y-5">
             <div>
               <p className="font-accent italic text-lg text-[#8C7046]">
-                Primary Room Category · 40 Rooms
+                Primary Room Category · {hotelConfig.property.totalRooms} Rooms
               </p>
               <h2 className="font-display text-2xl sm:text-3xl text-[#202D29] mt-1 leading-tight">
-                {HOTEL_CONFIG.property.roomCategory}
+                {hotelConfig.property.roomCategory}
               </h2>
               <p className="text-xs text-[#6F7D70] mt-2 leading-relaxed">
-                Occupancy: {HOTEL_CONFIG.property.standardOccupancy} · Extra bed on request · Three elevator-served floors
+                Occupancy: {hotelConfig.property.standardOccupancy} · {hotelConfig.property.extraBedPolicy} · {hotelConfig.property.floors} elevator-served floors
               </p>
             </div>
 
@@ -427,7 +430,7 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
                   <span>Check-in / Check-out</span>
                 </span>
                 <span className="text-sm font-semibold text-[#202D29] whitespace-nowrap">
-                  {HOTEL_CONFIG.property.checkInTime} / {HOTEL_CONFIG.property.checkOutTime}
+                  {hotelConfig.property.checkInTime} / {hotelConfig.property.checkOutTime}
                 </span>
               </div>
             </div>
@@ -491,14 +494,14 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
             </motion.button>
 
             <a
-              href={HOTEL_CONFIG.contact.mobileHref}
+              href={hotelConfig.contact.mobileHref}
               className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-3 bg-[#FCFAF6] border border-[#202D29]/20 text-[#202D29] text-[13px] sm:text-sm font-medium hover:bg-[#F2EEE5] hover:border-[#A88A5C] transition-colors tabular-nums text-center"
             >
               <Phone className="w-4 h-4 text-[#A88A5C] shrink-0" />
               <span className="min-[360px]:whitespace-nowrap">
                 Call Reception ·{' '}
                 <span className="whitespace-nowrap">
-                  {HOTEL_CONFIG.contact.mobileDisplay}
+                  {hotelConfig.contact.mobileDisplay}
                 </span>
               </span>
             </a>
@@ -621,8 +624,8 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
                     Direct Front Desk Assistance
                   </p>
                   <p className="text-sm font-medium text-[#FCFAF6] mt-1 leading-snug">
-                    Check-in {HOTEL_CONFIG.property.checkInTime} · Check-out{' '}
-                    {HOTEL_CONFIG.property.checkOutTime}
+                    Check-in {hotelConfig.property.checkInTime} · Check-out{' '}
+                    {hotelConfig.property.checkOutTime}
                   </p>
                   <p className="text-xs text-[#FCFAF6]/75 mt-1 leading-relaxed">
                     Confirm live room availability, applicable tariff, or extra bedding directly with reception.
@@ -651,11 +654,11 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
                 </span>
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-[#FCFAF6] leading-snug">
-                    {HOTEL_CONFIG.property.totalRooms} AC Rooms · 3 Elevator Floors
+                    {hotelConfig.property.totalRooms} AC Rooms · {hotelConfig.property.floors} Elevator Floors
                   </p>
                   <p className="text-xs text-[#FCFAF6]/75 mt-1 leading-relaxed">
-                    Check-in {HOTEL_CONFIG.property.checkInTime} / Check-out{' '}
-                    {HOTEL_CONFIG.property.checkOutTime} with generator power backup.
+                    Check-in {hotelConfig.property.checkInTime} / Check-out{' '}
+                    {hotelConfig.property.checkOutTime} with generator power backup.
                   </p>
                 </div>
               </motion.div>
@@ -668,7 +671,7 @@ export function RoomExplorer({ compact = false }: RoomExplorerProps) {
       {lightboxOpen && (
         <Suspense fallback={null}>
           <GalleryLightbox
-            items={[HOTEL_IMAGES.guestRoom]}
+            items={[images.guestRoom]}
             activeIndex={0}
             onClose={() => setLightboxOpen(false)}
             onNavigate={() => {}}

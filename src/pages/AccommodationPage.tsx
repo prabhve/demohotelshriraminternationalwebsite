@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { ArrowRight, Phone } from 'lucide-react';
-import { HOTEL_CONFIG } from '../config/hotel';
-import { STAY_PURPOSES } from '../data/hotelContent';
-import { ROUTE_SEO } from '../data/seoMetadata';
+import { useSiteContent } from '../context/SiteContentContext';
+import { trackMonitoringEvent } from '../services/monitoringService';
 import type { StayPurpose } from '../types/hotel';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Reveal } from '../components/ui/Reveal';
@@ -11,6 +10,7 @@ import { RoomEnquiryForm } from '../components/forms';
 import { TiltCard } from '../components/interactions/TiltCard';
 
 export default function AccommodationPage() {
+  const { hotelConfig, stayPurposes, routeSeo } = useSiteContent();
   const [selectedPurpose, setSelectedPurpose] = useState<StayPurpose>('Individual Stay');
 
   const handleSelectPurpose = (purpose: StayPurpose) => {
@@ -25,9 +25,9 @@ export default function AccommodationPage() {
     <>
       <PageHeader
         kicker="Accommodation in Anpara"
-        title="40 Furnished Air-Conditioned Double Rooms"
+        title={`${hotelConfig.property.totalRooms} ${hotelConfig.property.roomCategory}s`}
         description="Thoughtfully maintained rooms across three elevator-served floors, designed for comfortable individual, corporate, family, and group stays at Auri More, NH-75."
-        breadcrumbs={ROUTE_SEO['/accommodation'].breadcrumbs}
+        breadcrumbs={routeSeo['/accommodation']?.breadcrumbs || [{ label: 'Home', path: '/' }, { label: 'Accommodation', path: '/accommodation' }]}
       />
 
       {/* Interactive Room Explorer Showcase */}
@@ -48,14 +48,14 @@ export default function AccommodationPage() {
               Enquire by Stay Purpose
             </h2>
             <p className="mt-3 text-sm sm:text-base text-[#525852] leading-relaxed">
-              All stays are hosted in our {HOTEL_CONFIG.property.roomCategory}. Select
+              All stays are hosted in our {hotelConfig.property.roomCategory}. Select
               your stay purpose below so reception can assist with appropriate room
               allocation, extra bedding, or multi-room coordination.
             </p>
           </Reveal>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
-            {STAY_PURPOSES.map((item, idx) => (
+            {stayPurposes.map((item, idx) => (
               <Reveal key={item.purpose} delay={idx * 0.05}>
                 <TiltCard
                   maxTilt={2.5}
@@ -63,7 +63,7 @@ export default function AccommodationPage() {
                 >
                   <div>
                     <p className="text-xs text-[#6F7D70]">
-                      Stay Purpose · {HOTEL_CONFIG.property.roomCategory}
+                      Stay Purpose · {hotelConfig.property.roomCategory}
                     </p>
                     <h3 className="font-display text-xl sm:text-2xl text-[#202D29] mt-1.5">
                       {item.purpose === 'Group Stay'
@@ -114,7 +114,7 @@ export default function AccommodationPage() {
               </h2>
               <p className="text-sm text-[#525852] leading-relaxed">
                 Share your check-in and check-out dates, room count, and stay purpose
-                for our {HOTEL_CONFIG.property.roomCategory}. Reception will confirm
+                for our {hotelConfig.property.roomCategory}. Reception will confirm
                 current tariff and room availability directly.
               </p>
 
@@ -122,13 +122,13 @@ export default function AccommodationPage() {
                 <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#202D29]/10">
                   <span className="text-[#6F7D70]">Room Inventory</span>
                   <span className="font-medium text-[#202D29] text-right">
-                    {HOTEL_CONFIG.property.totalRooms} AC Rooms · {HOTEL_CONFIG.property.floors} Floors
+                    {hotelConfig.property.totalRooms} AC Rooms · {hotelConfig.property.floors} Floors
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#202D29]/10 tabular-nums">
                   <span className="text-[#6F7D70]">Check-in / Check-out</span>
                   <span className="font-medium text-[#202D29] text-right">
-                    {HOTEL_CONFIG.property.checkInTime} / {HOTEL_CONFIG.property.checkOutTime}
+                    {hotelConfig.property.checkInTime} / {hotelConfig.property.checkOutTime}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
@@ -145,7 +145,8 @@ export default function AccommodationPage() {
                 </p>
                 <div className="grid grid-cols-1 min-[415px]:grid-cols-2 lg:grid-cols-1 gap-2">
                   <a
-                    href={HOTEL_CONFIG.contact.mobileHref}
+                    href={hotelConfig.contact.mobileHref}
+                    onClick={() => void trackMonitoringEvent('call_click', '/accommodation', 'Mobile Desk')}
                     className="flex items-center justify-between min-[415px]:justify-start lg:justify-between xl:justify-start gap-2.5 px-3.5 py-2.5 min-h-[44px] bg-[#FCFAF6] border border-[#202D29]/12 hover:border-[#A88A5C] transition-colors group"
                   >
                     <span className="flex items-center gap-2 min-w-0">
@@ -159,12 +160,13 @@ export default function AccommodationPage() {
                         Mobile
                       </span>
                       <span className="block text-[13px] font-medium text-[#202D29] group-hover:text-[#8C7046] tabular-nums whitespace-nowrap min-[415px]:mt-0.5 lg:mt-0 xl:mt-0.5">
-                        {HOTEL_CONFIG.contact.mobileDisplay}
+                        {hotelConfig.contact.mobileDisplay}
                       </span>
                     </span>
                   </a>
                   <a
-                    href={HOTEL_CONFIG.contact.landlineHref}
+                    href={hotelConfig.contact.landlineHref}
+                    onClick={() => void trackMonitoringEvent('call_click', '/accommodation', 'Landline Desk')}
                     className="flex items-center justify-between min-[415px]:justify-start lg:justify-between xl:justify-start gap-2.5 px-3.5 py-2.5 min-h-[44px] bg-[#FCFAF6] border border-[#202D29]/12 hover:border-[#A88A5C] transition-colors group"
                   >
                     <span className="flex items-center gap-2 min-w-0">
@@ -178,7 +180,7 @@ export default function AccommodationPage() {
                         Landline
                       </span>
                       <span className="block text-[13px] font-medium text-[#202D29] group-hover:text-[#8C7046] tabular-nums whitespace-nowrap min-[415px]:mt-0.5 lg:mt-0 xl:mt-0.5">
-                        {HOTEL_CONFIG.contact.landlineDisplay}
+                        {hotelConfig.contact.landlineDisplay}
                       </span>
                     </span>
                   </a>

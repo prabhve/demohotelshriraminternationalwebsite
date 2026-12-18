@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AnimatePresence,
@@ -15,9 +15,10 @@ import {
   Pause,
   Play,
 } from 'lucide-react';
-import { HOTEL_CONFIG } from '../../config/hotel';
-import { HOTEL_IMAGES } from '../../data/hotelContent';
-import { buildQuickWhatsAppUrl } from '../../utils/whatsapp';
+import { useSiteContent } from '../../context/SiteContentContext';
+import { useResolvedMediaSrc } from '../../hooks/useResolvedMediaSrc';
+import { fetchResolvedMediaSrc } from '../../services/mediaResolver';
+import { trackMonitoringEvent } from '../../services/monitoringService';
 
 interface HeroSlide {
   id: string;
@@ -31,83 +32,110 @@ interface HeroSlide {
 }
 
 const SLIDE_DURATION_MS = 3000;
-const SECONDARY_PHRASE = 'Comfort • Hospitality • Convenience';
-
-// Strictly unique genuine hotel photographs with deliberate focal points for portrait mobile & wide desktop
-const HERO_SLIDES: HeroSlide[] = [
-  {
-    id: 'exterior',
-    src: HOTEL_IMAGES.facadeBanner.src,
-    alt: HOTEL_IMAGES.facadeBanner.alt,
-    label: 'Exterior Facade',
-    caption: 'Three-storey heritage frontage at Auri More, NH-75',
-    objectPosition: 'object-[50%_20%] sm:object-[center_26%]',
-    width: HOTEL_IMAGES.facadeBanner.width,
-    height: HOTEL_IMAGES.facadeBanner.height,
-  },
-  {
-    id: 'guest-room',
-    src: HOTEL_IMAGES.guestRoom.src,
-    alt: HOTEL_IMAGES.guestRoom.alt,
-    label: 'Furnished AC Double Room',
-    caption: '40 air-conditioned guest rooms across three elevator-served floors',
-    objectPosition: 'object-[55%_50%] sm:object-center',
-    width: HOTEL_IMAGES.guestRoom.width,
-    height: HOTEL_IMAGES.guestRoom.height,
-  },
-  {
-    id: 'platinum-cafe',
-    src: HOTEL_IMAGES.platinumCafe.src,
-    alt: HOTEL_IMAGES.platinumCafe.alt,
-    label: 'Platinum Cafe',
-    caption: 'Ground-floor arrival portico and cafe frontage along NH-75',
-    objectPosition: 'object-[50%_45%] sm:object-center',
-    width: HOTEL_IMAGES.platinumCafe.width,
-    height: HOTEL_IMAGES.platinumCafe.height,
-  },
-  {
-    id: 'hills-bar-lounge',
-    src: HOTEL_IMAGES.hillsBarLounge.src,
-    alt: HOTEL_IMAGES.hillsBarLounge.alt,
-    label: 'Hills Bar & Lounge',
-    caption: 'Dedicated indoor lounge and bar counter for quiet evening relaxation',
-    objectPosition: 'object-[52%_45%] sm:object-center',
-    width: HOTEL_IMAGES.hillsBarLounge.width,
-    height: HOTEL_IMAGES.hillsBarLounge.height,
-  },
-  {
-    id: 'banquet-hall',
-    src: HOTEL_IMAGES.banquetHall.src,
-    alt: HOTEL_IMAGES.banquetHall.alt,
-    label: 'Banquet & Conference Hall',
-    caption: 'Indoor air-conditioned venue with raised stage for celebrations and meetings',
-    objectPosition: 'object-[50%_45%] sm:object-center',
-    width: HOTEL_IMAGES.banquetHall.width,
-    height: HOTEL_IMAGES.banquetHall.height,
-  },
-  {
-    id: 'arrival-forecourt',
-    src: HOTEL_IMAGES.gateEntrance.src,
-    alt: HOTEL_IMAGES.gateEntrance.alt,
-    label: 'Main Gate & Arrival',
-    caption: 'Direct NH-75 access and on-site parking at Auri More, Anpara',
-    objectPosition: 'object-[50%_30%] sm:object-[center_35%]',
-    width: HOTEL_IMAGES.gateEntrance.width,
-    height: HOTEL_IMAGES.gateEntrance.height,
-  },
-];
 
 interface HomeHeroProps {
   onOpenBooking?: () => void;
 }
 
+function HeroSlideImage({
+  slide,
+  isPrimary,
+}: {
+  slide: HeroSlide;
+  isPrimary: boolean;
+}) {
+  const resolvedSrc = useResolvedMediaSrc(slide.src);
+
+  return (
+    <img
+      src={resolvedSrc || slide.src}
+      alt={slide.alt}
+      width={slide.width}
+      height={slide.height}
+      sizes="100vw"
+      loading="eager"
+      decoding={isPrimary ? 'sync' : 'async'}
+      fetchPriority={isPrimary ? 'high' : 'auto'}
+      referrerPolicy="no-referrer"
+      className={`block w-full h-full object-cover ${slide.objectPosition}`}
+    />
+  );
+}
+
 export function HomeHero({ onOpenBooking }: HomeHeroProps) {
+  const { images, homeCopy, hotelConfig, buildQuickWhatsAppUrl } = useSiteContent();
   const touchStartX = useRef<number | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [typedCount, setTypedCount] = useState(0);
 
   const [isDesktopParallax, setIsDesktopParallax] = useState(false);
+
+  const heroSlides: HeroSlide[] = useMemo(
+    () => [
+      {
+        id: 'exterior',
+        src: images.facadeBanner.src,
+        alt: images.facadeBanner.alt,
+        label: images.facadeBanner.title || 'Exterior Facade',
+        caption: images.facadeBanner.caption || 'Three-storey heritage frontage at Auri More, NH-75',
+        objectPosition: 'object-[50%_20%] sm:object-[center_26%]',
+        width: images.facadeBanner.width,
+        height: images.facadeBanner.height,
+      },
+      {
+        id: 'guest-room',
+        src: images.guestRoom.src,
+        alt: images.guestRoom.alt,
+        label: images.guestRoom.title || 'Furnished AC Double Room',
+        caption: images.guestRoom.caption || `${hotelConfig.property.totalRooms} air-conditioned guest rooms across three elevator-served floors`,
+        objectPosition: 'object-[55%_50%] sm:object-center',
+        width: images.guestRoom.width,
+        height: images.guestRoom.height,
+      },
+      {
+        id: 'platinum-cafe',
+        src: images.platinumCafe.src,
+        alt: images.platinumCafe.alt,
+        label: images.platinumCafe.title || 'Platinum Cafe',
+        caption: images.platinumCafe.caption || 'Ground-floor arrival portico and cafe frontage along NH-75',
+        objectPosition: 'object-[50%_45%] sm:object-center',
+        width: images.platinumCafe.width,
+        height: images.platinumCafe.height,
+      },
+      {
+        id: 'hills-bar-lounge',
+        src: images.hillsBarLounge.src,
+        alt: images.hillsBarLounge.alt,
+        label: images.hillsBarLounge.title || 'Hills Bar & Lounge',
+        caption: images.hillsBarLounge.caption || 'Dedicated indoor lounge and bar counter for quiet evening relaxation',
+        objectPosition: 'object-[52%_45%] sm:object-center',
+        width: images.hillsBarLounge.width,
+        height: images.hillsBarLounge.height,
+      },
+      {
+        id: 'banquet-hall',
+        src: images.banquetHall.src,
+        alt: images.banquetHall.alt,
+        label: images.banquetHall.title || 'Banquet & Conference Hall',
+        caption: images.banquetHall.caption || 'Indoor air-conditioned venue with raised stage for celebrations and meetings',
+        objectPosition: 'object-[50%_45%] sm:object-center',
+        width: images.banquetHall.width,
+        height: images.banquetHall.height,
+      },
+      {
+        id: 'arrival-forecourt',
+        src: images.gateEntrance.src,
+        alt: images.gateEntrance.alt,
+        label: images.gateEntrance.title || 'Main Gate & Arrival',
+        caption: images.gateEntrance.caption || 'Direct NH-75 access and on-site parking at Auri More, Anpara',
+        objectPosition: 'object-[50%_30%] sm:object-[center_35%]',
+        width: images.gateEntrance.width,
+        height: images.gateEntrance.height,
+      },
+    ],
+    [hotelConfig.property.totalRooms, images]
+  );
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -128,49 +156,55 @@ export function HomeHero({ onOpenBooking }: HomeHeroProps) {
     ['0%', isDesktopParallax ? '6%' : '0%']
   );
 
-  const currentSlide = HERO_SLIDES[activeIndex];
+  const currentSlide = heroSlides[activeIndex % heroSlides.length];
+  const secondaryPhrase = homeCopy.heroSecondaryPhrase;
 
   const goNext = useCallback(() => {
-    setActiveIndex((prev) => (prev + 1) % HERO_SLIDES.length);
-  }, []);
+    setActiveIndex((prev) => (prev + 1) % heroSlides.length);
+  }, [heroSlides.length]);
 
   const goPrev = useCallback(() => {
-    setActiveIndex((prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length);
-  }, []);
+    setActiveIndex((prev) => (prev - 1 + heroSlides.length) % heroSlides.length);
+  }, [heroSlides.length]);
 
   // Auto-advance slideshow every 3 seconds unless explicitly paused by user
   useEffect(() => {
     if (paused) return;
     const timer = window.setInterval(() => {
-      setActiveIndex((prev) => (prev + 1) % HERO_SLIDES.length);
+      setActiveIndex((prev) => (prev + 1) % heroSlides.length);
     }, SLIDE_DURATION_MS);
     return () => window.clearInterval(timer);
-  }, [paused, activeIndex]);
+  }, [paused, activeIndex, heroSlides.length]);
 
   // Progressive preloading of next slide for seamless crossfade
   useEffect(() => {
-    const nextIdx = (activeIndex + 1) % HERO_SLIDES.length;
-    const preload = new Image();
-    preload.src = HERO_SLIDES[nextIdx].src;
-  }, [activeIndex]);
+    const nextIdx = (activeIndex + 1) % heroSlides.length;
+    const nextSrc = heroSlides[nextIdx].src;
+    if (nextSrc.startsWith('media:')) {
+      void fetchResolvedMediaSrc(nextSrc);
+    } else {
+      const preload = new Image();
+      preload.src = nextSrc;
+    }
+  }, [activeIndex, heroSlides]);
 
   // Smooth one-time character reveal for secondary accent phrase
   useEffect(() => {
-    if (typedCount >= SECONDARY_PHRASE.length) return;
+    if (typedCount >= secondaryPhrase.length) return;
     const timer = window.setTimeout(
       () => setTypedCount((c) => c + 1),
       typedCount === 0 ? 380 : 34
     );
     return () => window.clearTimeout(timer);
-  }, [typedCount]);
+  }, [secondaryPhrase.length, typedCount]);
 
   const whatsappHeroHref = buildQuickWhatsAppUrl(
-    'I would like to enquire about room availability and current tariff at Hotel Shri Ram International, Anpara.'
+    `I would like to enquire about room availability and current tariff at ${hotelConfig.name}, ${hotelConfig.address.locality}.`
   );
 
   return (
     <section
-      aria-label="Hotel Shri Ram International Showcase"
+      aria-label={`${hotelConfig.name} Showcase`}
       onTouchStart={(e) => {
         touchStartX.current = e.touches[0]?.clientX ?? null;
       }}
@@ -206,18 +240,7 @@ export function HomeHero({ onOpenBooking }: HomeHeroProps) {
             }}
             className="absolute inset-0"
           >
-            <img
-              src={currentSlide.src}
-              alt={currentSlide.alt}
-              width={currentSlide.width}
-              height={currentSlide.height}
-              sizes="100vw"
-              loading="eager"
-              decoding={activeIndex === 0 ? 'sync' : 'async'}
-              fetchPriority={activeIndex === 0 ? 'high' : 'auto'}
-              referrerPolicy="no-referrer"
-              className={`block w-full h-full object-cover ${currentSlide.objectPosition}`}
-            />
+            <HeroSlideImage slide={currentSlide} isPrimary={activeIndex === 0} />
           </motion.div>
         </AnimatePresence>
 
@@ -242,7 +265,7 @@ export function HomeHero({ onOpenBooking }: HomeHeroProps) {
               transition={{ duration: 0.55, delay: 0.05, ease: [0.22, 1, 0.36, 1] }}
               className="text-[11px] min-[360px]:text-xs sm:text-sm font-medium tracking-[0.14em] text-[#D6BE96] mb-2.5 sm:mb-3"
             >
-              {HOTEL_CONFIG.name} · Auri More, Anpara
+              {homeCopy.heroKicker}
             </motion.p>
 
             {/* Masked Hero Headline Reveal */}
@@ -253,7 +276,7 @@ export function HomeHero({ onOpenBooking }: HomeHeroProps) {
                 transition={{ duration: 0.72, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
                 className="font-display sri-hero-title font-medium text-[#FCFAF6]"
               >
-                An Elegant Stay in the Heart of Anpara.
+                {homeCopy.heroHeadline}
               </motion.h1>
             </div>
 
@@ -271,12 +294,12 @@ export function HomeHero({ onOpenBooking }: HomeHeroProps) {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ duration: 0.45, delay: 0.22 }}
-              aria-label={SECONDARY_PHRASE}
+              aria-label={secondaryPhrase}
               className="mt-3 sm:mt-3.5 font-accent italic text-lg min-[360px]:text-xl sm:text-2xl text-[#E7D4B3] min-h-[1.75rem]"
             >
               <span aria-hidden="true">
-                {SECONDARY_PHRASE.slice(0, typedCount)}
-                {typedCount < SECONDARY_PHRASE.length && (
+                {secondaryPhrase.slice(0, typedCount)}
+                {typedCount < secondaryPhrase.length && (
                   <span className="inline-block w-[1.5px] h-4 sm:h-5 bg-[#A88A5C] ml-1 align-middle animate-pulse" />
                 )}
               </span>
@@ -288,9 +311,7 @@ export function HomeHero({ onOpenBooking }: HomeHeroProps) {
               transition={{ duration: 0.65, delay: 0.26, ease: [0.22, 1, 0.36, 1] }}
               className="mt-2.5 sm:mt-3.5 text-[13.5px] min-[360px]:text-[15px] sm:text-lg text-[#FCFAF6]/88 leading-relaxed max-w-xl"
             >
-              Discover a welcoming stay at Auri More, NH-75 in Anpara, bringing
-              together 40 AC guest rooms, multicuisine dining, Platinum Cafe, Hills Bar
-              &amp; Lounge, and indoor banquet spaces.
+              {homeCopy.heroDescription}
             </motion.p>
 
             {/* Three-Level Mobile & Desktop Responsive Action Cluster */}
@@ -329,6 +350,7 @@ export function HomeHero({ onOpenBooking }: HomeHeroProps) {
 
               <a
                 href={whatsappHeroHref}
+                onClick={() => void trackMonitoringEvent('whatsapp_click', '/', 'hero-whatsapp')}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center justify-center gap-1.5 min-[360px]:gap-2 px-3 min-[360px]:px-4 sm:px-6 min-h-[46px] py-2.5 bg-[#202D29]/80 border border-[#FCFAF6]/35 text-[#FCFAF6] text-[13px] min-[360px]:text-sm font-medium tracking-wide hover:bg-[#202D29] hover:border-[#D6BE96] active:scale-[0.985] transition-all text-center whitespace-nowrap"
@@ -352,7 +374,7 @@ export function HomeHero({ onOpenBooking }: HomeHeroProps) {
                   className="sm:text-right min-w-0 max-w-xs"
                 >
                   <p className="text-[11.5px] min-[360px]:text-xs text-[#D6BE96] tabular-nums leading-snug">
-                    0{activeIndex + 1} / 0{HERO_SLIDES.length} · {currentSlide.label}
+                    0{activeIndex + 1} / 0{heroSlides.length} · {currentSlide.label}
                   </p>
                   <p className="hidden sm:block text-xs text-[#FCFAF6]/78 mt-1 leading-relaxed">
                     {currentSlide.caption}
@@ -400,7 +422,7 @@ export function HomeHero({ onOpenBooking }: HomeHeroProps) {
               aria-label="Hero showcase slides"
               className="flex items-center gap-2 w-full sm:w-[240px] lg:w-[260px] sm:self-end"
             >
-              {HERO_SLIDES.map((slide, idx) => {
+              {heroSlides.map((slide, idx) => {
                 const isActive = idx === activeIndex;
                 return (
                   <button

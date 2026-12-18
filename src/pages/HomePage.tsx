@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -7,20 +7,17 @@ import {
   Phone,
   UtensilsCrossed,
 } from 'lucide-react';
-import { HOTEL_CONFIG } from '../config/hotel';
-import {
-  HOTEL_IMAGES,
-  NEARBY_LANDMARKS,
-  QUICK_INFO_HIGHLIGHTS,
-} from '../data/hotelContent';
+import { useSiteContent } from '../context/SiteContentContext';
+import { trackMonitoringEvent } from '../services/monitoringService';
 import { HomeHero } from '../components/hero/HomeHero';
 import { QuickBookingBar } from '../components/booking/QuickBookingBar';
 import { RoomExplorer } from '../components/room-explorer/RoomExplorer';
 import { ExternalTrustSection } from '../components/sections/ExternalTrustSection';
 import { HotelImage } from '../components/ui/HotelImage';
 import { Reveal } from '../components/ui/Reveal';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 
-const RoomEnquiryModal = lazy(() =>
+const RoomEnquiryModal = lazyWithRetry(() =>
   import('../components/room-explorer/RoomEnquiryModal').then((m) => ({
     default: m.RoomEnquiryModal,
   }))
@@ -33,6 +30,7 @@ import { StaggerGroup, StaggerItem } from '../components/motion/StaggerGroup';
 import { TiltCard } from '../components/interactions/TiltCard';
 
 export default function HomePage() {
+  const { hotelConfig, images, homeCopy, quickHighlights, nearbyLandmarks } = useSiteContent();
   const [bookingModalOpen, setBookingModalOpen] = useState(false);
 
   return (
@@ -47,7 +45,7 @@ export default function HomePage() {
             stagger={0.055}
             className="grid grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-y-4 sm:gap-y-5 gap-x-5 sm:gap-x-6 lg:divide-x lg:divide-[#FCFAF6]/15"
           >
-            {QUICK_INFO_HIGHLIGHTS.map((item, idx) => (
+            {quickHighlights.map((item, idx) => (
               <StaggerItem key={item.label} className={idx > 0 ? 'lg:pl-6' : ''}>
                 <p className="font-display text-[15px] min-[360px]:text-base sm:text-lg text-[#FCFAF6] leading-snug">
                   {item.label}
@@ -75,49 +73,42 @@ export default function HomePage() {
                   className="aspect-[4/3] sm:aspect-[4/5] max-h-[540px] border border-[#202D29]/10"
                 >
                   <HotelImage
-                    src={HOTEL_IMAGES.exteriorVertical.src}
-                    alt={HOTEL_IMAGES.exteriorVertical.alt}
-                    width={HOTEL_IMAGES.exteriorVertical.width}
-                    height={HOTEL_IMAGES.exteriorVertical.height}
+                    src={images.exteriorVertical.src}
+                    alt={images.exteriorVertical.alt}
+                    width={images.exteriorVertical.width}
+                    height={images.exteriorVertical.height}
                     containerClassName="w-full h-full"
                     className="w-full h-full object-cover object-top"
                   />
                 </ParallaxFrame>
               </TiltCard>
               <p className="mt-3 text-xs text-[#6F7D70] flex flex-wrap items-center justify-between gap-2">
-                <span>Three-storey elevation at Auri More</span>
-                <span className="tabular-nums">NH-75, Anpara</span>
+                <span>Three-storey elevation at {hotelConfig.address.line1}</span>
+                <span className="tabular-nums">{hotelConfig.address.corridor}, {hotelConfig.address.locality}</span>
               </p>
             </MaskReveal>
 
             <Reveal className="lg:col-span-7 space-y-5 sm:space-y-6" delay={0.08}>
               <p className="font-accent italic text-lg sm:text-xl text-[#8C7046]">
-                A Composed Address on National Highway 75
+                {homeCopy.introKicker}
               </p>
               <TextMaskReveal>
                 <h2 className="sri-section-title font-display text-[#202D29]">
-                  Practical Hospitality for Travellers, Families, and Visiting Teams
+                  {homeCopy.introHeadline}
                 </h2>
               </TextMaskReveal>
               <EditorialLine tone="bronze" className="max-w-24" />
               <p className="text-[15px] sm:text-base text-[#525852] leading-relaxed">
-                Positioned right beside Anpara Police Station at Auri More, Hotel Shri
-                Ram International brings together 40 furnished air-conditioned guest
-                rooms across three elevator-served floors, on-site multicuisine dining,
-                Platinum Cafe, Hills Bar &amp; Lounge, and an indoor air-conditioned
-                banquet and conference hall.
+                {homeCopy.introPara1}
               </p>
               <p className="text-[15px] sm:text-base text-[#525852] leading-relaxed">
-                Whether arriving by rail at Anpara Railway Station for regional
-                power-project assignments, travelling along NH-75 with family, or
-                gathering guests for a celebration, every essential stays seamlessly
-                within reach under one roof.
+                {homeCopy.introPara2}
               </p>
 
               <StaggerGroup className="pt-4 border-t border-[#202D29]/12 grid grid-cols-3 gap-3 sm:gap-6">
                 <StaggerItem>
                   <p className="font-display text-lg min-[360px]:text-xl sm:text-2xl text-[#202D29] tabular-nums">
-                    40
+                    {hotelConfig.property.totalRooms}
                   </p>
                   <p className="text-[11px] sm:text-xs text-[#6F7D70] mt-1 leading-snug">
                     Furnished AC rooms
@@ -125,7 +116,7 @@ export default function HomePage() {
                 </StaggerItem>
                 <StaggerItem>
                   <p className="font-display text-lg min-[360px]:text-xl sm:text-2xl text-[#202D29] tabular-nums">
-                    {HOTEL_CONFIG.property.checkInTime}
+                    {hotelConfig.property.checkInTime}
                   </p>
                   <p className="text-[11px] sm:text-xs text-[#6F7D70] mt-1 leading-snug">
                     Standard check-in
@@ -133,7 +124,7 @@ export default function HomePage() {
                 </StaggerItem>
                 <StaggerItem>
                   <p className="font-display text-lg min-[360px]:text-xl sm:text-2xl text-[#202D29] tabular-nums">
-                    {HOTEL_CONFIG.property.checkOutTime}
+                    {hotelConfig.property.checkOutTime}
                   </p>
                   <p className="text-[11px] sm:text-xs text-[#6F7D70] mt-1 leading-snug">
                     Standard check-out
@@ -218,10 +209,10 @@ export default function HomePage() {
               >
                 <ParallaxFrame offsetPx={18} className="aspect-[16/10]">
                   <HotelImage
-                    src={HOTEL_IMAGES.platinumCafe.src}
-                    alt={HOTEL_IMAGES.platinumCafe.alt}
-                    width={HOTEL_IMAGES.platinumCafe.width}
-                    height={HOTEL_IMAGES.platinumCafe.height}
+                    src={images.platinumCafe.src}
+                    alt={images.platinumCafe.alt}
+                    width={images.platinumCafe.width}
+                    height={images.platinumCafe.height}
                     containerClassName="w-full h-full"
                     className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.03]"
                   />
@@ -250,10 +241,10 @@ export default function HomePage() {
               >
                 <ParallaxFrame offsetPx={18} className="aspect-[16/10]">
                   <HotelImage
-                    src={HOTEL_IMAGES.hillsBarLounge.src}
-                    alt={HOTEL_IMAGES.hillsBarLounge.alt}
-                    width={HOTEL_IMAGES.hillsBarLounge.width}
-                    height={HOTEL_IMAGES.hillsBarLounge.height}
+                    src={images.hillsBarLounge.src}
+                    alt={images.hillsBarLounge.alt}
+                    width={images.hillsBarLounge.width}
+                    height={images.hillsBarLounge.height}
                     containerClassName="w-full h-full"
                     className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.03]"
                   />
@@ -317,19 +308,16 @@ export default function HomePage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 lg:gap-12 items-center">
             <Reveal className="lg:col-span-5 space-y-5 order-2 lg:order-1">
               <p className="font-accent italic text-lg sm:text-xl text-[#D6BE96]">
-                Gatherings &amp; Conferences
+                {homeCopy.banquetKicker}
               </p>
               <TextMaskReveal>
                 <h2 className="sri-section-title font-display text-[#FCFAF6]">
-                  Indoor Air-Conditioned Banquet &amp; Conference Hall
+                  {homeCopy.banquetHeadline}
                 </h2>
               </TextMaskReveal>
               <EditorialLine tone="bronze" className="max-w-24" />
               <p className="text-sm sm:text-base text-[#FCFAF6]/80 leading-relaxed">
-                Host family celebrations, receptions, community gatherings, and business
-                meetings inside our air-conditioned hall featuring a raised stage,
-                in-house catering coordination, generator power backup, and 40 guest
-                rooms on-site for visiting attendees.
+                {homeCopy.banquetDescription}
               </p>
               <div className="pt-2 flex flex-col min-[415px]:flex-row min-[415px]:flex-wrap gap-3">
                 <Link
@@ -355,10 +343,10 @@ export default function HomePage() {
                   className="aspect-[16/10] border border-[#FCFAF6]/15"
                 >
                   <HotelImage
-                    src={HOTEL_IMAGES.banquetHall.src}
-                    alt={HOTEL_IMAGES.banquetHall.alt}
-                    width={HOTEL_IMAGES.banquetHall.width}
-                    height={HOTEL_IMAGES.banquetHall.height}
+                    src={images.banquetHall.src}
+                    alt={images.banquetHall.alt}
+                    width={images.banquetHall.width}
+                    height={images.banquetHall.height}
                     containerClassName="w-full h-full"
                   />
                 </ParallaxFrame>
@@ -374,25 +362,25 @@ export default function HomePage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 lg:gap-12 items-center">
             <Reveal className="lg:col-span-6 space-y-5 sm:space-y-6">
               <p className="font-accent italic text-lg sm:text-xl text-[#8C7046]">
-                Auri More · NH-75 Connectivity
+                {homeCopy.locationKicker}
               </p>
               <TextMaskReveal>
                 <h2 className="sri-section-title font-display text-[#202D29]">
-                  Easy to Reach in Anpara, Sonbhadra
+                  {homeCopy.locationHeadline}
                 </h2>
               </TextMaskReveal>
               <EditorialLine tone="bronze" className="max-w-24" />
 
               <div className="flex items-start gap-3 text-sm sm:text-base text-[#242724]">
                 <MapPin className="w-5 h-5 text-[#A88A5C] shrink-0 mt-0.5" />
-                <p className="leading-relaxed">{HOTEL_CONFIG.address.full}</p>
+                <p className="leading-relaxed">{hotelConfig.address.full}</p>
               </div>
 
               <StaggerGroup
                 stagger={0.05}
                 className="border-t border-[#202D29]/12 divide-y divide-[#202D29]/10"
               >
-                {NEARBY_LANDMARKS.slice(0, 4).map((landmark) => (
+                {nearbyLandmarks.slice(0, 4).map((landmark) => (
                   <StaggerItem
                     key={landmark.id}
                     className="py-3 sm:py-3.5 flex items-baseline justify-between gap-4 text-sm"
@@ -417,7 +405,7 @@ export default function HomePage() {
                   <ArrowRight className="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5 shrink-0" />
                 </Link>
                 <a
-                  href={HOTEL_CONFIG.externalLinks.googleMapsDirections}
+                  href={hotelConfig.externalLinks.googleMapsDirections}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="w-full min-[415px]:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 border border-[#202D29]/20 text-[#202D29] text-[13px] font-medium hover:bg-[#F2EEE5] transition-colors whitespace-nowrap"
@@ -426,11 +414,12 @@ export default function HomePage() {
                   <ArrowUpRight className="w-4 h-4 text-[#A88A5C] shrink-0" />
                 </a>
                 <a
-                  href={HOTEL_CONFIG.contact.mobileHref}
+                  href={hotelConfig.contact.mobileHref}
+                  onClick={() => void trackMonitoringEvent('call_click', '/', 'Home Location Call')}
                   className="w-full min-[415px]:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 border border-[#202D29]/20 text-[#202D29] text-[13px] font-medium hover:bg-[#F2EEE5] transition-colors tabular-nums whitespace-nowrap"
                 >
                   <Phone className="w-4 h-4 text-[#A88A5C] shrink-0" />
-                  <span>{HOTEL_CONFIG.contact.mobileDisplay}</span>
+                  <span>{hotelConfig.contact.mobileDisplay}</span>
                 </a>
               </div>
             </Reveal>
@@ -442,10 +431,10 @@ export default function HomePage() {
                   className="aspect-[7/8] max-h-[520px] border border-[#202D29]/10"
                 >
                   <HotelImage
-                    src={HOTEL_IMAGES.gateEntrance.src}
-                    alt={HOTEL_IMAGES.gateEntrance.alt}
-                    width={HOTEL_IMAGES.gateEntrance.width}
-                    height={HOTEL_IMAGES.gateEntrance.height}
+                    src={images.gateEntrance.src}
+                    alt={images.gateEntrance.alt}
+                    width={images.gateEntrance.width}
+                    height={images.gateEntrance.height}
                     containerClassName="w-full h-full"
                     className="w-full h-full object-cover object-top"
                   />

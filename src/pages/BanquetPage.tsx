@@ -1,7 +1,6 @@
 import { ArrowRight, Check, Phone } from 'lucide-react';
-import { HOTEL_CONFIG } from '../config/hotel';
-import { BANQUET_FEATURES, HOTEL_IMAGES } from '../data/hotelContent';
-import { ROUTE_SEO } from '../data/seoMetadata';
+import { useSiteContent } from '../context/SiteContentContext';
+import { trackMonitoringEvent } from '../services/monitoringService';
 import { PageHeader } from '../components/ui/PageHeader';
 import { HotelImage } from '../components/ui/HotelImage';
 import { Reveal } from '../components/ui/Reveal';
@@ -12,22 +11,15 @@ import { StaggerGroup, StaggerItem } from '../components/motion/StaggerGroup';
 import { TiltCard } from '../components/interactions/TiltCard';
 import { BanquetEnquiryForm } from '../components/forms';
 
-const OCCASIONS = [
-  'Family celebrations & milestone dinners',
-  'Wedding receptions & engagement ceremonies',
-  'Community & social gatherings',
-  'Business meetings & regional briefings',
-  'Corporate workshops & project conferences',
-];
-
 export default function BanquetPage() {
+  const { hotelConfig, images, banquetCopy, banquetFeatures, routeSeo } = useSiteContent();
   return (
     <>
       <PageHeader
-        kicker="Banquet & Conference Hall"
-        title="Indoor Air-Conditioned Event Space in Anpara"
-        description="Host family functions, receptions, community gatherings, and business meetings inside a dedicated air-conditioned hall with a raised stage and on-site guest accommodation."
-        breadcrumbs={ROUTE_SEO['/banquet'].breadcrumbs}
+        kicker={banquetCopy.headerKicker}
+        title={banquetCopy.headerTitle}
+        description={banquetCopy.headerDescription}
+        breadcrumbs={routeSeo['/banquet']?.breadcrumbs || [{ label: 'Home', path: '/' }, { label: 'Banquet & Events', path: '/banquet' }]}
       />
 
       {/* Visual Feature Section */}
@@ -41,10 +33,10 @@ export default function BanquetPage() {
                   className="aspect-[16/10] border border-[#202D29]/12"
                 >
                   <HotelImage
-                    src={HOTEL_IMAGES.banquetHall.src}
-                    alt={HOTEL_IMAGES.banquetHall.alt}
-                    width={HOTEL_IMAGES.banquetHall.width}
-                    height={HOTEL_IMAGES.banquetHall.height}
+                    src={images.banquetHall.src}
+                    alt={images.banquetHall.alt}
+                    width={images.banquetHall.width}
+                    height={images.banquetHall.height}
                     containerClassName="w-full h-full"
                     priority
                   />
@@ -58,16 +50,13 @@ export default function BanquetPage() {
 
             <Reveal className="lg:col-span-5 space-y-5 sm:space-y-6" delay={0.08}>
               <p className="font-accent italic text-lg sm:text-xl text-[#8C7046]">
-                Designed for Celebrations &amp; Meetings
+                {banquetCopy.sectionKicker}
               </p>
               <h2 className="sri-section-title font-display text-[#202D29]">
-                Comfortable Indoor Venue on NH-75
+                {banquetCopy.sectionHeadline}
               </h2>
               <p className="text-sm sm:text-base text-[#525852] leading-relaxed">
-                Whether planning a formal family reception or a corporate briefing in
-                Anpara, our indoor air-conditioned hall provides an organized venue
-                with direct access from Auri More, on-site parking, and 40 guest rooms
-                for visiting guests.
+                {banquetCopy.sectionDescription}
               </p>
 
               <div className="pt-4 border-t border-[#202D29]/12">
@@ -75,7 +64,7 @@ export default function BanquetPage() {
                   Suitable Occasions
                 </h3>
                 <ul className="space-y-2.5 text-sm text-[#242724]">
-                  {OCCASIONS.map((item) => (
+                  {banquetCopy.occasions.map((item) => (
                     <li key={item} className="flex items-start gap-2.5">
                       <Check className="w-4 h-4 text-[#A88A5C] shrink-0 mt-0.5" />
                       <span>{item}</span>
@@ -107,7 +96,7 @@ export default function BanquetPage() {
       <section className="sri-section-compact bg-[#F2EEE5] border-y border-[#202D29]/10">
         <div className="sri-container">
           <StaggerGroup className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-            {BANQUET_FEATURES.map((feature, idx) => (
+            {banquetFeatures.map((feature, idx) => (
               <StaggerItem key={feature.title}>
                 <div className="h-full bg-[#FCFAF6] border border-[#202D29]/10 p-5 sm:p-6 hover:border-[#A88A5C]/45 hover:-translate-y-0.5 transition-all duration-200 hover:shadow-[0_6px_18px_rgba(32,45,41,0.06)]">
                   <p className="text-xs text-[#8C7046] tabular-nums">
@@ -160,7 +149,7 @@ export default function BanquetPage() {
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[#6F7D70]">Guest Support</span>
                   <span className="font-medium text-[#202D29] text-right">
-                    {HOTEL_CONFIG.property.totalRooms} Rooms · Parking · Backup
+                    {hotelConfig.property.totalRooms} Rooms · Parking · Backup
                   </span>
                 </div>
               </div>
@@ -169,7 +158,8 @@ export default function BanquetPage() {
                 <p className="text-xs font-medium text-[#6F7D70]">Direct Event Assistance</p>
                 <div className="grid grid-cols-1 min-[415px]:grid-cols-2 lg:grid-cols-1 gap-2">
                   <a
-                    href={HOTEL_CONFIG.contact.mobileHref}
+                    href={hotelConfig.contact.mobileHref}
+                    onClick={() => void trackMonitoringEvent('call_click', '/banquet', 'Banquet Mobile')}
                     className="flex items-center justify-between min-[415px]:justify-start lg:justify-between xl:justify-start gap-2.5 px-3.5 py-2.5 min-h-[44px] bg-[#F2EEE5]/75 border border-[#202D29]/12 hover:border-[#A88A5C] transition-colors group"
                   >
                     <span className="flex items-center gap-2 min-w-0">
@@ -183,12 +173,13 @@ export default function BanquetPage() {
                         Mobile
                       </span>
                       <span className="block text-[13px] font-medium text-[#202D29] group-hover:text-[#8C7046] tabular-nums whitespace-nowrap min-[415px]:mt-0.5 lg:mt-0 xl:mt-0.5">
-                        {HOTEL_CONFIG.contact.mobileDisplay}
+                        {hotelConfig.contact.mobileDisplay}
                       </span>
                     </span>
                   </a>
                   <a
-                    href={HOTEL_CONFIG.contact.landlineHref}
+                    href={hotelConfig.contact.landlineHref}
+                    onClick={() => void trackMonitoringEvent('call_click', '/banquet', 'Banquet Landline')}
                     className="flex items-center justify-between min-[415px]:justify-start lg:justify-between xl:justify-start gap-2.5 px-3.5 py-2.5 min-h-[44px] bg-[#F2EEE5]/75 border border-[#202D29]/12 hover:border-[#A88A5C] transition-colors group"
                   >
                     <span className="flex items-center gap-2 min-w-0">
@@ -202,7 +193,7 @@ export default function BanquetPage() {
                         Landline
                       </span>
                       <span className="block text-[13px] font-medium text-[#202D29] group-hover:text-[#8C7046] tabular-nums whitespace-nowrap min-[415px]:mt-0.5 lg:mt-0 xl:mt-0.5">
-                        {HOTEL_CONFIG.contact.landlineDisplay}
+                        {hotelConfig.contact.landlineDisplay}
                       </span>
                     </span>
                   </a>

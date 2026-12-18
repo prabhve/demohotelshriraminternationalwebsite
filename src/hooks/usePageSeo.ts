@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { buildStructuredDataGraph, ROUTE_SEO } from '../data/seoMetadata';
+import { buildStructuredDataGraph } from '../data/seoMetadata';
+import { useSiteContent } from '../context/SiteContentContext';
 
 function upsertMeta(attr: 'name' | 'property', key: string, content: string) {
   let el = document.head.querySelector(`meta[${attr}="${key}"]`);
@@ -22,11 +23,26 @@ function upsertCanonical(href: string) {
 }
 
 export function usePageSeo(pathname: string) {
+  const { routeSeo, settings } = useSiteContent();
+
   useEffect(() => {
-    const page = ROUTE_SEO[pathname] || ROUTE_SEO['/'];
+    if (pathname.startsWith('/admin')) {
+      document.title = `Admin Console | ${settings.name}`;
+      upsertMeta('name', 'robots', 'noindex, nofollow');
+      upsertMeta(
+        'name',
+        'description',
+        `Management portal for ${settings.name} website CMS, PMS, media library, and guest enquiries.`
+      );
+      return;
+    }
+
+    upsertMeta('name', 'robots', 'index, follow');
+
+    const page = routeSeo[pathname] || routeSeo['/'];
     const origin = window.location.origin;
     const canonicalUrl = `${origin}${page.path === '/' ? '' : page.path}`;
-    const fullOgImage = page.ogImage.startsWith('http')
+    const fullOgImage = page.ogImage.startsWith('http') || page.ogImage.startsWith('data:')
       ? page.ogImage
       : `${origin}${page.ogImage}`;
 
@@ -55,5 +71,5 @@ export function usePageSeo(pathname: string) {
       document.head.appendChild(script);
     }
     script.textContent = JSON.stringify(buildStructuredDataGraph(page, origin));
-  }, [pathname]);
+  }, [pathname, routeSeo, settings.name]);
 }

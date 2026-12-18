@@ -1,4 +1,8 @@
 import type { AnyEnquiryPayload, EnquiryApiResponse } from '../types/hotel';
+import {
+  recordPublicEnquiryToCloud,
+  trackMonitoringEvent,
+} from './monitoringService';
 
 export async function submitEnquiry(
   payload: AnyEnquiryPayload
@@ -29,6 +33,16 @@ export async function submitEnquiry(
     }
     throw err;
   }
+
+  const currentPath =
+    typeof window !== 'undefined' ? window.location.pathname : '/';
+
+  void recordPublicEnquiryToCloud({
+    reference: data.reference,
+    payload,
+    sourcePage: currentPath,
+  });
+  void trackMonitoringEvent('enquiry_submit', currentPath, payload.enquiryType);
 
   return data;
 }

@@ -1,5 +1,5 @@
 import { ArrowUpRight } from 'lucide-react';
-import { EXTERNAL_TRUST_PROFILES } from '../../data/hotelContent';
+import { useSiteContent } from '../../context/SiteContentContext';
 import { Reveal } from '../ui/Reveal';
 import { StaggerGroup, StaggerItem } from '../motion/StaggerGroup';
 import { EditorialLine } from '../motion/EditorialLine';
@@ -7,6 +7,7 @@ import { TextMaskReveal } from '../motion/TextMaskReveal';
 import { TiltCard } from '../interactions/TiltCard';
 
 export function ExternalTrustSection() {
+  const { externalTrustProfiles } = useSiteContent();
   return (
     <section className="sri-section-compact bg-[#F2EEE5] border-t border-[#202D29]/10">
       <div className="sri-container">
@@ -28,7 +29,7 @@ export function ExternalTrustSection() {
         </Reveal>
 
         <StaggerGroup className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
-          {EXTERNAL_TRUST_PROFILES.map((profile) => (
+          {externalTrustProfiles.map((profile) => (
             <StaggerItem key={profile.platform}>
               <TiltCard maxTilt={3} className="h-full">
                 <a

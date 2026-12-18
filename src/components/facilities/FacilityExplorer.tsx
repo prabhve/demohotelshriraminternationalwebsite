@@ -18,8 +18,8 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react';
-import { HOTEL_IMAGES } from '../../data/hotelContent';
-import type { HotelImageAsset } from '../../types/hotel';
+import { useSiteContent } from '../../context/SiteContentContext';
+import type { ImageSlotKey } from '../../types/admin';
 import { HotelImage } from '../ui/HotelImage';
 import { TiltCard } from '../interactions/TiltCard';
 
@@ -29,7 +29,7 @@ interface FacilityPanel {
   title: string;
   subtitle: string;
   description: string;
-  image: HotelImageAsset;
+  imageSlot: Exclude<ImageSlotKey, 'galleryOnly'>;
   highlights: { name: string; detail: string; icon: LucideIcon }[];
 }
 
@@ -41,7 +41,7 @@ const VISUAL_PANELS: FacilityPanel[] = [
     subtitle: '40 Furnished AC Double Rooms Across Three Floors',
     description:
       'Every guest stay is supported by quiet air conditioning for Sonbhadra summers, seasonal room heating during winter evenings, daily housekeeping, and attentive laundry care.',
-    image: HOTEL_IMAGES.guestRoom,
+    imageSlot: 'guestRoom',
     highlights: [
       {
         name: 'Air-Conditioned Rooms',
@@ -72,7 +72,7 @@ const VISUAL_PANELS: FacilityPanel[] = [
     subtitle: 'Hospitality Spaces Under One Roof',
     description:
       'Enjoy freshly cooked North Indian vegetarian, non-vegetarian, and Chinese cuisine, unwind indoors at Hills Bar & Lounge, or host celebrations inside our air-conditioned hall.',
-    image: HOTEL_IMAGES.banquetHall,
+    imageSlot: 'banquetHall',
     highlights: [
       {
         name: 'Multicuisine Dining',
@@ -103,7 +103,7 @@ const VISUAL_PANELS: FacilityPanel[] = [
     subtitle: 'Dependable Utilities Right on NH-75',
     description:
       'Designed for dependable comfort along the Anpara industrial corridor with elevator access to all three floors, on-site generator power backup, parking, and wireless internet.',
-    image: HOTEL_IMAGES.facadeBanner,
+    imageSlot: 'facadeBanner',
     highlights: [
       {
         name: 'Guest Elevator',
@@ -134,7 +134,7 @@ const VISUAL_PANELS: FacilityPanel[] = [
     subtitle: 'Practical Local Support in Anpara',
     description:
       'From railway station transfer guidance and luggage storage to extra-bed coordination and tariff assistance, our reception desk remains your single point of contact.',
-    image: HOTEL_IMAGES.gateEntrance,
+    imageSlot: 'gateEntrance',
     highlights: [
       {
         name: 'Front Desk',
@@ -184,10 +184,18 @@ const APPROVED_FACILITIES_DIRECTORY: {
 ];
 
 export function FacilityExplorer() {
+  const { images, facilityGroups } = useSiteContent();
   const [activePanelId, setActivePanelId] = useState<string>(VISUAL_PANELS[0].id);
 
   const activePanel =
     VISUAL_PANELS.find((p) => p.id === activePanelId) ?? VISUAL_PANELS[0];
+  const activeImage = images[activePanel.imageSlot];
+  const directoryItems = facilityGroups.flatMap((g) =>
+    g.items.map((item) => ({
+      name: item.name,
+      category: g.title,
+    }))
+  );
 
   return (
     <div className="space-y-12 sm:space-y-16">
@@ -251,14 +259,14 @@ export function FacilityExplorer() {
                 className="flex-1 flex flex-col border border-[#202D29]/12 overflow-hidden"
               >
                 <HotelImage
-                  src={activePanel.image.src}
-                  alt={activePanel.image.alt}
-                  width={activePanel.image.width}
-                  height={activePanel.image.height}
+                  src={activeImage.src}
+                  alt={activeImage.alt}
+                  width={activeImage.width}
+                  height={activeImage.height}
                   containerClassName="w-full aspect-[4/3] lg:flex-1"
                   className={`w-full h-full object-cover ${
-                    activePanel.image.id === 'gate-entrance' ||
-                    activePanel.image.id === 'facade-banner'
+                    activeImage.id === 'gate-entrance' ||
+                    activeImage.id === 'facade-banner'
                       ? 'object-top'
                       : 'object-center'
                   }`}
@@ -322,16 +330,19 @@ export function FacilityExplorer() {
             </h2>
           </div>
           <p className="text-xs text-[#FCFAF6]/70">
-            15 core guest amenities across three floors
+            {directoryItems.length} core guest amenities across three floors
           </p>
         </div>
 
         <ol className="mt-5 sm:mt-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-1">
-          {APPROVED_FACILITIES_DIRECTORY.map((item, idx) => {
-            const Icon = item.icon;
+          {directoryItems.map((item, idx) => {
+            const matchedApproved = APPROVED_FACILITIES_DIRECTORY.find(
+              (a) => a.name.toLowerCase() === item.name.toLowerCase()
+            );
+            const Icon = matchedApproved?.icon ?? Building;
             return (
               <li
-                key={item.name}
+                key={`${item.name}-${idx}`}
                 className="group py-3.5 border-b border-[#FCFAF6]/10 flex items-start sm:items-center justify-between gap-3"
               >
                 <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0">

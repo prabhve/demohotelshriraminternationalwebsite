@@ -2,8 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowRight, ChevronDown } from 'lucide-react';
-import { FAQ_ITEMS } from '../data/hotelContent';
-import { ROUTE_SEO } from '../data/seoMetadata';
+import { useSiteContent } from '../context/SiteContentContext';
 import type { FaqItem } from '../types/hotel';
 import { PageHeader } from '../components/ui/PageHeader';
 import { Reveal } from '../components/ui/Reveal';
@@ -18,13 +17,14 @@ const FAQ_CATEGORIES: ('All' | FaqItem['category'])[] = [
 ];
 
 export default function FaqPage() {
+  const { faqItems, routeSeo } = useSiteContent();
   const [selectedCategory, setSelectedCategory] = useState<'All' | FaqItem['category']>('All');
-  const [openId, setOpenId] = useState<string | null>(FAQ_ITEMS[0]?.id ?? null);
+  const [openId, setOpenId] = useState<string | null>(faqItems[0]?.id ?? null);
 
   const filteredFaqs = useMemo(() => {
-    if (selectedCategory === 'All') return FAQ_ITEMS;
-    return FAQ_ITEMS.filter((item) => item.category === selectedCategory);
-  }, [selectedCategory]);
+    if (selectedCategory === 'All') return faqItems;
+    return faqItems.filter((item) => item.category === selectedCategory);
+  }, [faqItems, selectedCategory]);
 
   return (
     <>
@@ -32,7 +32,7 @@ export default function FaqPage() {
         kicker="Guest Information"
         title="Frequently Asked Questions"
         description="Direct, factual answers regarding our 40 Furnished AC Double Rooms, dining options, indoor banquet hall, check-in timings, and proximity to Anpara Railway Station."
-        breadcrumbs={ROUTE_SEO['/faq'].breadcrumbs}
+        breadcrumbs={routeSeo['/faq']?.breadcrumbs || [{ label: 'Home', path: '/' }, { label: 'FAQ', path: '/faq' }]}
       />
 
       <section className="sri-section-compact bg-[#FCFAF6]">

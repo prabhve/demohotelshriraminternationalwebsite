@@ -1,26 +1,23 @@
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState } from 'react';
 import { motion } from 'motion/react';
 import { Check, Copy, ExternalLink, Layers, MapPin, Navigation } from 'lucide-react';
-import { HOTEL_CONFIG } from '../../config/hotel';
+import { useSiteContent } from '../../context/SiteContentContext';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
-const GoogleMapsJsView = lazy(() => import('./GoogleMapsJsView'));
-
-const HOTEL_POSITION = {
-  lat: HOTEL_CONFIG.coordinates.lat,
-  lng: HOTEL_CONFIG.coordinates.lng,
-};
+const GoogleMapsJsView = lazyWithRetry(() => import('./GoogleMapsJsView'));
 
 type MapLayerMode = 'm' | 'k';
 
 function EmbeddedInteractiveMap() {
+  const { hotelConfig } = useSiteContent();
   const [layer, setLayer] = useState<MapLayerMode>('m');
   const [copiedCoords, setCopiedCoords] = useState(false);
 
-  const embedSrc = `https://maps.google.com/maps?q=${HOTEL_POSITION.lat},${HOTEL_POSITION.lng}+(Hotel+Shri+Ram+International,+Auri+More,+Anpara)&t=${layer}&z=16&ie=UTF8&iwloc=B&output=embed`;
+  const embedSrc = `https://maps.google.com/maps?q=${hotelConfig.coordinates.lat},${hotelConfig.coordinates.lng}+(${encodeURIComponent(`${hotelConfig.name}, ${hotelConfig.address.locality}`)})&t=${layer}&z=16&ie=UTF8&iwloc=B&output=embed`;
 
   const handleCopyGps = async () => {
     try {
-      await navigator.clipboard.writeText(HOTEL_CONFIG.coordinates.label);
+      await navigator.clipboard.writeText(hotelConfig.coordinates.label);
       setCopiedCoords(true);
       setTimeout(() => setCopiedCoords(false), 2200);
     } catch {
@@ -36,10 +33,10 @@ function EmbeddedInteractiveMap() {
           <MapPin className="w-4 h-4 text-[#D6BE96] shrink-0" />
           <div className="min-w-0">
             <p className="font-display text-sm sm:text-base leading-tight truncate">
-              {HOTEL_CONFIG.name}
+              {hotelConfig.name}
             </p>
             <p className="text-[11px] text-[#FCFAF6]/70 truncate">
-              {HOTEL_CONFIG.address.line1} · {HOTEL_CONFIG.address.locality}
+              {hotelConfig.address.line1} · {hotelConfig.address.locality}
             </p>
           </div>
         </div>
@@ -107,20 +104,20 @@ function EmbeddedInteractiveMap() {
             <>
               <Check className="w-3.5 h-3.5 text-[#202D29]" />
               <span className="text-[#202D29]">
-                GPS Copied ({HOTEL_CONFIG.coordinates.label})
+                GPS Copied ({hotelConfig.coordinates.label})
               </span>
             </>
           ) : (
             <>
               <Copy className="w-3.5 h-3.5 text-[#A88A5C]" />
-              <span>Copy GPS: {HOTEL_CONFIG.coordinates.label}</span>
+              <span>Copy GPS: {hotelConfig.coordinates.label}</span>
             </>
           )}
         </button>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <a
-            href={HOTEL_CONFIG.externalLinks.googleMapsProfile}
+            href={hotelConfig.externalLinks.googleMapsProfile}
             target="_blank"
             rel="noopener noreferrer"
             className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 border border-[#202D29]/20 text-xs font-medium text-[#202D29] hover:border-[#A88A5C] transition-colors whitespace-nowrap"
@@ -129,7 +126,7 @@ function EmbeddedInteractiveMap() {
             <ExternalLink className="w-3.5 h-3.5 text-[#A88A5C]" />
           </a>
           <a
-            href={HOTEL_CONFIG.externalLinks.googleMapsDirections}
+            href={hotelConfig.externalLinks.googleMapsDirections}
             target="_blank"
             rel="noopener noreferrer"
             className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-1.5 bg-[#202D29] text-[#FCFAF6] text-xs font-medium hover:bg-[#2F413B] transition-colors whitespace-nowrap"

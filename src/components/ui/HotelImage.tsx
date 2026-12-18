@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Building2 } from 'lucide-react';
+import { useResolvedMediaSrc } from '../../hooks/useResolvedMediaSrc';
 
 interface HotelImageProps {
   src: string;
@@ -24,16 +25,18 @@ export function HotelImage({
   priority = false,
   caption,
 }: HotelImageProps) {
+  const resolvedSrc = useResolvedMediaSrc(src);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(priority);
 
   useEffect(() => {
+    setFailed(false);
     const img = imgRef.current;
     if (img && img.complete && img.naturalWidth > 0) {
       setLoaded(true);
     }
-  }, [src]);
+  }, [resolvedSrc]);
 
   if (failed) {
     return (
@@ -51,29 +54,31 @@ export function HotelImage({
 
   return (
     <div className={`relative overflow-hidden bg-[#E6DFD1] ${containerClassName}`}>
-      {!loaded && (
+      {(!loaded || !resolvedSrc) && (
         <div
           aria-hidden="true"
           className="absolute inset-0 bg-gradient-to-br from-[#EAE3D5] via-[#E3DAC8] to-[#EAE3D5]"
         />
       )}
-      <img
-        ref={imgRef}
-        src={src}
-        alt={alt}
-        width={width}
-        height={height}
-        sizes={sizes}
-        loading={priority ? 'eager' : 'lazy'}
-        decoding={priority ? 'sync' : 'async'}
-        fetchPriority={priority ? 'high' : 'auto'}
-        referrerPolicy="no-referrer"
-        onLoad={() => setLoaded(true)}
-        onError={() => setFailed(true)}
-        className={`block transition-opacity duration-500 ease-out ${
-          loaded ? 'opacity-100' : 'opacity-0'
-        } ${className}`}
-      />
+      {resolvedSrc && (
+        <img
+          ref={imgRef}
+          src={resolvedSrc}
+          alt={alt}
+          width={width}
+          height={height}
+          sizes={sizes}
+          loading={priority ? 'eager' : 'lazy'}
+          decoding={priority ? 'sync' : 'async'}
+          fetchPriority={priority ? 'high' : 'auto'}
+          referrerPolicy="no-referrer"
+          onLoad={() => setLoaded(true)}
+          onError={() => setFailed(true)}
+          className={`block transition-opacity duration-500 ease-out ${
+            loaded ? 'opacity-100' : 'opacity-0'
+          } ${className}`}
+        />
+      )}
     </div>
   );
 }

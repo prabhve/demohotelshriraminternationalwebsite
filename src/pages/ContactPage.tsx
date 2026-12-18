@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Clock, Mail, MapPin, Phone } from 'lucide-react';
-import { HOTEL_CONFIG } from '../config/hotel';
-import { ROUTE_SEO } from '../data/seoMetadata';
+import { useSiteContent } from '../context/SiteContentContext';
+import { trackMonitoringEvent } from '../services/monitoringService';
 import type { StayPurpose } from '../types/hotel';
 import { PageHeader } from '../components/ui/PageHeader';
 import { UnifiedEnquiryForm } from '../components/forms/UnifiedEnquiryForm';
@@ -20,6 +20,7 @@ const VALID_PURPOSES: StayPurpose[] = [
 ];
 
 export default function ContactPage() {
+  const { hotelConfig, routeSeo } = useSiteContent();
   const [searchParams] = useSearchParams();
 
   const initialFormProps = useMemo(() => {
@@ -56,7 +57,7 @@ export default function ContactPage() {
         kicker="Reception & Booking Enquiries"
         title="Contact Hotel Shri Ram International"
         description="Submit a room, corporate, family, group, dining, banquet, or general enquiry to generate your reference and continue smoothly on WhatsApp with hotel reception."
-        breadcrumbs={ROUTE_SEO['/contact'].breadcrumbs}
+        breadcrumbs={routeSeo['/contact']?.breadcrumbs || [{ label: 'Home', path: '/' }, { label: 'Contact Reception', path: '/contact' }]}
       />
 
       <section id="enquiry-desk" className="sri-section-compact bg-[#FCFAF6] scroll-mt-20 md:scroll-mt-24">
@@ -83,7 +84,8 @@ export default function ContactPage() {
               <StaggerGroup className="bg-[#F2EEE5] border border-[#202D29]/12 p-5 sm:p-6 space-y-4 sm:space-y-5 text-sm shadow-[0_8px_24px_rgba(32,45,41,0.04)]">
                 <StaggerItem className="grid grid-cols-1 min-[415px]:grid-cols-2 lg:grid-cols-1 gap-2.5">
                   <a
-                    href={HOTEL_CONFIG.contact.mobileHref}
+                    href={hotelConfig.contact.mobileHref}
+                    onClick={() => void trackMonitoringEvent('call_click', '/contact', 'Contact Mobile')}
                     className="flex items-center justify-between min-[415px]:justify-start lg:justify-between xl:justify-start gap-2.5 px-3.5 py-2.5 min-h-[46px] bg-[#FCFAF6] border border-[#202D29]/10 hover:border-[#A88A5C] transition-colors group"
                   >
                     <span className="flex items-center gap-2 min-w-0">
@@ -97,12 +99,13 @@ export default function ContactPage() {
                         Mobile
                       </span>
                       <span className="block text-[13px] font-medium text-[#202D29] group-hover:text-[#8C7046] tabular-nums whitespace-nowrap min-[415px]:mt-0.5 lg:mt-0 xl:mt-0.5">
-                        {HOTEL_CONFIG.contact.mobileDisplay}
+                        {hotelConfig.contact.mobileDisplay}
                       </span>
                     </span>
                   </a>
                   <a
-                    href={HOTEL_CONFIG.contact.landlineHref}
+                    href={hotelConfig.contact.landlineHref}
+                    onClick={() => void trackMonitoringEvent('call_click', '/contact', 'Contact Landline')}
                     className="flex items-center justify-between min-[415px]:justify-start lg:justify-between xl:justify-start gap-2.5 px-3.5 py-2.5 min-h-[46px] bg-[#FCFAF6] border border-[#202D29]/10 hover:border-[#A88A5C] transition-colors group"
                   >
                     <span className="flex items-center gap-2 min-w-0">
@@ -116,7 +119,7 @@ export default function ContactPage() {
                         Landline
                       </span>
                       <span className="block text-[13px] font-medium text-[#202D29] group-hover:text-[#8C7046] tabular-nums whitespace-nowrap min-[415px]:mt-0.5 lg:mt-0 xl:mt-0.5">
-                        {HOTEL_CONFIG.contact.landlineDisplay}
+                        {hotelConfig.contact.landlineDisplay}
                       </span>
                     </span>
                   </a>
@@ -127,10 +130,10 @@ export default function ContactPage() {
                   <div className="min-w-0">
                     <p className="text-xs text-[#6F7D70]">Email</p>
                     <a
-                      href={HOTEL_CONFIG.contact.emailHref}
+                      href={hotelConfig.contact.emailHref}
                       className="inline-flex items-center min-h-[34px] font-medium text-[#202D29] hover:text-[#8C7046] transition-colors break-all mt-0.5"
                     >
-                      {HOTEL_CONFIG.contact.email}
+                      {hotelConfig.contact.email}
                     </a>
                   </div>
                 </StaggerItem>
@@ -140,7 +143,7 @@ export default function ContactPage() {
                   <div className="min-w-0">
                     <p className="text-xs text-[#6F7D70]">Address</p>
                     <address className="not-italic text-[#242724] leading-relaxed mt-0.5">
-                      {HOTEL_CONFIG.address.full}
+                      {hotelConfig.address.full}
                     </address>
                   </div>
                 </StaggerItem>
@@ -150,8 +153,8 @@ export default function ContactPage() {
                   <div className="min-w-0">
                     <p className="text-xs text-[#6F7D70]">Check-in &amp; Check-out</p>
                     <p className="text-[#242724] mt-0.5">
-                      Check-in: {HOTEL_CONFIG.property.checkInTime} · Check-out:{' '}
-                      {HOTEL_CONFIG.property.checkOutTime}
+                      Check-in: {hotelConfig.property.checkInTime} · Check-out:{' '}
+                      {hotelConfig.property.checkOutTime}
                     </p>
                   </div>
                 </StaggerItem>

@@ -10,9 +10,8 @@ import {
   Phone,
   TrainFront,
 } from 'lucide-react';
-import { HOTEL_CONFIG } from '../config/hotel';
-import { NEARBY_LANDMARKS } from '../data/hotelContent';
-import { ROUTE_SEO } from '../data/seoMetadata';
+import { useSiteContent } from '../context/SiteContentContext';
+import { trackMonitoringEvent } from '../services/monitoringService';
 import { PageHeader } from '../components/ui/PageHeader';
 import { HotelInteractiveMap } from '../components/location/HotelInteractiveMap';
 import { Reveal } from '../components/ui/Reveal';
@@ -20,9 +19,9 @@ import { EditorialLine } from '../components/motion/EditorialLine';
 import { TextMaskReveal } from '../components/motion/TextMaskReveal';
 import { StaggerGroup, StaggerItem } from '../components/motion/StaggerGroup';
 import { TiltCard } from '../components/interactions/TiltCard';
-import { buildQuickWhatsAppUrl } from '../utils/whatsapp';
 
 export default function LocationPage() {
+  const { hotelConfig, nearbyLandmarks, buildQuickWhatsAppUrl, routeSeo } = useSiteContent();
   const [addressCopied, setAddressCopied] = useState(false);
 
   const directionsWhatsAppHref = buildQuickWhatsAppUrl(
@@ -32,7 +31,7 @@ export default function LocationPage() {
   const handleCopyAddress = async () => {
     try {
       await navigator.clipboard.writeText(
-        `${HOTEL_CONFIG.name}, ${HOTEL_CONFIG.address.full}`
+        `${hotelConfig.name}, ${hotelConfig.address.full}`
       );
       setAddressCopied(true);
       setTimeout(() => setAddressCopied(false), 2200);
@@ -47,7 +46,7 @@ export default function LocationPage() {
         kicker="Location & Connectivity"
         title="Auri More, Near Police Station, NH-75"
         description="Directly positioned on National Highway 75 in Anpara, Sonbhadra — approximately 1 km from Anpara Railway Station with straightforward road access and on-site vehicle parking."
-        breadcrumbs={ROUTE_SEO['/location'].breadcrumbs}
+        breadcrumbs={routeSeo['/location']?.breadcrumbs || [{ label: 'Home', path: '/' }, { label: 'Location & Directions', path: '/location' }]}
       />
 
       {/* Interactive Map + Address Summary */}
@@ -57,8 +56,8 @@ export default function LocationPage() {
             <Reveal className="lg:col-span-8">
               <HotelInteractiveMap />
               <div className="mt-3.5 sm:mt-4 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-xs text-[#6F7D70] tabular-nums">
-                <span>GPS Coordinates: {HOTEL_CONFIG.coordinates.label}</span>
-                <span>Auri More · NH-75 / Bina Road · Anpara, Sonbhadra 231225</span>
+                <span>GPS Coordinates: {hotelConfig.coordinates.label}</span>
+                <span>{hotelConfig.address.line1} · {hotelConfig.address.corridor} · {hotelConfig.address.locality} {hotelConfig.address.postalCode}</span>
               </div>
             </Reveal>
 
@@ -71,7 +70,7 @@ export default function LocationPage() {
                   Official Address
                 </p>
                 <h2 className="font-display text-xl sm:text-2xl text-[#202D29] mt-1">
-                  {HOTEL_CONFIG.name}
+                  {hotelConfig.name}
                 </h2>
                 <EditorialLine tone="bronze" className="max-w-20 mt-3" />
               </div>
@@ -80,7 +79,7 @@ export default function LocationPage() {
                 <div className="flex items-start gap-3 text-sm text-[#242724]">
                   <MapPin className="w-4 h-4 text-[#A88A5C] shrink-0 mt-1" />
                   <address className="not-italic leading-relaxed">
-                    {HOTEL_CONFIG.address.full}
+                    {hotelConfig.address.full}
                   </address>
                 </div>
                 <button
@@ -104,42 +103,44 @@ export default function LocationPage() {
 
               <div className="border-t border-[#202D29]/12 pt-4 sm:pt-5 space-y-2 text-sm tabular-nums">
                 <a
-                  href={HOTEL_CONFIG.contact.mobileHref}
+                  href={hotelConfig.contact.mobileHref}
+                  onClick={() => void trackMonitoringEvent('call_click', '/location', 'Location Mobile')}
                   className="flex items-center gap-2.5 min-h-[38px] text-[#202D29] hover:text-[#8C7046] font-medium transition-colors"
                 >
                   <Phone className="w-4 h-4 text-[#A88A5C] shrink-0" />
                   <span>
                     Mobile / WhatsApp:{' '}
                     <span className="whitespace-nowrap">
-                      {HOTEL_CONFIG.contact.mobileDisplay}
+                      {hotelConfig.contact.mobileDisplay}
                     </span>
                   </span>
                 </a>
                 <a
-                  href={HOTEL_CONFIG.contact.landlineHref}
+                  href={hotelConfig.contact.landlineHref}
+                  onClick={() => void trackMonitoringEvent('call_click', '/location', 'Location Landline')}
                   className="flex items-center gap-2.5 min-h-[38px] text-[#202D29] hover:text-[#8C7046] font-medium transition-colors"
                 >
                   <Phone className="w-4 h-4 text-[#A88A5C] shrink-0" />
                   <span>
                     Landline:{' '}
                     <span className="whitespace-nowrap">
-                      {HOTEL_CONFIG.contact.landlineDisplay}
+                      {hotelConfig.contact.landlineDisplay}
                     </span>
                   </span>
                 </a>
                 <div className="flex items-center gap-2.5 min-h-[34px] text-xs text-[#525852]">
                   <Clock className="w-4 h-4 text-[#A88A5C] shrink-0" />
                   <span>
-                    Check-in {HOTEL_CONFIG.property.checkInTime} · Check-out{' '}
-                    {HOTEL_CONFIG.property.checkOutTime} ·{' '}
-                    {HOTEL_CONFIG.property.receptionDesk}
+                    Check-in {hotelConfig.property.checkInTime} · Check-out{' '}
+                    {hotelConfig.property.checkOutTime} ·{' '}
+                    {hotelConfig.property.receptionDesk}
                   </span>
                 </div>
               </div>
 
               <div className="space-y-2.5 sm:space-y-3 pt-1">
                 <a
-                  href={HOTEL_CONFIG.externalLinks.googleMapsDirections}
+                  href={hotelConfig.externalLinks.googleMapsDirections}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="group w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#202D29] text-[#FCFAF6] text-sm font-medium hover:bg-[#2F413B] transition-colors"
@@ -150,7 +151,7 @@ export default function LocationPage() {
                 </a>
 
                 <a
-                  href={HOTEL_CONFIG.externalLinks.googleMapsProfile}
+                  href={hotelConfig.externalLinks.googleMapsProfile}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="group w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 border border-[#202D29]/20 bg-[#FCFAF6] text-[#202D29] text-sm font-medium hover:border-[#A88A5C] transition-colors"
@@ -163,6 +164,7 @@ export default function LocationPage() {
                   href={directionsWhatsAppHref}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => void trackMonitoringEvent('whatsapp_click', '/location', 'Directions WhatsApp')}
                   className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 border border-[#202D29]/20 bg-[#FCFAF6] text-[#202D29] text-sm font-medium hover:border-[#A88A5C] transition-colors"
                 >
                   <MessageCircle className="w-4 h-4 text-[#A88A5C] shrink-0" />
@@ -194,7 +196,7 @@ export default function LocationPage() {
           </Reveal>
 
           <StaggerGroup className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-            {NEARBY_LANDMARKS.map((landmark) => (
+            {nearbyLandmarks.map((landmark) => (
               <StaggerItem key={landmark.id}>
                 <TiltCard maxTilt={2.5} className="h-full">
                   <div className="h-full bg-[#FCFAF6] border border-[#202D29]/12 hover:border-[#A88A5C]/50 hover:shadow-[0_10px_24px_rgba(32,45,41,0.06)] transition-all duration-200 p-5 sm:p-6 flex flex-col justify-between">
@@ -235,11 +237,12 @@ export default function LocationPage() {
                     </p>
                   </div>
                   <a
-                    href={HOTEL_CONFIG.contact.mobileHref}
+                    href={hotelConfig.contact.mobileHref}
+                    onClick={() => void trackMonitoringEvent('call_click', '/location', 'Transit Card Call')}
                     className="mt-5 inline-flex items-center gap-2 min-h-[42px] text-sm font-medium text-[#D6BE96] hover:text-[#FCFAF6] transition-colors tabular-nums"
                   >
                     <Phone className="w-4 h-4" />
-                    <span>Call {HOTEL_CONFIG.contact.mobileDisplay}</span>
+                    <span>Call {hotelConfig.contact.mobileDisplay}</span>
                   </a>
                 </div>
               </TiltCard>

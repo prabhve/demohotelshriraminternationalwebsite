@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
 import { processEnquiryRequest } from './server/enquiryHandler.js';
+import { handleAdminAction } from './server/adminAuthHandler.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -23,6 +24,7 @@ async function createServer() {
     next();
   });
 
+  app.use('/api/admin/upload', express.json({ limit: '2.5mb' }));
   app.use(express.json({ limit: '64kb' }));
 
   app.get('/api/health', (_req, res) => {
@@ -46,6 +48,24 @@ async function createServer() {
 
   app.post('/api/enquiries', handleEnquiry);
   app.post('/api/contact', handleEnquiry);
+
+  app.all('/api/admin/:action', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const clientIp =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0]?.trim()
+        : undefined) ||
+      req.ip ||
+      'unknown';
+    const result = await handleAdminAction({
+      action: req.params.action || '',
+      method: req.method.toUpperCase(),
+      body: req.body,
+      authHeader: req.headers.authorization,
+      clientIp,
+    });
+    res.status(result.statusCode).json(result.body);
+  });
 
   if (!isProduction) {
     const vite = await createViteServer({

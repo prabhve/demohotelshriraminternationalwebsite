@@ -1,12 +1,13 @@
 import { Link } from 'react-router-dom';
-import { ArrowUp, ArrowUpRight, Mail, MapPin, Phone } from 'lucide-react';
-import { HOTEL_CONFIG } from '../../config/hotel';
+import { ArrowUp, ArrowUpRight, Lock, Mail, MapPin, Phone } from 'lucide-react';
 import { FOOTER_DISCOVER_LINKS, FOOTER_SERVICES_LINKS } from '../../data/navigation';
-import { buildQuickWhatsAppUrl } from '../../utils/whatsapp';
+import { useSiteContent } from '../../context/SiteContentContext';
+import { trackMonitoringEvent } from '../../services/monitoringService';
 import { StaggerGroup, StaggerItem } from '../motion/StaggerGroup';
 import { EditorialLine } from '../motion/EditorialLine';
 
 export function Footer() {
+  const { hotelConfig, buildQuickWhatsAppUrl } = useSiteContent();
   const year = new Date().getFullYear();
 
   const scrollToTop = () => {
@@ -21,32 +22,30 @@ export function Footer() {
           <StaggerItem className="min-[415px]:col-span-2 lg:col-span-4 space-y-5">
             <Link to="/" className="inline-flex items-center gap-3 group">
               <img
-                src={HOTEL_CONFIG.brandLogo}
-                alt="Hotel Shri Ram International Monogram"
+                src={hotelConfig.brandLogo}
+                alt={`${hotelConfig.name} Monogram`}
                 width={44}
                 height={44}
                 className="w-10 h-10 sm:w-11 sm:h-11 rounded-sm shrink-0 transition-transform duration-200 group-hover:scale-105"
               />
               <div className="min-w-0">
                 <p className="font-display text-base sm:text-lg font-medium text-[#FCFAF6]">
-                  {HOTEL_CONFIG.name}
+                  {hotelConfig.name}
                 </p>
                 <p className="text-xs text-[#D6BE96] tracking-wide">
-                  Auri More · NH-75 · Anpara, Sonbhadra
+                  {hotelConfig.subtitle}
                 </p>
               </div>
             </Link>
 
             <p className="text-sm text-[#FCFAF6]/75 leading-relaxed max-w-sm">
-              Three-storey hospitality address offering 40 furnished air-conditioned
-              double rooms, multicuisine dining, Platinum Cafe, Hills Bar &amp; Lounge,
-              and an indoor banquet &amp; conference hall in Anpara.
+              {hotelConfig.tagline}
             </p>
 
             <div className="pt-1 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-[#FCFAF6]/72 tabular-nums">
-              <span>Check-in: {HOTEL_CONFIG.property.checkInTime}</span>
+              <span>Check-in: {hotelConfig.property.checkInTime}</span>
               <span aria-hidden="true">·</span>
-              <span>Check-out: {HOTEL_CONFIG.property.checkOutTime}</span>
+              <span>Check-out: {hotelConfig.property.checkOutTime}</span>
             </div>
           </StaggerItem>
 
@@ -97,41 +96,43 @@ export function Footer() {
             <div className="flex items-start gap-3 text-sm text-[#FCFAF6]/80">
               <MapPin className="w-4 h-4 text-[#A88A5C] shrink-0 mt-1" />
               <address className="not-italic leading-relaxed">
-                {HOTEL_CONFIG.address.full}
+                {hotelConfig.address.full}
               </address>
             </div>
 
             <div className="space-y-2 text-sm text-[#FCFAF6]/80 tabular-nums">
               <a
-                href={HOTEL_CONFIG.contact.mobileHref}
+                href={hotelConfig.contact.mobileHref}
+                onClick={() => void trackMonitoringEvent('call_click', '/footer', 'footer-mobile')}
                 className="flex items-center gap-3 min-h-[32px] hover:text-[#D6BE96] transition-colors"
               >
                 <Phone className="w-4 h-4 text-[#A88A5C] shrink-0" />
                 <span>
                   Mobile / WhatsApp:{' '}
                   <span className="whitespace-nowrap">
-                    {HOTEL_CONFIG.contact.mobileDisplay}
+                    {hotelConfig.contact.mobileDisplay}
                   </span>
                 </span>
               </a>
               <a
-                href={HOTEL_CONFIG.contact.landlineHref}
+                href={hotelConfig.contact.landlineHref}
+                onClick={() => void trackMonitoringEvent('call_click', '/footer', 'footer-landline')}
                 className="flex items-center gap-3 min-h-[32px] hover:text-[#D6BE96] transition-colors"
               >
                 <Phone className="w-4 h-4 text-[#A88A5C] shrink-0" />
                 <span>
                   Landline:{' '}
                   <span className="whitespace-nowrap">
-                    {HOTEL_CONFIG.contact.landlineDisplay}
+                    {hotelConfig.contact.landlineDisplay}
                   </span>
                 </span>
               </a>
               <a
-                href={HOTEL_CONFIG.contact.emailHref}
+                href={hotelConfig.contact.emailHref}
                 className="flex items-center gap-3 min-h-[32px] hover:text-[#D6BE96] transition-colors break-all"
               >
                 <Mail className="w-4 h-4 text-[#A88A5C] shrink-0" />
-                <span>{HOTEL_CONFIG.contact.email}</span>
+                <span>{hotelConfig.contact.email}</span>
               </a>
             </div>
 
@@ -140,6 +141,7 @@ export function Footer() {
                 href={buildQuickWhatsAppUrl(
                   'I would like to enquire about room availability and current tariff.'
                 )}
+                onClick={() => void trackMonitoringEvent('whatsapp_click', '/footer', 'footer-whatsapp')}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="group inline-flex items-center gap-1.5 min-h-[36px] text-sm font-medium text-[#D6BE96] hover:text-[#FCFAF6] transition-colors"
@@ -148,7 +150,7 @@ export function Footer() {
                 <ArrowUpRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </a>
               <a
-                href={HOTEL_CONFIG.externalLinks.googleMapsDirections}
+                href={hotelConfig.externalLinks.googleMapsDirections}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="group inline-flex items-center gap-1.5 min-h-[36px] text-sm font-medium text-[#FCFAF6]/80 hover:text-[#FCFAF6] transition-colors"
@@ -164,10 +166,18 @@ export function Footer() {
 
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 text-xs text-[#FCFAF6]/65">
           <p>
-            &copy; {year} {HOTEL_CONFIG.name}, Anpara, Sonbhadra. All rights reserved.
+            &copy; {year} {hotelConfig.name}, {hotelConfig.address.locality},{' '}
+            {hotelConfig.address.district}. All rights reserved.
           </p>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <p>Tariffs &amp; availability confirmed directly by hotel reception.</p>
+            <p>{hotelConfig.property.tariffNotice}</p>
+            <Link
+              to="/admin"
+              className="inline-flex items-center gap-1.5 min-h-[36px] text-[#FCFAF6]/75 hover:text-[#D6BE96] transition-colors whitespace-nowrap"
+            >
+              <Lock className="w-3.5 h-3.5 text-[#A88A5C] shrink-0" />
+              <span>Admin Portal</span>
+            </Link>
             <button
               type="button"
               onClick={scrollToTop}

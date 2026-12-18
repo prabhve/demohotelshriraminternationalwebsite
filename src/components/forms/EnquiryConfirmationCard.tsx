@@ -7,7 +7,8 @@ import {
   ExternalLink,
   MessageCircle,
 } from 'lucide-react';
-import { HOTEL_CONFIG } from '../../config/hotel';
+import { useSiteContent } from '../../context/SiteContentContext';
+import { trackMonitoringEvent } from '../../services/monitoringService';
 import type { EnquiryApiResponse } from '../../types/hotel';
 
 interface EnquiryConfirmationCardProps {
@@ -23,6 +24,7 @@ export function EnquiryConfirmationCard({
   whatsappUrl,
   onReset,
 }: EnquiryConfirmationCardProps) {
+  const { hotelConfig } = useSiteContent();
   const [copied, setCopied] = useState(false);
 
   const handleCopyMessage = async () => {
@@ -88,12 +90,13 @@ export function EnquiryConfirmationCard({
       <div className="flex flex-col min-[480px]:flex-row min-[480px]:flex-wrap gap-2.5 sm:gap-3">
         <a
           href={whatsappUrl}
+          onClick={() => void trackMonitoringEvent('whatsapp_click', '/enquiry-confirmation', apiResponse.reference)}
           target="_blank"
           rel="noopener noreferrer"
           className="w-full min-[480px]:w-auto min-h-[46px] inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-3 bg-[#202D29] text-[#FCFAF6] text-sm font-medium hover:bg-[#2F413B] transition-colors"
         >
           <MessageCircle className="w-4 h-4 text-[#D6BE96] shrink-0" />
-          <span className="truncate">Open WhatsApp ({HOTEL_CONFIG.contact.mobileDisplay})</span>
+          <span className="truncate">Open WhatsApp ({hotelConfig.contact.mobileDisplay})</span>
           <ExternalLink className="w-3.5 h-3.5 shrink-0" />
         </a>
 

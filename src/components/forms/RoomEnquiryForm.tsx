@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AlertCircle, Loader2, MessageCircle } from 'lucide-react';
-import { HOTEL_CONFIG } from '../../config/hotel';
+import { useSiteContent } from '../../context/SiteContentContext';
 import { submitEnquiry } from '../../services/enquiryService';
 import type {
   EnquiryApiResponse,
@@ -10,7 +10,6 @@ import type {
 } from '../../types/hotel';
 import {
   buildRoomWhatsAppMessage,
-  buildWhatsAppUrl,
   isValidMobileNumber,
   isValidOptionalEmail,
   openWhatsAppHandoff,
@@ -86,6 +85,7 @@ export function RoomEnquiryForm({
   initialPurpose = 'Individual Stay',
   idPrefix = 'room-enq',
 }: RoomEnquiryFormProps) {
+  const { hotelConfig, buildWhatsAppUrl } = useSiteContent();
   const today = getTodayIso();
   const draft = loadDraft();
 
@@ -225,7 +225,7 @@ export function RoomEnquiryForm({
       adults: Number(adults),
       children: Number(children),
       numberOfRooms: Number(numberOfRooms),
-      roomPreference: HOTEL_CONFIG.property.roomCategory,
+      roomPreference: hotelConfig.property.roomCategory,
       stayPurpose,
       specialRequests: specialRequests.trim() || undefined,
       website: honeypot || undefined,
@@ -293,11 +293,11 @@ export function RoomEnquiryForm({
         <div>
           <span className="text-[#525852]">Room Category: </span>
           <strong className="text-[#202D29]">
-            {HOTEL_CONFIG.property.roomCategory}
+            {hotelConfig.property.roomCategory}
           </strong>
         </div>
         <span className="text-[#525852]">
-          Occupancy: {HOTEL_CONFIG.property.standardOccupancy} · Extra bed on request
+          Occupancy: {hotelConfig.property.standardOccupancy} · Extra bed on request
         </span>
       </div>
 
@@ -603,7 +603,7 @@ export function RoomEnquiryForm({
         <p className="text-xs text-[#525852] leading-relaxed max-w-md">
           Submitting prepares a pre-filled WhatsApp enquiry for{' '}
           <span className="text-[#202D29] font-medium tabular-nums whitespace-nowrap">
-            {HOTEL_CONFIG.contact.mobileDisplay}
+            {hotelConfig.contact.mobileDisplay}
           </span>
           . Press Send inside WhatsApp to reach reception.
         </p>

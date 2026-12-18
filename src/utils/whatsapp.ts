@@ -190,15 +190,30 @@ export function buildWhatsAppMessage(
   return buildRoomWhatsAppMessage(payload, reference);
 }
 
-export function buildWhatsAppUrl(message: string): string {
-  return `https://wa.me/${HOTEL_CONFIG.contact.whatsappDigits}?text=${encodeURIComponent(
+let liveWhatsappDigits = HOTEL_CONFIG.contact.whatsappDigits;
+
+export function setLiveWhatsAppDigits(digits: string): void {
+  const cleaned = digits.replace(/[^\d]/g, '');
+  if (cleaned.length >= 8) {
+    liveWhatsappDigits = cleaned;
+  }
+}
+
+export function buildWhatsAppUrl(message: string, overrideDigits?: string): string {
+  const targetDigits =
+    (overrideDigits ? overrideDigits.replace(/[^\d]/g, '') : '') || liveWhatsappDigits;
+  return `https://wa.me/${targetDigits}?text=${encodeURIComponent(
     message
   )}`;
 }
 
-export function buildQuickWhatsAppUrl(customGreeting: string): string {
+export function buildQuickWhatsAppUrl(
+  customGreeting: string,
+  overrideDigits?: string
+): string {
   return buildWhatsAppUrl(
-    `Hello Hotel Shri Ram International Team,\n\n${customGreeting}\n\nThank you.`
+    `Hello Hotel Shri Ram International Team,\n\n${customGreeting}\n\nThank you.`,
+    overrideDigits
   );
 }
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronLeft, ChevronRight, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { useResolvedMediaSrc } from '../../hooks/useResolvedMediaSrc';
 import type { HotelImageAsset } from '../../types/hotel';
 
 interface GalleryLightboxProps {
@@ -22,6 +23,7 @@ export function GalleryLightbox({
   const closeBtnRef = useRef<HTMLButtonElement>(null);
 
   const current = items[activeIndex];
+  const resolvedSrc = useResolvedMediaSrc(current?.src ?? '');
 
   useEffect(() => {
     setZoomed(false);
@@ -134,7 +136,7 @@ export function GalleryLightbox({
           >
             <div className="overflow-auto max-h-[60dvh] sm:max-h-[68dvh] flex items-center justify-center w-full">
               <img
-                src={current.src}
+                src={resolvedSrc || current.src}
                 alt={current.alt}
                 referrerPolicy="no-referrer"
                 onClick={() => setZoomed((z) => !z)}

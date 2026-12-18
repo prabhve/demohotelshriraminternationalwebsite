@@ -1,0 +1,215 @@
+{
+  "entities": {
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Public hotel configuration, contact channels, operating hours, branding, and site-wide announcement bar editable from the Admin CMS.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 140 },
+        "alternateName": { "type": "string", "maxLength": 140 },
+        "shortName": { "type": "string", "maxLength": 60 },
+        "subtitle": { "type": "string", "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 220 },
+        "category": { "type": "string", "maxLength": 180 },
+        "brandLogo": { "type": "string", "maxLength": 500 },
+        "announcementBanner": { "type": "string", "maxLength": 280 },
+        "announcementEnabled": { "type": "boolean" },
+        "addressLine1": { "type": "string", "maxLength": 200 },
+        "addressCorridor": { "type": "string", "maxLength": 120 },
+        "addressLocality": { "type": "string", "maxLength": 80 },
+        "addressDistrict": { "type": "string", "maxLength": 80 },
+        "addressState": { "type": "string", "maxLength": 80 },
+        "addressPostalCode": { "type": "string", "maxLength": 20 },
+        "addressFull": { "type": "string", "maxLength": 320 },
+        "mobileDisplay": { "type": "string", "maxLength": 30 },
+        "whatsappDigits": { "type": "string", "maxLength": 20 },
+        "landlineDisplay": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 180 },
+        "totalRooms": { "type": "number" },
+        "floors": { "type": "number" },
+        "roomCategory": { "type": "string", "maxLength": 120 },
+        "standardOccupancy": { "type": "string", "maxLength": 80 },
+        "extraBedPolicy": { "type": "string", "maxLength": 160 },
+        "checkInTime": { "type": "string", "maxLength": 40 },
+        "checkOutTime": { "type": "string", "maxLength": 40 },
+        "earlyLatePolicy": { "type": "string", "maxLength": 220 },
+        "receptionDesk": { "type": "string", "maxLength": 120 },
+        "parkingAndSecurity": { "type": "string", "maxLength": 160 },
+        "tariffNotice": { "type": "string", "maxLength": 160 },
+        "defaultRoomTariff": { "type": "number" },
+        "googleMapsRating": { "type": "string", "maxLength": 16 },
+        "googleMapsReviewsLabel": { "type": "string", "maxLength": 60 },
+        "justdialRating": { "type": "string", "maxLength": 16 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["name", "mobileDisplay", "email", "totalRooms", "updatedBy"]
+    },
+    "CmsSection": {
+      "title": "CmsSection",
+      "description": "Structured CMS section document storing editable page copy, facilities, dining venues, banquet details, nearby landmarks, FAQs, or SEO metadata.",
+      "type": "object",
+      "properties": {
+        "sectionKey": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "payload": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["sectionKey", "payload", "updatedBy"]
+    },
+    "GalleryAsset": {
+      "title": "GalleryAsset",
+      "description": "Gallery photograph and property visual slot configuration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "src": { "type": "string", "maxLength": 2000 },
+        "mediaId": { "type": "string", "maxLength": 128 },
+        "slotKey": { "type": "string", "maxLength": 64 },
+        "alt": { "type": "string", "maxLength": 320 },
+        "title": { "type": "string", "maxLength": 140 },
+        "caption": { "type": "string", "maxLength": 400 },
+        "category": { "type": "string", "maxLength": 60 },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "orientation": { "type": "string", "enum": ["landscape", "portrait", "square"] },
+        "sortOrder": { "type": "number" },
+        "visible": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "src", "title", "category", "orientation", "visible", "updatedBy"]
+    },
+    "UploadedMedia": {
+      "title": "UploadedMedia",
+      "description": "Compressed local image upload stored safely under Firestore document bounds.",
+      "type": "object",
+      "properties": {
+        "fileName": { "type": "string", "maxLength": 180 },
+        "mimeType": { "type": "string", "maxLength": 64 },
+        "dataUrl": { "type": "string", "maxLength": 550000 },
+        "byteSize": { "type": "number" },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "uploadedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fileName", "mimeType", "dataUrl", "uploadedBy"]
+    },
+    "PmsRoom": {
+      "title": "PmsRoom",
+      "description": "Individual room inventory and live PMS housekeeping/occupancy record for the 40 guest rooms.",
+      "type": "object",
+      "properties": {
+        "roomNumber": { "type": "string", "maxLength": 16 },
+        "floor": { "type": "number" },
+        "category": { "type": "string", "maxLength": 80 },
+        "status": {
+          "type": "string",
+          "enum": ["Available", "Occupied", "Reserved", "Housekeeping", "Maintenance"]
+        },
+        "housekeeping": {
+          "type": "string",
+          "enum": ["Clean", "Inspecting", "Needs Cleaning"]
+        },
+        "tariff": { "type": "number" },
+        "currentGuestName": { "type": "string", "maxLength": 120 },
+        "currentBookingId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["roomNumber", "floor", "status", "housekeeping", "tariff", "updatedBy"]
+    },
+    "PmsBooking": {
+      "title": "PmsBooking",
+      "description": "Hotel reservation, active stay, check-out, or banquet booking managed in the PMS.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "maxLength": 40 },
+        "bookingKind": { "type": "string", "enum": ["Room Stay", "Banquet Event", "Corporate Group"] },
+        "guestName": { "type": "string", "maxLength": 120 },
+        "guestPhone": { "type": "string", "maxLength": 30 },
+        "guestEmail": { "type": "string", "maxLength": 180 },
+        "roomNumbers": { "type": "array" },
+        "checkInDate": { "type": "string", "maxLength": 20 },
+        "checkOutDate": { "type": "string", "maxLength": 20 },
+        "guestsCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["Confirmed", "Checked In", "Checked Out", "Cancelled", "Pending"] },
+        "totalAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["Unpaid", "Partial", "Paid"] },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reference", "bookingKind", "guestName", "guestPhone", "checkInDate", "status", "createdBy"]
+    },
+    "EnquiryRecord": {
+      "title": "EnquiryRecord",
+      "description": "Guest website enquiry submitted publicly and triaged privately by hotel staff.",
+      "type": "object",
+      "properties": {
+        "reference": { "type": "string", "maxLength": 40 },
+        "enquiryType": { "type": "string", "maxLength": 60 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "mobileNumber": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 180 },
+        "summary": { "type": "string", "maxLength": 1200 },
+        "sourcePage": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["new", "contacted", "converted", "archived"] },
+        "staffNotes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reference", "enquiryType", "fullName", "mobileNumber", "status"]
+    },
+    "MonitoringEvent": {
+      "title": "MonitoringEvent",
+      "description": "Anonymous website traffic and guest interaction telemetry (strictly zero PII).",
+      "type": "object",
+      "properties": {
+        "eventType": {
+          "type": "string",
+          "enum": ["page_view", "enquiry_submit", "whatsapp_click", "call_click", "gallery_open"]
+        },
+        "path": { "type": "string", "maxLength": 120 },
+        "label": { "type": "string", "maxLength": 120 },
+        "viewportClass": { "type": "string", "enum": ["mobile", "tablet", "desktop"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventType", "path", "viewportClass"]
+    }
+  },
+  "firestore": {
+    "/site_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Hotel profile and global website configuration."
+    },
+    "/cms_blocks/{blockId}": {
+      "schema": { "$ref": "#/entities/CmsSection" },
+      "description": "Modular CMS content sections across every page of the website."
+    },
+    "/gallery_assets/{assetId}": {
+      "schema": { "$ref": "#/entities/GalleryAsset" },
+      "description": "Gallery photographs and active website image slot bindings."
+    },
+    "/uploaded_media/{mediaId}": {
+      "schema": { "$ref": "#/entities/UploadedMedia" },
+      "description": "Locally uploaded compressed property images."
+    },
+    "/pms_rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/PmsRoom" },
+      "description": "40-room PMS inventory, occupancy status, and housekeeping state."
+    },
+    "/pms_bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/PmsBooking" },
+      "description": "PMS reservations, check-ins, banquet events, and folio billing."
+    },
+    "/enquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/EnquiryRecord" },
+      "description": "Publicly submitted booking/contact enquiries (admin-only reads)."
+    },
+    "/monitoring_events/{eventId}": {
+      "schema": { "$ref": "#/entities/MonitoringEvent" },
+      "description": "Anonymous live website monitoring events (admin-only reads)."
+    }
+  }
+}

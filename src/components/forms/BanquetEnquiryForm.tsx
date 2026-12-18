@@ -1,12 +1,10 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { AlertCircle, Loader2, MessageCircle } from 'lucide-react';
-import { HOTEL_CONFIG } from '../../config/hotel';
-import { BANQUET_EVENT_TYPES } from '../../data/hotelContent';
+import { useSiteContent } from '../../context/SiteContentContext';
 import { submitEnquiry } from '../../services/enquiryService';
 import type { EnquiryApiResponse, EventEnquiryPayload } from '../../types/hotel';
 import {
   buildEventWhatsAppMessage,
-  buildWhatsAppUrl,
   isValidMobileNumber,
   isValidOptionalEmail,
   openWhatsAppHandoff,
@@ -34,11 +32,12 @@ function getTomorrowIso(): string {
 export function BanquetEnquiryForm({
   idPrefix = 'banquet-enq',
 }: BanquetEnquiryFormProps) {
+  const { hotelConfig, banquetEventTypes, buildWhatsAppUrl } = useSiteContent();
   const today = getTodayIso();
   const [fullName, setFullName] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
   const [email, setEmail] = useState('');
-  const [eventType, setEventType] = useState(BANQUET_EVENT_TYPES[0]);
+  const [eventType, setEventType] = useState(banquetEventTypes[0] || 'Event');
   const [eventDate, setEventDate] = useState(getTomorrowIso());
   const [expectedGuestCount, setExpectedGuestCount] = useState('');
   const [specialRequirements, setSpecialRequirements] = useState('');
@@ -266,7 +265,7 @@ export function BanquetEnquiryForm({
             }}
             className="w-full min-w-0 h-11 px-3.5 bg-[#FCFAF6] border border-[#202D29]/20 text-base sm:text-sm text-[#242724] focus:border-[#A88A5C] focus:outline-none"
           >
-            {BANQUET_EVENT_TYPES.map((type) => (
+            {banquetEventTypes.map((type) => (
               <option key={type} value={type}>
                 {type}
               </option>
@@ -359,7 +358,7 @@ export function BanquetEnquiryForm({
         <p className="text-xs text-[#525852] leading-relaxed max-w-md">
           Submitting prepares a structured WhatsApp banquet enquiry for{' '}
           <span className="text-[#202D29] font-medium tabular-nums whitespace-nowrap">
-            {HOTEL_CONFIG.contact.mobileDisplay}
+            {hotelConfig.contact.mobileDisplay}
           </span>
           . Press Send inside WhatsApp to reach hotel management.
         </p>

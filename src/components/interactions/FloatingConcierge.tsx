@@ -2,16 +2,17 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { CalendarCheck, ConciergeBell, MessageCircle, Phone, X } from 'lucide-react';
-import { HOTEL_CONFIG } from '../../config/hotel';
-import { buildQuickWhatsAppUrl } from '../../utils/whatsapp';
+import { useSiteContent } from '../../context/SiteContentContext';
+import { trackMonitoringEvent } from '../../services/monitoringService';
 
 export function FloatingConcierge() {
   const { pathname } = useLocation();
+  const { hotelConfig, buildQuickWhatsAppUrl } = useSiteContent();
   const [expanded, setExpanded] = useState(false);
   const [isInputFocused, setIsInputFocused] = useState(false);
 
   const whatsappHref = buildQuickWhatsAppUrl(
-    'Hello, I would like assistance with a stay, dining, or banquet enquiry at Hotel Shri Ram International, Anpara.'
+    `Hello, I would like assistance with a stay, dining, or banquet enquiry at ${hotelConfig.name}, ${hotelConfig.address.locality}.`
   );
 
   // Close desktop speed-dial on route change
@@ -45,7 +46,7 @@ export function FloatingConcierge() {
     {
       id: 'whatsapp',
       label: 'WhatsApp Enquiry',
-      sublabel: HOTEL_CONFIG.contact.mobileDisplay,
+      sublabel: hotelConfig.contact.mobileDisplay,
       icon: MessageCircle,
       href: whatsappHref,
       external: true,
@@ -55,9 +56,9 @@ export function FloatingConcierge() {
     {
       id: 'call',
       label: 'Call Reception',
-      sublabel: HOTEL_CONFIG.contact.landlineDisplay,
+      sublabel: hotelConfig.contact.landlineDisplay,
       icon: Phone,
-      href: HOTEL_CONFIG.contact.mobileHref,
+      href: hotelConfig.contact.mobileHref,
       external: false,
       orbClass:
         'bg-[#FCFAF6] text-[#202D29] border-[#202D29]/22 hover:border-[#A88A5C] hover:text-[#8C7046]',
@@ -139,6 +140,13 @@ export function FloatingConcierge() {
                         aria-label={`${item.label} (${item.sublabel})`}
                         target={item.external ? '_blank' : undefined}
                         rel={item.external ? 'noopener noreferrer' : undefined}
+                        onClick={() =>
+                          void trackMonitoringEvent(
+                            item.id === 'whatsapp' ? 'whatsapp_click' : 'call_click',
+                            pathname,
+                            `concierge-${item.id}`
+                          )
+                        }
                         className={`w-11 h-11 rounded-full inline-flex items-center justify-center border shadow-[0_8px_22px_rgba(22,32,29,0.28)] hover:scale-108 active:scale-95 transition-all duration-200 ${item.orbClass}`}
                       >
                         <Icon className="w-[18px] h-[18px]" strokeWidth={1.8} />
@@ -207,6 +215,7 @@ export function FloatingConcierge() {
             <div className="grid grid-cols-3 divide-x divide-[#FCFAF6]/12 h-12">
               <a
                 href={whatsappHref}
+                onClick={() => void trackMonitoringEvent('whatsapp_click', pathname, 'mobile-bar-whatsapp')}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center justify-center gap-1.5 text-[11.5px] min-[360px]:text-xs font-medium text-[#FCFAF6] hover:bg-[#2F413B] active:bg-[#2F413B] transition-colors whitespace-nowrap px-1"
@@ -216,7 +225,8 @@ export function FloatingConcierge() {
               </a>
 
               <a
-                href={HOTEL_CONFIG.contact.mobileHref}
+                href={hotelConfig.contact.mobileHref}
+                onClick={() => void trackMonitoringEvent('call_click', pathname, 'mobile-bar-call')}
                 className="flex items-center justify-center gap-1.5 text-[11.5px] min-[360px]:text-xs font-medium text-[#FCFAF6] hover:bg-[#2F413B] active:bg-[#2F413B] transition-colors whitespace-nowrap px-1"
               >
                 <Phone className="w-3.5 h-3.5 text-[#D6BE96] shrink-0" />

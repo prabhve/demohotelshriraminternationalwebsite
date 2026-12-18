@@ -1,27 +1,16 @@
-import { lazy, Suspense } from 'react';
 import { Link, Route, Routes } from 'react-router-dom';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import HomePage from '../pages/HomePage';
-
-const AboutPage = lazy(() => import('../pages/AboutPage'));
-const AccommodationPage = lazy(() => import('../pages/AccommodationPage'));
-const DiningPage = lazy(() => import('../pages/DiningPage'));
-const BanquetPage = lazy(() => import('../pages/BanquetPage'));
-const FacilitiesPage = lazy(() => import('../pages/FacilitiesPage'));
-const GalleryPage = lazy(() => import('../pages/GalleryPage'));
-const LocationPage = lazy(() => import('../pages/LocationPage'));
-const ContactPage = lazy(() => import('../pages/ContactPage'));
-const FaqPage = lazy(() => import('../pages/FaqPage'));
-
-function RouteLoader() {
-  return (
-    <div className="min-h-[60vh] flex items-center justify-center bg-[#FCFAF6] pt-24">
-      <div className="text-center space-y-2">
-        <div className="w-8 h-8 border-2 border-[#202D29]/20 border-t-[#A88A5C] rounded-full animate-spin mx-auto" />
-        <p className="text-xs text-[#6F7D70] tracking-wide">Loading page...</p>
-      </div>
-    </div>
-  );
-}
+import AboutPage from '../pages/AboutPage';
+import AccommodationPage from '../pages/AccommodationPage';
+import DiningPage from '../pages/DiningPage';
+import BanquetPage from '../pages/BanquetPage';
+import FacilitiesPage from '../pages/FacilitiesPage';
+import GalleryPage from '../pages/GalleryPage';
+import LocationPage from '../pages/LocationPage';
+import ContactPage from '../pages/ContactPage';
+import FaqPage from '../pages/FaqPage';
+import AdminPage from '../pages/AdminPage';
 
 function NotFoundPage() {
   return (
@@ -56,7 +45,7 @@ function NotFoundPage() {
 
 export function AppRoutes() {
   return (
-    <Suspense fallback={<RouteLoader />}>
+    <ErrorBoundary>
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/about" element={<AboutPage />} />
@@ -68,8 +57,9 @@ export function AppRoutes() {
         <Route path="/location" element={<LocationPage />} />
         <Route path="/contact" element={<ContactPage />} />
         <Route path="/faq" element={<FaqPage />} />
+        <Route path="/admin/*" element={<AdminPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
-    </Suspense>
+    </ErrorBoundary>
   );
 }

@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { ArrowRight, Check, Phone } from 'lucide-react';
-import { HOTEL_CONFIG } from '../config/hotel';
-import { DINING_VENUES } from '../data/hotelContent';
-import { ROUTE_SEO } from '../data/seoMetadata';
+import { useSiteContent } from '../context/SiteContentContext';
+import { trackMonitoringEvent } from '../services/monitoringService';
 import type { DiningVenuePreference } from '../types/hotel';
 import { PageHeader } from '../components/ui/PageHeader';
 import { HotelImage } from '../components/ui/HotelImage';
@@ -15,7 +14,11 @@ import { DiningExperienceShowcase } from '../components/dining/DiningExperienceS
 import { DiningEnquiryForm } from '../components/forms';
 
 export default function DiningPage() {
-  const [, platinumCafe, hillsBar] = DINING_VENUES;
+  const { hotelConfig, diningVenues, images, routeSeo } = useSiteContent();
+  const platinumCafe = diningVenues.find((v) => v.id === 'platinum-cafe') || diningVenues[1] || diningVenues[0];
+  const hillsBar = diningVenues.find((v) => v.id === 'hills-bar-lounge') || diningVenues[2] || diningVenues[0];
+  const platinumCafeImage = images.platinumCafe;
+  const hillsBarImage = images.hillsBarLounge;
   const [selectedVenue, setSelectedVenue] = useState<DiningVenuePreference>(
     'In-House Multicuisine Restaurant'
   );
@@ -34,7 +37,7 @@ export default function DiningPage() {
         kicker="Dining & Lounge"
         title="Multicuisine Kitchen, Platinum Cafe & Hills Bar & Lounge"
         description="Three distinct hospitality spaces inside Hotel Shri Ram International — bringing together North Indian vegetarian and non-vegetarian dining, Chinese cuisine, ground-floor cafe access, and an indoor bar lounge."
-        breadcrumbs={ROUTE_SEO['/dining'].breadcrumbs}
+        breadcrumbs={routeSeo['/dining']?.breadcrumbs || [{ label: 'Home', path: '/' }, { label: 'Dining & Lounge', path: '/dining' }]}
       />
 
       {/* Interactive Category Showcase */}
@@ -78,17 +81,17 @@ export default function DiningPage() {
             </Reveal>
 
             <MaskReveal className="lg:col-span-6 order-1 lg:order-2" delay={0.08}>
-              {platinumCafe.image && (
+              {platinumCafeImage && (
                 <TiltCard maxTilt={3.5}>
                   <ParallaxFrame
                     offsetPx={20}
                     className="aspect-[16/11] border border-[#202D29]/12"
                   >
                     <HotelImage
-                      src={platinumCafe.image.src}
-                      alt={platinumCafe.image.alt}
-                      width={platinumCafe.image.width}
-                      height={platinumCafe.image.height}
+                      src={platinumCafeImage.src}
+                      alt={platinumCafeImage.alt}
+                      width={platinumCafeImage.width}
+                      height={platinumCafeImage.height}
                       containerClassName="w-full h-full"
                     />
                   </ParallaxFrame>
@@ -104,17 +107,17 @@ export default function DiningPage() {
         <div className="sri-container">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 lg:gap-14 items-center">
             <MaskReveal className="lg:col-span-6">
-              {hillsBar.image && (
+              {hillsBarImage && (
                 <TiltCard maxTilt={3.5}>
                   <ParallaxFrame
                     offsetPx={20}
                     className="aspect-[16/11] border border-[#202D29]/12"
                   >
                     <HotelImage
-                      src={hillsBar.image.src}
-                      alt={hillsBar.image.alt}
-                      width={hillsBar.image.width}
-                      height={hillsBar.image.height}
+                      src={hillsBarImage.src}
+                      alt={hillsBarImage.alt}
+                      width={hillsBarImage.width}
+                      height={hillsBarImage.height}
                       containerClassName="w-full h-full"
                     />
                   </ParallaxFrame>
@@ -205,7 +208,8 @@ export default function DiningPage() {
                 <p className="text-xs font-medium text-[#6F7D70]">Direct Dining Desk</p>
                 <div className="grid grid-cols-1 min-[415px]:grid-cols-2 lg:grid-cols-1 gap-2">
                   <a
-                    href={HOTEL_CONFIG.contact.mobileHref}
+                    href={hotelConfig.contact.mobileHref}
+                    onClick={() => void trackMonitoringEvent('call_click', '/dining', 'Dining Mobile')}
                     className="flex items-center justify-between min-[415px]:justify-start lg:justify-between xl:justify-start gap-2.5 px-3.5 py-2.5 min-h-[44px] bg-[#FCFAF6] border border-[#202D29]/12 hover:border-[#A88A5C] transition-colors group"
                   >
                     <span className="flex items-center gap-2 min-w-0">
@@ -219,12 +223,13 @@ export default function DiningPage() {
                         Mobile
                       </span>
                       <span className="block text-[13px] font-medium text-[#202D29] group-hover:text-[#8C7046] tabular-nums whitespace-nowrap min-[415px]:mt-0.5 lg:mt-0 xl:mt-0.5">
-                        {HOTEL_CONFIG.contact.mobileDisplay}
+                        {hotelConfig.contact.mobileDisplay}
                       </span>
                     </span>
                   </a>
                   <a
-                    href={HOTEL_CONFIG.contact.landlineHref}
+                    href={hotelConfig.contact.landlineHref}
+                    onClick={() => void trackMonitoringEvent('call_click', '/dining', 'Dining Landline')}
                     className="flex items-center justify-between min-[415px]:justify-start lg:justify-between xl:justify-start gap-2.5 px-3.5 py-2.5 min-h-[44px] bg-[#FCFAF6] border border-[#202D29]/12 hover:border-[#A88A5C] transition-colors group"
                   >
                     <span className="flex items-center gap-2 min-w-0">
@@ -238,7 +243,7 @@ export default function DiningPage() {
                         Landline
                       </span>
                       <span className="block text-[13px] font-medium text-[#202D29] group-hover:text-[#8C7046] tabular-nums whitespace-nowrap min-[415px]:mt-0.5 lg:mt-0 xl:mt-0.5">
-                        {HOTEL_CONFIG.contact.landlineDisplay}
+                        {hotelConfig.contact.landlineDisplay}
                       </span>
                     </span>
                   </a>

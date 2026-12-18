@@ -1,14 +1,15 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Expand } from 'lucide-react';
-import { GALLERY_ITEMS } from '../data/hotelContent';
-import { ROUTE_SEO } from '../data/seoMetadata';
+import { useSiteContent } from '../context/SiteContentContext';
+import { trackMonitoringEvent } from '../services/monitoringService';
 import type { GalleryCategory } from '../types/hotel';
 import { PageHeader } from '../components/ui/PageHeader';
 import { HotelImage } from '../components/ui/HotelImage';
 import { TiltCard } from '../components/interactions/TiltCard';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 
-const GalleryLightbox = lazy(() =>
+const GalleryLightbox = lazyWithRetry(() =>
   import('../components/gallery/GalleryLightbox').then((m) => ({
     default: m.GalleryLightbox,
   }))
@@ -25,13 +26,14 @@ const CATEGORIES: GalleryCategory[] = [
 ];
 
 export default function GalleryPage() {
+  const { galleryItems, routeSeo } = useSiteContent();
   const [selectedCategory, setSelectedCategory] = useState<GalleryCategory>('All');
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const visibleItems = useMemo(() => {
-    if (selectedCategory === 'All') return GALLERY_ITEMS;
-    return GALLERY_ITEMS.filter((item) => item.category === selectedCategory);
-  }, [selectedCategory]);
+    if (selectedCategory === 'All') return galleryItems;
+    return galleryItems.filter((item) => item.category === selectedCategory);
+  }, [galleryItems, selectedCategory]);
 
   return (
     <>
@@ -39,7 +41,7 @@ export default function GalleryPage() {
         kicker="Authentic Property Views"
         title="Photo Gallery"
         description="Genuine photographs of Hotel Shri Ram International in Anpara — exterior elevation, Furnished AC Double Room, Platinum Cafe frontage, Hills Bar & Lounge, and indoor banquet hall."
-        breadcrumbs={ROUTE_SEO['/gallery'].breadcrumbs}
+        breadcrumbs={routeSeo['/gallery']?.breadcrumbs || [{ label: 'Home', path: '/' }, { label: 'Photo Gallery', path: '/gallery' }]}
       />
 
       <section className="sri-section-compact bg-[#FCFAF6]">
@@ -55,8 +57,8 @@ export default function GalleryPage() {
                 const active = selectedCategory === category;
                 const count =
                   category === 'All'
-                    ? GALLERY_ITEMS.length
-                    : GALLERY_ITEMS.filter((i) => i.category === category).length;
+                    ? galleryItems.length
+                    : galleryItems.filter((i) => i.category === category).length;
 
                 return (
                   <button
@@ -132,7 +134,10 @@ export default function GalleryPage() {
                       <figure className="group h-full flex flex-col bg-[#F2EEE5]/50 border border-[#202D29]/12 hover:border-[#A88A5C]/45 transition-colors overflow-hidden">
                         <button
                           type="button"
-                          onClick={() => setLightboxIndex(idx)}
+                          onClick={() => {
+                            setLightboxIndex(idx);
+                            void trackMonitoringEvent('gallery_open', '/gallery', item.title);
+                          }}
                           className="block w-full text-left relative cursor-pointer focus-visible:outline-offset-[-2px]"
                           aria-label={`Open fullscreen view of ${item.title}`}
                         >

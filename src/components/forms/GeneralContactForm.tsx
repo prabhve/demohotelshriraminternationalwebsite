@@ -1,11 +1,10 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { AlertCircle, Loader2, MessageCircle } from 'lucide-react';
-import { HOTEL_CONFIG } from '../../config/hotel';
+import { useSiteContent } from '../../context/SiteContentContext';
 import { submitEnquiry } from '../../services/enquiryService';
 import type { EnquiryApiResponse, GeneralContactPayload } from '../../types/hotel';
 import {
   buildGeneralWhatsAppMessage,
-  buildWhatsAppUrl,
   isValidMobileNumber,
   isValidOptionalEmail,
   openWhatsAppHandoff,
@@ -26,6 +25,7 @@ function getTodayIso(): string {
 export function GeneralContactForm({
   idPrefix = 'general-enq',
 }: GeneralContactFormProps) {
+  const { hotelConfig, buildWhatsAppUrl } = useSiteContent();
   const today = getTodayIso();
   const [fullName, setFullName] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
@@ -313,7 +313,7 @@ export function GeneralContactForm({
         <p className="text-xs text-[#525852] leading-relaxed max-w-md">
           Submitting prepares a pre-filled WhatsApp message for{' '}
           <span className="text-[#202D29] font-medium tabular-nums whitespace-nowrap">
-            {HOTEL_CONFIG.contact.mobileDisplay}
+            {hotelConfig.contact.mobileDisplay}
           </span>
           . Press Send inside WhatsApp to reach reception.
         </p>

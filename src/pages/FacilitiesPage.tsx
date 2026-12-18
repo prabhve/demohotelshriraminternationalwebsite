@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
-import { ROUTE_SEO } from '../data/seoMetadata';
+import { useSiteContent } from '../context/SiteContentContext';
 import { PageHeader } from '../components/ui/PageHeader';
 import { FacilityExplorer } from '../components/facilities/FacilityExplorer';
 import { Reveal } from '../components/ui/Reveal';
@@ -8,13 +8,15 @@ import { EditorialLine } from '../components/motion/EditorialLine';
 import { TextMaskReveal } from '../components/motion/TextMaskReveal';
 
 export default function FacilitiesPage() {
+  const { routeSeo } = useSiteContent();
+
   return (
     <>
       <PageHeader
         kicker="Facilities & Guest Services"
         title="Thoughtful Amenities for Every Stay"
         description="From 40 air-conditioned rooms and on-site multicuisine dining to elevator access, generator backup, parking, laundry, and travel assistance — everything is structured around practical guest comfort."
-        breadcrumbs={ROUTE_SEO['/facilities'].breadcrumbs}
+        breadcrumbs={routeSeo['/facilities']?.breadcrumbs || [{ label: 'Home', path: '/' }, { label: 'Facilities & Services', path: '/facilities' }]}
       />
 
       {/* Interactive Visual Facility Explorer & Complete 15-Facility Directory */}

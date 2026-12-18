@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { HOTEL_CONFIG } from '../../config/hotel';
+import { useSiteContent } from '../../context/SiteContentContext';
 
 const INTRO_STORAGE_KEY = 'sri_intro_seen_v1';
 
 export function IntroCurtain() {
+  const { hotelConfig } = useSiteContent();
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -51,7 +52,7 @@ export function IntroCurtain() {
         >
           <div className="flex flex-col items-center text-center max-w-md">
             <motion.img
-              src={HOTEL_CONFIG.brandLogo}
+              src={hotelConfig.brandLogo}
               alt=""
               width={64}
               height={64}
@@ -74,7 +75,7 @@ export function IntroCurtain() {
               transition={{ duration: 0.44, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
               className="font-display text-lg sm:text-xl tracking-wide text-[#FCFAF6]"
             >
-              {HOTEL_CONFIG.name}
+              {hotelConfig.name}
             </motion.p>
 
             <motion.p
@@ -83,7 +84,7 @@ export function IntroCurtain() {
               transition={{ duration: 0.4, delay: 0.3, ease: [0.22, 1, 0.36, 1] }}
               className="font-accent italic text-sm sm:text-base text-[#D6BE96] mt-1"
             >
-              {HOTEL_CONFIG.subtitle}
+              {hotelConfig.subtitle}
             </motion.p>
           </div>
         </motion.div>

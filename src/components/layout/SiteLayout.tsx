@@ -8,6 +8,7 @@ import { ScrollProgressBar } from '../motion/ScrollProgressBar';
 import { SmoothScrollProvider } from '../motion/SmoothScrollProvider';
 import { FloatingConcierge } from '../interactions/FloatingConcierge';
 import { usePageSeo } from '../../hooks/usePageSeo';
+import { trackMonitoringEvent } from '../../services/monitoringService';
 
 interface SiteLayoutProps {
   children: ReactNode;
@@ -16,14 +17,29 @@ interface SiteLayoutProps {
 export function SiteLayout({ children }: SiteLayoutProps) {
   const { pathname } = useLocation();
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+  const isAdminRoute = pathname.startsWith('/admin');
 
   usePageSeo(pathname);
+
+  useEffect(() => {
+    if (!isAdminRoute) {
+      void trackMonitoringEvent('page_view', pathname, document.title || pathname);
+    }
+  }, [pathname, isAdminRoute]);
 
   useEffect(() => {
     const onQuotaExceeded = () => setMapsQuotaExceeded(true);
     window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
     return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
   }, []);
+
+  if (isAdminRoute) {
+    return (
+      <div className="min-h-[100dvh] bg-[#F4F5F6] text-[#111827] overflow-x-clip">
+        <main id="main-content">{children}</main>
+      </div>
+    );
+  }
 
   return (
     <SmoothScrollProvider>

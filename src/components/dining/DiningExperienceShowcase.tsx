@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowRight, Check, Coffee, UtensilsCrossed, Wine } from 'lucide-react';
-import { DINING_VENUES } from '../../data/hotelContent';
+import { useSiteContent } from '../../context/SiteContentContext';
 import type { DiningVenuePreference } from '../../types/hotel';
 import { HotelImage } from '../ui/HotelImage';
 import { TiltCard } from '../interactions/TiltCard';
@@ -54,12 +54,20 @@ const CUISINE_CATEGORIES = [
 export function DiningExperienceShowcase({
   onSelectVenueForEnquiry,
 }: DiningExperienceShowcaseProps) {
+  const { diningVenues, images } = useSiteContent();
   const [activeId, setActiveId] = useState<string>(VENUE_TABS[0].id);
 
   const activeVenue =
-    DINING_VENUES.find((v) => v.id === activeId) ?? DINING_VENUES[0];
+    diningVenues.find((v) => v.id === activeId) ?? diningVenues[0];
   const activeTab =
     VENUE_TABS.find((t) => t.id === activeId) ?? VENUE_TABS[0];
+
+  const activeVenueImage =
+    activeVenue?.imageSlotKey === 'platinumCafe'
+      ? images.platinumCafe
+      : activeVenue?.imageSlotKey === 'hillsBarLounge'
+        ? images.hillsBarLounge
+        : null;
 
   const handleEnquireClick = () => {
     onSelectVenueForEnquiry?.(activeTab.enquiryVenue);
@@ -135,22 +143,22 @@ export function DiningExperienceShowcase({
           >
             {/* Visual Left / Focal Anchor */}
             <div className="lg:col-span-6 flex flex-col">
-              {activeVenue.image ? (
+              {activeVenueImage ? (
                 <TiltCard
                   maxTilt={3.5}
                   className="flex-1 flex flex-col border border-[#202D29]/12 bg-[#F2EEE5] overflow-hidden"
                 >
                   <HotelImage
-                    src={activeVenue.image.src}
-                    alt={activeVenue.image.alt}
-                    width={activeVenue.image.width}
-                    height={activeVenue.image.height}
+                    src={activeVenueImage.src}
+                    alt={activeVenueImage.alt}
+                    width={activeVenueImage.width}
+                    height={activeVenueImage.height}
                     priority
                     containerClassName="w-full aspect-[16/11] lg:flex-1"
                     className="w-full h-full object-cover transition-transform duration-700 ease-out hover:scale-[1.03]"
                   />
                   <div className="px-4 sm:px-5 py-3 bg-[#FCFAF6] border-t border-[#202D29]/10 text-xs text-[#6F7D70] flex flex-wrap items-center justify-between gap-2">
-                    <span>{activeVenue.image.title}</span>
+                    <span>{activeVenueImage.title}</span>
                     <span>Verified Property Photograph</span>
                   </div>
                 </TiltCard>

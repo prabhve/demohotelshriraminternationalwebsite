@@ -19,9 +19,9 @@ import {
   UtensilsCrossed,
   X,
 } from 'lucide-react';
-import { HOTEL_CONFIG } from '../../config/hotel';
 import { PRIMARY_NAVIGATION } from '../../data/navigation';
-import { buildQuickWhatsAppUrl } from '../../utils/whatsapp';
+import { useSiteContent } from '../../context/SiteContentContext';
+import { trackMonitoringEvent } from '../../services/monitoringService';
 
 const MOBILE_NAV_LINKS = [
   { label: 'Home', subtitle: 'Property Overview', path: '/', icon: Home },
@@ -38,6 +38,7 @@ const MOBILE_NAV_LINKS = [
 
 export function Header() {
   const { pathname } = useLocation();
+  const { hotelConfig, settings, buildQuickWhatsAppUrl } = useSiteContent();
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [expOpen, setExpOpen] = useState(false);
@@ -118,10 +119,10 @@ export function Header() {
         <Link
           to="/"
           className="flex items-center gap-1.5 min-[360px]:gap-2.5 sm:gap-3 min-w-0 shrink group focus-visible:outline-offset-4"
-          aria-label={`${HOTEL_CONFIG.name} — Home`}
+          aria-label={`${hotelConfig.name} — Home`}
         >
           <img
-            src={HOTEL_CONFIG.brandLogo}
+            src={hotelConfig.brandLogo}
             alt="SRI Monogram"
             width={38}
             height={38}
@@ -132,7 +133,7 @@ export function Header() {
               isHomeHero ? 'text-[#FCFAF6]' : 'text-[#202D29]'
             }`}
           >
-            {HOTEL_CONFIG.name}
+            {hotelConfig.name}
           </span>
         </Link>
 
@@ -283,6 +284,12 @@ export function Header() {
           </button>
         </div>
       </div>
+
+      {settings.announcementEnabled && settings.announcementBanner.trim() && (
+        <div className="bg-[#A88A5C] text-[#16201D] px-4 py-1.5 text-center text-[11.5px] sm:text-xs font-medium tracking-wide border-t border-[#16201D]/10">
+          {settings.announcementBanner}
+        </div>
+      )}
     </header>
 
     {/* Portal-mounted Full-Viewport Mobile Navigation Drawer */}
@@ -322,7 +329,7 @@ export function Header() {
                     className="flex items-center gap-2.5 min-[360px]:gap-3 min-w-0"
                   >
                     <img
-                      src={HOTEL_CONFIG.brandLogo}
+                      src={hotelConfig.brandLogo}
                       alt="SRI Monogram"
                       width={36}
                       height={36}
@@ -330,10 +337,10 @@ export function Header() {
                     />
                     <div className="min-w-0">
                       <span className="block font-display text-[13px] min-[360px]:text-sm font-semibold text-[#FCFAF6] leading-snug">
-                        {HOTEL_CONFIG.name}
+                        {hotelConfig.name}
                       </span>
                       <span className="block text-[10px] uppercase tracking-[0.16em] text-[#D6BE96] mt-0.5">
-                        Auri More • Anpara
+                        {hotelConfig.address.locality} • {hotelConfig.address.district}
                       </span>
                     </div>
                   </Link>
@@ -435,7 +442,8 @@ export function Header() {
 
                   <div className="grid grid-cols-2 gap-2.5">
                     <a
-                      href={HOTEL_CONFIG.contact.mobileHref}
+                      href={hotelConfig.contact.mobileHref}
+                      onClick={() => void trackMonitoringEvent('call_click', pathname, 'mobile-drawer-call')}
                       className="flex items-center justify-center gap-2 py-2.5 px-3 bg-[#FCFAF6] border border-[#202D29]/15 text-[#202D29] text-xs font-medium hover:border-[#A88A5C] transition-colors"
                     >
                       <Phone className="w-3.5 h-3.5 text-[#A88A5C] shrink-0" />
@@ -443,6 +451,7 @@ export function Header() {
                     </a>
                     <a
                       href={whatsappMenuHref}
+                      onClick={() => void trackMonitoringEvent('whatsapp_click', pathname, 'mobile-drawer-whatsapp')}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="flex items-center justify-center gap-2 py-2.5 px-3 bg-[#FCFAF6] border border-[#202D29]/15 text-[#202D29] text-xs font-medium hover:border-[#A88A5C] transition-colors"

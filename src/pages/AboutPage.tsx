@@ -1,8 +1,6 @@
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
-import { HOTEL_CONFIG } from '../config/hotel';
-import { HOTEL_IMAGES } from '../data/hotelContent';
-import { ROUTE_SEO } from '../data/seoMetadata';
+import { useSiteContent } from '../context/SiteContentContext';
 import { PageHeader } from '../components/ui/PageHeader';
 import { HotelImage } from '../components/ui/HotelImage';
 import { Reveal } from '../components/ui/Reveal';
@@ -15,13 +13,15 @@ import { TiltCard } from '../components/interactions/TiltCard';
 import { ExternalTrustSection } from '../components/sections/ExternalTrustSection';
 
 export default function AboutPage() {
+  const { hotelConfig, images, aboutCopy, routeSeo } = useSiteContent();
+
   return (
     <>
       <PageHeader
-        kicker="About the Property"
-        title="Hotel Shri Ram International, Anpara"
-        description="A three-storey hospitality address at Auri More along National Highway 75, uniting 40 furnished air-conditioned guest rooms, multicuisine dining, and an indoor banquet & conference hall."
-        breadcrumbs={ROUTE_SEO['/about'].breadcrumbs}
+        kicker={aboutCopy.headerKicker}
+        title={aboutCopy.headerTitle}
+        description={aboutCopy.headerDescription}
+        breadcrumbs={routeSeo['/about']?.breadcrumbs || [{ label: 'Home', path: '/' }, { label: 'About', path: '/about' }]}
       />
 
       {/* Property Overview */}
@@ -35,62 +35,52 @@ export default function AboutPage() {
                   className="aspect-[4/3] sm:aspect-[3/4] max-h-[540px] border border-[#202D29]/12"
                 >
                   <HotelImage
-                    src={HOTEL_IMAGES.exteriorVertical.src}
-                    alt={HOTEL_IMAGES.exteriorVertical.alt}
-                    width={HOTEL_IMAGES.exteriorVertical.width}
-                    height={HOTEL_IMAGES.exteriorVertical.height}
+                    src={images.exteriorVertical.src}
+                    alt={images.exteriorVertical.alt}
+                    width={images.exteriorVertical.width}
+                    height={images.exteriorVertical.height}
                     containerClassName="w-full h-full"
                     className="w-full h-full object-cover object-top"
                   />
                 </ParallaxFrame>
               </TiltCard>
               <p className="mt-3 text-xs text-[#6F7D70]">
-                Three-storey hotel facade and arrival portico facing NH-75 at Auri More.
+                Three-storey hotel facade and arrival portico facing {hotelConfig.address.corridor} at {hotelConfig.address.line1}.
               </p>
             </MaskReveal>
 
             <Reveal className="lg:col-span-7 space-y-5 sm:space-y-6 lg:pt-2" delay={0.08}>
               <p className="font-accent italic text-lg sm:text-xl text-[#8C7046]">
-                Thoughtfully Positioned at Auri More
+                {aboutCopy.overviewKicker}
               </p>
               <TextMaskReveal>
                 <h2 className="sri-section-title font-display text-[#202D29]">
-                  Accommodation, Dining &amp; Gatherings Under One Roof
+                  {aboutCopy.overviewHeadline}
                 </h2>
               </TextMaskReveal>
               <EditorialLine tone="bronze" className="max-w-24" />
               <p className="text-[15px] sm:text-base text-[#525852] leading-relaxed">
-                Located at Auri More, Near Police Station, NH-75 in Anpara, Sonbhadra,
-                Hotel Shri Ram International serves individual travellers, corporate
-                guests visiting regional power projects, families, and event hosts with
-                dependable comfort and straightforward hospitality.
+                {aboutCopy.overviewPara1}
               </p>
               <p className="text-[15px] sm:text-base text-[#525852] leading-relaxed">
-                Our three-storey building houses 40 furnished air-conditioned double
-                rooms linked by a guest elevator and backed by on-site generator power,
-                daily housekeeping, Wi-Fi connectivity, laundry service, luggage storage
-                assistance, travel assistance, and on-site vehicle parking.
+                {aboutCopy.overviewPara2}
               </p>
 
               <StaggerGroup className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6 pt-5 sm:pt-6 border-t border-[#202D29]/12">
                 <StaggerItem className="bg-[#F2EEE5]/60 border border-[#202D29]/10 p-5 sm:p-6 hover:border-[#A88A5C]/45 transition-colors">
                   <h3 className="font-display text-lg sm:text-xl text-[#202D29]">
-                    Three-Storey Convenience
+                    {aboutCopy.highlight1Title}
                   </h3>
                   <p className="text-sm text-[#525852] mt-2 leading-relaxed">
-                    40 furnished AC double rooms spread across three floors with elevator
-                    access, bedside intercom support, and seasonal heating for winter
-                    stays.
+                    {aboutCopy.highlight1Desc}
                   </p>
                 </StaggerItem>
                 <StaggerItem className="bg-[#F2EEE5]/60 border border-[#202D29]/10 p-5 sm:p-6 hover:border-[#A88A5C]/45 transition-colors">
                   <h3 className="font-display text-lg sm:text-xl text-[#202D29]">
-                    Integrated Dining &amp; Events
+                    {aboutCopy.highlight2Title}
                   </h3>
                   <p className="text-sm text-[#525852] mt-2 leading-relaxed">
-                    In-house multicuisine kitchen, ground-floor Platinum Cafe frontage,
-                    Hills Bar &amp; Lounge, and an indoor air-conditioned banquet and
-                    conference hall with a raised stage.
+                    {aboutCopy.highlight2Desc}
                   </p>
                 </StaggerItem>
               </StaggerGroup>
@@ -105,22 +95,20 @@ export default function AboutPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 items-center">
             <Reveal className="lg:col-span-6 space-y-5 order-2 lg:order-1">
               <p className="font-accent italic text-lg sm:text-xl text-[#8C7046]">
-                Direct Highway &amp; Rail Access
+                {aboutCopy.connectivityKicker}
               </p>
               <TextMaskReveal>
                 <h2 className="sri-section-title font-display text-[#202D29]">
-                  Easy Orientation for Visiting Guests
+                  {aboutCopy.connectivityHeadline}
                 </h2>
               </TextMaskReveal>
               <EditorialLine tone="bronze" className="max-w-24" />
               <p className="text-sm sm:text-base text-[#525852] leading-relaxed">
-                Situated adjacent to Anpara Police Station along NH-75 and approximately
-                1 km from Anpara Railway Station, the property offers an unmistakable
-                arrival point with a covered portico and on-site vehicle parking.
+                {aboutCopy.connectivityPara1}
               </p>
               <p className="text-sm text-[#525852] leading-relaxed">
-                Standard check-in is {HOTEL_CONFIG.property.checkInTime} and standard
-                check-out is {HOTEL_CONFIG.property.checkOutTime}. For room availability,
+                Standard check-in is {hotelConfig.property.checkInTime} and standard
+                check-out is {hotelConfig.property.checkOutTime}. For room availability,
                 applicable tariffs, or group arrangements, contact our reception desk
                 directly via WhatsApp or telephone.
               </p>
@@ -148,10 +136,10 @@ export default function AboutPage() {
                   className="aspect-[7/8] max-h-[520px] sm:max-h-[560px] w-full border border-[#202D29]/12"
                 >
                   <HotelImage
-                    src={HOTEL_IMAGES.gateEntrance.src}
-                    alt={HOTEL_IMAGES.gateEntrance.alt}
-                    width={HOTEL_IMAGES.gateEntrance.width}
-                    height={HOTEL_IMAGES.gateEntrance.height}
+                    src={images.gateEntrance.src}
+                    alt={images.gateEntrance.alt}
+                    width={images.gateEntrance.width}
+                    height={images.gateEntrance.height}
                     containerClassName="w-full h-full"
                     className="w-full h-full object-cover object-top"
                   />

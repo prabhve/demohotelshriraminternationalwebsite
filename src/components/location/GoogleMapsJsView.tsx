@@ -8,23 +8,23 @@ import {
   useAdvancedMarkerRef,
 } from '@vis.gl/react-google-maps';
 import { ExternalLink } from 'lucide-react';
-import { HOTEL_CONFIG } from '../../config/hotel';
-
-const HOTEL_POSITION = {
-  lat: HOTEL_CONFIG.coordinates.lat,
-  lng: HOTEL_CONFIG.coordinates.lng,
-};
+import { useSiteContent } from '../../context/SiteContentContext';
 
 function HotelPinWithWindow() {
+  const { hotelConfig } = useSiteContent();
   const [markerRef, marker] = useAdvancedMarkerRef();
   const [infoOpen, setInfoOpen] = useState(true);
+  const hotelPosition = {
+    lat: hotelConfig.coordinates.lat,
+    lng: hotelConfig.coordinates.lng,
+  };
 
   return (
     <>
       <AdvancedMarker
         ref={markerRef}
-        position={HOTEL_POSITION}
-        title={HOTEL_CONFIG.name}
+        position={hotelPosition}
+        title={hotelConfig.name}
         onClick={() => setInfoOpen((prev) => !prev)}
       >
         <Pin background="#202D29" borderColor="#A88A5C" glyphColor="#FCFAF6" />
@@ -38,15 +38,15 @@ function HotelPinWithWindow() {
         >
           <div className="p-1 text-[#242724] font-sans">
             <p className="font-display text-sm font-semibold text-[#202D29]">
-              {HOTEL_CONFIG.name}
+              {hotelConfig.name}
             </p>
             <p className="text-xs text-[#525852] mt-1 leading-relaxed">
-              {HOTEL_CONFIG.address.line1}, {HOTEL_CONFIG.address.locality},{' '}
-              {HOTEL_CONFIG.address.district} {HOTEL_CONFIG.address.postalCode}
+              {hotelConfig.address.line1}, {hotelConfig.address.locality},{' '}
+              {hotelConfig.address.district} {hotelConfig.address.postalCode}
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-3">
               <a
-                href={HOTEL_CONFIG.externalLinks.googleMapsDirections}
+                href={hotelConfig.externalLinks.googleMapsDirections}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 text-xs font-medium text-[#8C7046] hover:underline"
@@ -55,7 +55,7 @@ function HotelPinWithWindow() {
                 <ExternalLink className="w-3 h-3" />
               </a>
               <a
-                href={HOTEL_CONFIG.externalLinks.googleMapsProfile}
+                href={hotelConfig.externalLinks.googleMapsProfile}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 text-xs font-medium text-[#202D29] hover:underline"
@@ -72,6 +72,12 @@ function HotelPinWithWindow() {
 }
 
 export default function GoogleMapsJsView({ apiKey }: { apiKey: string }) {
+  const { hotelConfig } = useSiteContent();
+  const hotelPosition = {
+    lat: hotelConfig.coordinates.lat,
+    lng: hotelConfig.coordinates.lng,
+  };
+
   return (
     <div className="w-full h-[300px] min-[415px]:h-[340px] sm:h-[400px] lg:h-[480px] border border-[#202D29]/14 overflow-hidden bg-[#F2EEE5]">
       <APIProvider
@@ -82,7 +88,7 @@ export default function GoogleMapsJsView({ apiKey }: { apiKey: string }) {
       >
         <GoogleMap
           mapId="DEMO_MAP_ID"
-          defaultCenter={HOTEL_POSITION}
+          defaultCenter={hotelPosition}
           defaultZoom={16}
           gestureHandling="cooperative"
           streetViewControl={false}
