@@ -38,7 +38,6 @@ import {
   addExtraChargeTransaction,
   addKolkataDaysIso,
   addPaymentTransaction,
-  applyReconciliationFixesTransaction,
   buildCanonical40Rooms,
   buildRoomTimelineDays,
   cancelBookingTransaction,
@@ -46,7 +45,6 @@ import {
   checkOutBookingTransaction,
   computeBookingFinancials,
   computeFinancialAnalytics,
-  detectInventoryDiscrepancies,
   extendOrReleaseHoldTransaction,
   extendStayTransaction,
   findAvailableRoomsForDates,
@@ -68,9 +66,9 @@ import {
   saveBookingTransaction,
   updateBookingDiscountTransaction,
   updateRoomOperationalState,
-  type InventoryDiscrepancy,
   type RoomOperationalSnapshot,
 } from '../../services/pmsService';
+import { PmsReconciliationModal } from './PmsReconciliationModal';
 import { sanitizeFirestoreId } from '../../services/dbValidation';
 import {
   getEnquiryPmsEligibility,
@@ -107,6 +105,7 @@ interface PmsTabProps {
   onClearInitialBooking?: () => void;
   activeSubView?: PmsSubViewSlug;
   onChangeSubView?: (slug: PmsSubViewSlug) => void;
+  onConnectGoogleAuth?: () => Promise<void>;
 }
 
 const ROOM_STATUS_STYLE: Record<PmsRoomStatus, string> = {
@@ -128,6 +127,7 @@ export function PmsTab({
   onClearInitialBooking,
   activeSubView,
   onChangeSubView,
+  onConnectGoogleAuth,
 }: PmsTabProps) {
   const { settings } = useSiteContent();
 
@@ -273,10 +273,6 @@ export function PmsTab({
 
   // Inventory Reconciliation modal state (Owner / Manager)
   const [reconOpen, setReconOpen] = useState(false);
-  const [reconItems, setReconItems] = useState<InventoryDiscrepancy[]>([]);
-  const [reconSelectedIds, setReconSelectedIds] = useState<string[]>([]);
-  const [reconRunning, setReconRunning] = useState(false);
-  const [reconResult, setReconResult] = useState('');
 
   // Inline notice when date change removes invalid rooms in Create/Edit Booking
   const [bDateRevalidationNotice, setBDateRevalidationNotice] = useState('');
@@ -409,6 +405,9 @@ export function PmsTab({
               checkedInAt: toIsoTimestampString(raw.checkedInAt) || undefined,
               checkedOutAt: toIsoTimestampString(raw.checkedOutAt) || undefined,
               cancelledAt: toIsoTimestampString(raw.cancelledAt) || undefined,
+              earlyCheckOutDecisionAt: toIsoTimestampString(raw.earlyCheckOutDecisionAt) || undefined,
+              inventoryReleasedAt: toIsoTimestampString(raw.inventoryReleasedAt) || undefined,
+              inventoryRetainedAt: toIsoTimestampString(raw.inventoryRetainedAt) || undefined,
             });
           });
           list.sort((a, b) => compareTimestampsDesc(a.createdAt, b.createdAt));
@@ -1303,51 +1302,7 @@ export function PmsTab({
   };
 
   const openReconciliationDryRun = () => {
-    const found = detectInventoryDiscrepancies({
-      rooms,
-      bookings,
-      todayIso: todayKolkata,
-      nowMs: kolkataTickMs,
-    });
-    setReconItems(found);
-    setReconSelectedIds([]);
-    setReconResult('');
     setReconOpen(true);
-  };
-
-  const handleApplyReconciliation = async () => {
-    if (reconRunning || reconSelectedIds.length === 0) return;
-    const selected = reconItems.filter(
-      (item) => reconSelectedIds.includes(item.id) && item.actionType !== 'manual_review'
-    );
-    if (selected.length === 0) return;
-    setReconRunning(true);
-    setReconResult('');
-    setSyncError('');
-    try {
-      const res = await applyReconciliationFixesTransaction({
-        discrepancies: selected,
-        allRooms: rooms,
-        allBookings: bookings,
-        actorEmail,
-        actorRole,
-      });
-      const summary = `Applied ${res.appliedCount} fix(es)${res.skippedCount ? `, skipped ${res.skippedCount}` : ''}${res.errors.length ? `. Errors: ${res.errors.join(' | ')}` : '.'}`;
-      setReconResult(summary);
-      setReconSelectedIds([]);
-      const remaining = detectInventoryDiscrepancies({
-        rooms,
-        bookings,
-        todayIso: todayKolkata,
-        nowMs: Date.now(),
-      });
-      setReconItems(remaining);
-      setActionNotice(`PMS Inventory Reconciliation: ${summary}`);
-    } catch (err) {
-      setSyncError(formatStaffPmsError(err, 'Failed to apply reconciliation fixes.'));
-    } finally {
-      setReconRunning(false);
-    }
   };
 
   const openExtendStayModal = (booking: PmsBookingRecord) => {
@@ -1908,12 +1863,12 @@ export function PmsTab({
                     </>
                   )}
                 </button>
-                {(actorRole === 'owner' || actorRole === 'manager') && (
+                {permissions.canRunReconciliationDryRun && (
                   <button
                     type="button"
                     onClick={openReconciliationDryRun}
                     className="h-9 px-3 bg-[#202D29] text-[#FCFAF6] inline-flex items-center gap-1.5 cursor-pointer"
-                    title="Scan for stale early-checkout blocks, mismatched statuses, or expired holds"
+                    title="Scan all 40 rooms and bookings for stale early-checkout blocks, mismatched statuses, or expired holds"
                   >
                     <ShieldCheck className="w-3.5 h-3.5 text-[#A88A5C]" />
                     <span className="hidden sm:inline">Reconcile Inventory</span>
@@ -5418,166 +5373,20 @@ export function PmsTab({
         </div>
       )}
 
-      {/* INVENTORY RECONCILIATION & BACKFILL MODAL (DRY RUN) */}
-      {reconOpen && (
-        <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-[#202D29]/20 max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 text-xs">
-            <div className="flex items-start justify-between pb-3 border-b border-[#202D29]/10">
-              <div>
-                <p className="font-mono text-[#8C7046] uppercase tracking-wider text-[10px]">
-                  Owner / Manager Tool · Dry Run First
-                </p>
-                <h3 className="font-display text-2xl text-[#202D29]">
-                  PMS Inventory Reconciliation
-                </h3>
-                <p className="text-[#525852] mt-0.5">
-                  Scans all {rooms.length} rooms and {bookings.length} bookings for stale early-checkout blocks, mismatched statuses, pending releases, or expired holds. No data is modified until you click Apply Selected Fixes.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setReconOpen(false)}
-                className="w-8 h-8 border border-[#202D29]/15 inline-flex items-center justify-center cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {reconResult && (
-              <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-950 font-medium">
-                {reconResult}
-              </div>
-            )}
-
-            {reconItems.length === 0 ? (
-              <div className="p-6 bg-emerald-50/60 border border-emerald-200 text-center space-y-1">
-                <CheckCircle2 className="w-6 h-6 text-emerald-700 mx-auto" />
-                <p className="font-semibold text-emerald-950">All clear — zero inventory discrepancies detected.</p>
-                <p className="text-[#525852]">Room Board, Room Details, Timeline, and Bookings are aligned.</p>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-[11px] text-[#525852]">
-                  <span>{reconItems.length} discrepancy item(s) found</span>
-                  <div className="flex gap-3">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setReconSelectedIds(
-                          reconItems.filter((i) => i.actionType !== 'manual_review').map((i) => i.id)
-                        )
-                      }
-                      className="underline cursor-pointer"
-                    >
-                      Select Fixable
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setReconSelectedIds([])}
-                      className="underline cursor-pointer"
-                    >
-                      Clear
-                    </button>
-                  </div>
-                </div>
-                {reconItems.map((item) => {
-                  const checked = reconSelectedIds.includes(item.id);
-                  const disabled = item.actionType === 'manual_review';
-                  return (
-                    <label
-                      key={item.id}
-                      className={`block p-3 border space-y-1 ${
-                        disabled
-                          ? 'bg-red-50/60 border-red-200 cursor-default'
-                          : checked
-                            ? 'bg-amber-50/60 border-amber-300 cursor-pointer'
-                            : 'bg-[#FCFAF6] border-[#202D29]/15 cursor-pointer'
-                      }`}
-                    >
-                      <div className="flex items-start gap-2.5">
-                        <input
-                          type="checkbox"
-                          disabled={disabled}
-                          checked={checked}
-                          onChange={(e) =>
-                            setReconSelectedIds((prev) =>
-                              e.target.checked
-                                ? [...prev, item.id]
-                                : prev.filter((id) => id !== item.id)
-                            )
-                          }
-                          className="mt-0.5 accent-[#202D29]"
-                        />
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono font-bold text-[#202D29]">
-                              Room {item.roomNumber}
-                            </span>
-                            {item.bookingReference && (
-                              <span className="font-mono text-[#8C7046]">{item.bookingReference}</span>
-                            )}
-                            <span
-                              className={`px-1.5 py-0.5 text-[9px] uppercase font-semibold border ${
-                                item.severity === 'high'
-                                  ? 'bg-red-100 border-red-300 text-red-900'
-                                  : item.severity === 'medium'
-                                    ? 'bg-amber-100 border-amber-300 text-amber-900'
-                                    : 'bg-stone-100 border-stone-300 text-stone-800'
-                              }`}
-                            >
-                              {item.severity}
-                            </span>
-                            {disabled && (
-                              <span className="px-1.5 py-0.5 text-[9px] bg-white border border-red-300 text-red-900">
-                                Manual Review Only
-                              </span>
-                            )}
-                          </div>
-                          <p className="font-medium text-[#202D29]">{item.problem}</p>
-                          <p className="text-[11px] text-[#525852]">{item.conflictingData}</p>
-                          <p className="text-[11px] text-[#202D29]/80">
-                            <strong>Recommended:</strong> {item.recommendedCorrection}
-                          </p>
-                        </div>
-                      </div>
-                    </label>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="flex flex-wrap justify-between items-center gap-2 pt-3 border-t border-[#202D29]/10">
-              <button
-                type="button"
-                onClick={openReconciliationDryRun}
-                className="px-3 h-9 border border-[#202D29]/20 inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Re-Run Dry Run</span>
-              </button>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setReconOpen(false)}
-                  className="px-4 h-9 border border-[#202D29]/20 cursor-pointer"
-                >
-                  Close
-                </button>
-                <button
-                  type="button"
-                  disabled={reconSelectedIds.length === 0 || reconRunning}
-                  onClick={() => void handleApplyReconciliation()}
-                  className="px-4 h-9 bg-[#202D29] text-[#FCFAF6] font-medium disabled:opacity-50 cursor-pointer"
-                >
-                  {reconRunning
-                    ? 'Applying Fixes...'
-                    : `Apply ${reconSelectedIds.length} Selected Fix(es)`}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* INVENTORY RECONCILIATION & BACKFILL MODAL (DRY RUN FIRST) */}
+      <PmsReconciliationModal
+        open={reconOpen}
+        onClose={() => setReconOpen(false)}
+        rooms={rooms}
+        bookings={bookings}
+        todayIso={todayKolkata}
+        actorEmail={actorEmail}
+        actorRole={actorRole}
+        permissions={permissions}
+        isCloudAuthed={isCloudAuthed}
+        onConnectGoogleAuth={onConnectGoogleAuth}
+        onActionNotice={setActionNotice}
+      />
     </div>
   );
 }

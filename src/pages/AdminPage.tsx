@@ -1085,6 +1085,7 @@ export default function AdminPage() {
                   onClearInitialBooking={() => setJumpToPmsBookingId(null)}
                   activeSubView={activePmsSlug}
                   onChangeSubView={handleSelectPmsSubView}
+                  onConnectGoogleAuth={handleConnectCloudSync}
                 />
               )}
 

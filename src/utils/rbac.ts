@@ -43,6 +43,11 @@ export interface RolePermissions {
   canManageRoomStatus: boolean;
   canManageHousekeeping: boolean;
   isHousekeepingOnly: boolean;
+  canRunReconciliationDryRun: boolean;
+  canApplyInventoryFix: boolean;
+  canOverrideInventoryRestriction: boolean;
+  canReleaseEarlyCheckoutNights: boolean;
+  canRetainEarlyCheckoutNights: boolean;
   canManagePayments: boolean;
   canViewFinancials: boolean;
   canExportCsv: boolean;
@@ -75,6 +80,11 @@ const ROLE_CONFIGS: Record<StaffRole, RolePermissions> = {
     canManageRoomStatus: true,
     canManageHousekeeping: true,
     isHousekeepingOnly: false,
+    canRunReconciliationDryRun: true,
+    canApplyInventoryFix: true,
+    canOverrideInventoryRestriction: true,
+    canReleaseEarlyCheckoutNights: true,
+    canRetainEarlyCheckoutNights: true,
     canManagePayments: true,
     canViewFinancials: true,
     canExportCsv: true,
@@ -97,6 +107,11 @@ const ROLE_CONFIGS: Record<StaffRole, RolePermissions> = {
     canManageRoomStatus: true,
     canManageHousekeeping: true,
     isHousekeepingOnly: false,
+    canRunReconciliationDryRun: true,
+    canApplyInventoryFix: true,
+    canOverrideInventoryRestriction: true,
+    canReleaseEarlyCheckoutNights: true,
+    canRetainEarlyCheckoutNights: true,
     canManagePayments: true,
     canViewFinancials: true,
     canExportCsv: true,
@@ -119,6 +134,11 @@ const ROLE_CONFIGS: Record<StaffRole, RolePermissions> = {
     canManageRoomStatus: true,
     canManageHousekeeping: true,
     isHousekeepingOnly: false,
+    canRunReconciliationDryRun: false,
+    canApplyInventoryFix: false,
+    canOverrideInventoryRestriction: false,
+    canReleaseEarlyCheckoutNights: true,
+    canRetainEarlyCheckoutNights: true,
     canManagePayments: true,
     canViewFinancials: false,
     canExportCsv: true,
@@ -141,6 +161,11 @@ const ROLE_CONFIGS: Record<StaffRole, RolePermissions> = {
     canManageRoomStatus: false,
     canManageHousekeeping: true,
     isHousekeepingOnly: true,
+    canRunReconciliationDryRun: false,
+    canApplyInventoryFix: false,
+    canOverrideInventoryRestriction: false,
+    canReleaseEarlyCheckoutNights: false,
+    canRetainEarlyCheckoutNights: false,
     canManagePayments: false,
     canViewFinancials: false,
     canExportCsv: false,
@@ -163,6 +188,11 @@ const ROLE_CONFIGS: Record<StaffRole, RolePermissions> = {
     canManageRoomStatus: false,
     canManageHousekeeping: false,
     isHousekeepingOnly: false,
+    canRunReconciliationDryRun: false,
+    canApplyInventoryFix: false,
+    canOverrideInventoryRestriction: false,
+    canReleaseEarlyCheckoutNights: false,
+    canRetainEarlyCheckoutNights: false,
     canManagePayments: false,
     canViewFinancials: false,
     canExportCsv: false,
@@ -187,6 +217,11 @@ const LEAST_PRIVILEGED_DENIED: RolePermissions = {
   canManageRoomStatus: false,
   canManageHousekeeping: false,
   isHousekeepingOnly: false,
+  canRunReconciliationDryRun: false,
+  canApplyInventoryFix: false,
+  canOverrideInventoryRestriction: false,
+  canReleaseEarlyCheckoutNights: false,
+  canRetainEarlyCheckoutNights: false,
   canManagePayments: false,
   canViewFinancials: false,
   canExportCsv: false,

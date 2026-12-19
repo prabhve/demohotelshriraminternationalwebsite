@@ -1,19 +1,31 @@
 import {
+  collection,
   doc,
+  documentId,
+  getDocs,
+  limit,
+  orderBy,
+  query,
   runTransaction,
   serverTimestamp,
+  startAfter,
   writeBatch,
+  type DocumentData,
+  type Query,
+  type QueryDocumentSnapshot,
+  type QuerySnapshot,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
-import type {
-  PmsBookingRecord,
-  PmsBookingStatus,
-  PmsExtraCharge,
-  PmsHousekeepingStatus,
-  PmsPaymentEntry,
-  PmsRoomRecord,
-  PmsRoomStatus,
-  StaffRole,
+import {
+  ADMIN_AUTHORIZED_EMAIL,
+  type PmsBookingRecord,
+  type PmsBookingStatus,
+  type PmsExtraCharge,
+  type PmsHousekeepingStatus,
+  type PmsPaymentEntry,
+  type PmsRoomRecord,
+  type PmsRoomStatus,
+  type StaffRole,
 } from '../types/admin';
 import { recordAuditLog } from './auditService';
 import {
@@ -27,8 +39,105 @@ import {
   validatePmsBookingInput,
   validatePmsRoomInput,
 } from './dbValidation';
-import { compareStringsAsc, compareTimestampsDesc } from '../utils/timestamp';
+import {
+  compareStringsAsc,
+  compareTimestampsDesc,
+  toIsoTimestampString,
+} from '../utils/timestamp';
 import { getEnquiryPmsEligibility } from '../utils/enquiryClassification';
+
+export interface AdminWriteSessionCheck {
+  ok: boolean;
+  uid: string;
+  email: string;
+  role: StaffRole;
+  code?:
+    | 'no_firebase_user'
+    | 'email_unverified'
+    | 'role_denied'
+    | 'token_refresh_failed';
+  message?: string;
+}
+
+/**
+ * Verifies the live Firebase Google Admin session before direct Firestore PMS writes.
+ * Never trusts a password-only server session or UI role claim when auth.currentUser is absent.
+ */
+export async function verifyGoogleAdminWriteSession(options: {
+  actorRole: StaffRole;
+  requireManagerOrOwner?: boolean;
+  forceRefreshToken?: boolean;
+}): Promise<AdminWriteSessionCheck> {
+  const { actorRole, requireManagerOrOwner = false, forceRefreshToken = false } = options;
+  const user = auth.currentUser;
+  if (!user) {
+    return {
+      ok: false,
+      uid: '',
+      email: '',
+      role: actorRole,
+      code: 'no_firebase_user',
+      message:
+        'Your Owner/Manager session is not connected. Please sign in with the authorized Google Admin account.',
+    };
+  }
+  const email = (user.email || '').trim().toLowerCase();
+  if (!user.emailVerified || !email) {
+    return {
+      ok: false,
+      uid: user.uid,
+      email,
+      role: actorRole,
+      code: 'email_unverified',
+      message:
+        'Your Google account email must be verified before modifying PMS records. Sign in again with the verified Google Admin account.',
+    };
+  }
+  const isPrimaryOwner = email === ADMIN_AUTHORIZED_EMAIL.toLowerCase();
+  if (requireManagerOrOwner) {
+    if (!isPrimaryOwner && actorRole !== 'owner' && actorRole !== 'manager') {
+      return {
+        ok: false,
+        uid: user.uid,
+        email,
+        role: actorRole,
+        code: 'role_denied',
+        message:
+          'Only Owner or Manager roles can apply PMS inventory reconciliation fixes.',
+      };
+    }
+  } else if (
+    !isPrimaryOwner &&
+    actorRole !== 'owner' &&
+    actorRole !== 'manager' &&
+    actorRole !== 'reception'
+  ) {
+    return {
+      ok: false,
+      uid: user.uid,
+      email,
+      role: actorRole,
+      code: 'role_denied',
+      message: 'Your role does not have permission to modify PMS bookings or room inventory.',
+    };
+  }
+  if (forceRefreshToken) {
+    try {
+      await user.getIdToken(true);
+    } catch {
+      return {
+        ok: false,
+        uid: user.uid,
+        email,
+        role: actorRole,
+        code: 'token_refresh_failed',
+        message:
+          'Your Google Admin session expired and could not be refreshed. Please sign in again with Google.',
+      };
+    }
+  }
+  return { ok: true, uid: user.uid, email, role: actorRole };
+}
 
 export function buildCanonical40Rooms(defaultTariff = 2200): PmsRoomRecord[] {
   const list: PmsRoomRecord[] = [];
@@ -1343,7 +1452,7 @@ export function formatStaffPmsError(
   }
   const lower = rawMessage.toLowerCase();
   if (lower.includes('permission-denied') || lower.includes('missing or insufficient permissions')) {
-    return 'You do not have permission to complete this PMS action. Verify your Google Admin session and try again.';
+    return 'Firestore denied write permission. Verify you are signed in with the verified Google Owner/Manager account and that deployed security rules match this action.';
   }
   if (lower.includes('unavailable') && (lower.includes('offline') || lower.includes('network') || lower.includes('client is offline'))) {
     return 'The database connection was interrupted. Please verify the booking before retrying.';
@@ -3256,44 +3365,133 @@ export async function checkOutBookingTransaction(options: {
 export async function releaseEarlyCheckoutRemainingDatesTransaction(options: {
   booking: PmsBookingRecord;
   allRooms: PmsRoomRecord[];
+  otherBookings?: PmsBookingRecord[];
   reason?: string;
   actorEmail: string;
   actorRole: StaffRole;
+  expectedUpdatedAt?: string;
+  discrepancyId?: string;
+  operationId?: string;
+  dryRunRef?: string;
+  source?: string;
   nowIso?: string;
-}): Promise<void> {
+}): Promise<{
+  outcome: 'released' | 'already_released';
+  releasedDates: string[];
+  releasedNights: number;
+}> {
   const {
     booking,
     allRooms,
-    reason = 'Manual inventory release by authorized staff',
+    otherBookings = [],
+    reason = 'Early checkout; room cleaned and released for resale',
     actorEmail,
     actorRole,
+    expectedUpdatedAt,
+    discrepancyId,
+    operationId,
+    dryRunRef,
+    source = 'admin_console',
     nowIso = new Date().toISOString(),
   } = options;
-  if (!auth.currentUser) throw new Error('Cloud sign-in is required.');
-  const uid = auth.currentUser.uid;
+  const session = await verifyGoogleAdminWriteSession({
+    actorRole,
+    requireManagerOrOwner: Boolean(operationId || discrepancyId),
+    forceRefreshToken: Boolean(operationId || discrepancyId),
+  });
+  if (!session.ok) {
+    throw new PmsTransactionValidationError(
+      session.message || 'Your Owner/Manager Google session is not connected.'
+    );
+  }
+  const uid = session.uid;
+  const verifiedActorEmail = session.email || actorEmail;
   const todayIso = getKolkataTodayIso(Date.parse(nowIso) || Date.now());
-  const stayDates = enumerateStayDates(booking.checkInDate, booking.checkOutDate, 45).filter(
+  const stayDates = enumerateStayDates(booking.checkInDate, booking.checkOutDate, 365).filter(
     (d) => d >= todayIso
   );
 
+  // Conflict check against other active bookings covering these rooms/dates before opening tx
+  if (otherBookings.length > 0 && stayDates.length > 0) {
+    const startRelease = stayDates[0];
+    const endRelease = booking.checkOutDate;
+    for (const roomNo of booking.roomNumbers) {
+      const conflicts = otherBookings.filter((other) => {
+        if (other.id === booking.id || !other.roomNumbers.includes(roomNo)) return false;
+        const interval = getBookingBlockedInterval(other, todayIso, Date.parse(nowIso) || Date.now());
+        if (!interval) return false;
+        return datesOverlap(startRelease, endRelease, interval.checkInDate, interval.checkOutDate);
+      });
+      if (conflicts.length > 0) {
+        const refs = conflicts.map((c) => `${c.reference} (${c.checkInDate}→${c.checkOutDate})`).join(', ');
+        throw new PmsTransactionValidationError(
+          `Cannot release Room ${roomNo} (${startRelease}→${endRelease}) because it conflicts with active booking(s): ${refs}.`
+        );
+      }
+    }
+  }
+
   let alreadyReleased = false;
+  let releasedDateList = [...stayDates];
+  let liveBookingRef = booking.reference;
+  let prevSummary = booking.earlyCheckOutPendingRelease
+    ? 'Early checkout pending release'
+    : 'Early checkout remaining dates retained';
 
   await runTransaction(db, async (tx) => {
     // Phase 1: ALL reads before ANY writes
     const bookingRef = doc(db, 'pms_bookings', booking.id);
     const liveSnap = await tx.get(bookingRef);
-    const liveBooking = liveSnap.exists()
-      ? ({ id: booking.id, ...(liveSnap.data() as Omit<PmsBookingRecord, 'id'>) } as PmsBookingRecord)
-      : booking;
+    if (!liveSnap.exists()) {
+      throw new PmsTransactionValidationError(
+        `Booking ${booking.reference} no longer exists in Firestore. Re-run Dry Run.`
+      );
+    }
+    const rawLive = liveSnap.data() as Record<string, unknown>;
+    const liveBooking: PmsBookingRecord = {
+      ...(rawLive as Omit<PmsBookingRecord, 'id'>),
+      id: booking.id,
+      createdAt: toIsoTimestampString(rawLive.createdAt) || nowIso,
+      updatedAt: toIsoTimestampString(rawLive.updatedAt) || undefined,
+    };
+    liveBookingRef = liveBooking.reference || booking.reference;
+
+    if (liveBooking.status !== 'Checked Out' || liveBooking.earlyCheckOut !== true) {
+      throw new PmsTransactionValidationError(
+        `Booking ${liveBookingRef} is no longer an early check-out (current status: ${liveBooking.status}). Re-run Dry Run.`
+      );
+    }
 
     if (liveBooking.earlyCheckOutReleasedRemaining === true) {
       alreadyReleased = true;
       return;
     }
 
+    if (
+      expectedUpdatedAt &&
+      liveBooking.updatedAt &&
+      expectedUpdatedAt !== liveBooking.updatedAt
+    ) {
+      throw new PmsTransactionValidationError(
+        `Booking ${liveBookingRef} was modified by another staff action after the Dry Run. Please run a fresh Dry Run before applying.`
+      );
+    }
+
+    const effectiveStayDates = enumerateStayDates(
+      liveBooking.checkInDate,
+      liveBooking.checkOutDate,
+      365
+    ).filter((d) => d >= todayIso);
+    releasedDateList = effectiveStayDates;
+    prevSummary = liveBooking.earlyCheckOutPendingRelease
+      ? 'Early checkout pending release'
+      : liveBooking.inventoryRetainedReason
+        ? `Early checkout retained (${liveBooking.inventoryRetainedReason})`
+        : 'Early checkout remaining dates retained (no reason logged)';
+
     const lockIdsToRead: Array<{ lockId: string; roomNo: string; stayDate: string }> = [];
     for (const roomNo of liveBooking.roomNumbers) {
-      for (const stayDate of stayDates) {
+      for (const stayDate of effectiveStayDates) {
         lockIdsToRead.push({
           lockId: sanitizeFirestoreId(`lock-${roomNo}-${stayDate}`, 'lock'),
           roomNo,
@@ -3308,14 +3506,33 @@ export async function releaseEarlyCheckoutRemainingDatesTransaction(options: {
       }))
     );
 
-    // Phase 2: ALL writes
+    // Protect locks owned by any other active booking
+    const conflictingLocks = lockSnaps.filter((item) => {
+      if (!item.snap.exists()) return false;
+      const data = item.snap.data() as { bookingId?: string; status?: string; bookingReference?: string };
+      return (
+        Boolean(data.bookingId) &&
+        data.bookingId !== liveBooking.id &&
+        (data.status === 'Reserved' || data.status === 'Checked In')
+      );
+    });
+    if (conflictingLocks.length > 0) {
+      const first = conflictingLocks[0].snap.data() as { bookingReference?: string; bookingId?: string };
+      throw new PmsTransactionValidationError(
+        `Room ${conflictingLocks[0].roomNo} date ${conflictingLocks[0].stayDate} is currently held by ${first.bookingReference || first.bookingId}. Release blocked to protect an active booking.`
+      );
+    }
+
+    // Phase 2: ALL writes — preserve original dates, status, totals, and payment history (no auto-refund)
     tx.update(
       bookingRef,
       stripUndefinedDeep({
         earlyCheckOutReleasedRemaining: true,
         earlyCheckOutPendingRelease: false,
+        earlyCheckOutDecisionBy: verifiedActorEmail,
+        earlyCheckOutDecisionAt: nowIso,
         inventoryReleasedAt: nowIso,
-        inventoryReleasedBy: actorEmail,
+        inventoryReleasedBy: verifiedActorEmail,
         inventoryReleaseReason: reason.slice(0, 300),
         updatedAt: nowIso,
       })
@@ -3342,7 +3559,7 @@ export async function releaseEarlyCheckoutRemainingDatesTransaction(options: {
             checkOutDate: item.stayDate,
             status: 'Released',
             nightlyRate: liveBooking.nightlyRate,
-            assignedAt: liveBooking.createdAt,
+            assignedAt: liveBooking.createdAt || nowIso,
             releasedAt: nowIso,
           },
           uid
@@ -3352,20 +3569,157 @@ export async function releaseEarlyCheckoutRemainingDatesTransaction(options: {
     }
   });
 
-  if (alreadyReleased) return;
+  if (alreadyReleased) {
+    return { outcome: 'already_released', releasedDates: [], releasedNights: 0 };
+  }
+
+  const startIso = releasedDateList[0] || todayIso;
+  const metaSuffix = [
+    operationId ? `op=${operationId}` : '',
+    discrepancyId ? `disc=${discrepancyId}` : '',
+    dryRunRef ? `dryRun=${dryRunRef}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   await recordAuditLog({
     action: 'early_checkout_inventory_released',
     entityType: 'booking',
     entityId: booking.id,
-    reference: booking.reference,
-    oldSummary: booking.earlyCheckOutPendingRelease
-      ? 'Early checkout pending release'
-      : 'Early checkout remaining dates retained',
-    newSummary: `Released remaining dates (${todayIso} to ${booking.checkOutDate}) for rooms ${booking.roomNumbers.join(', ')} · ${reason}`,
-    actorEmail,
+    reference: liveBookingRef,
+    oldSummary: prevSummary.slice(0, 480),
+    newSummary: `Released ${releasedDateList.length} night(s) (${startIso} → ${booking.checkOutDate}) for Room(s) ${booking.roomNumbers.join(', ')} · ${reason}${metaSuffix ? ` [${metaSuffix}]` : ''}`.slice(0, 480),
+    source,
+    actorEmail: verifiedActorEmail,
     actorRole,
   });
+
+  return {
+    outcome: 'released',
+    releasedDates: releasedDateList,
+    releasedNights: releasedDateList.length,
+  };
+}
+
+/**
+ * Explicit Action B for early check-out inventory reconciliation:
+ * Keeps remaining nights blocked with a mandatory documented reason and authorized actor.
+ * Preserves original booking dates, status, and all financial amounts.
+ */
+export async function retainEarlyCheckoutRemainingDatesTransaction(options: {
+  booking: PmsBookingRecord;
+  reason: string;
+  actorEmail: string;
+  actorRole: StaffRole;
+  expectedUpdatedAt?: string;
+  discrepancyId?: string;
+  operationId?: string;
+  dryRunRef?: string;
+  source?: string;
+  nowIso?: string;
+}): Promise<{ outcome: 'retained' }> {
+  const {
+    booking,
+    reason,
+    actorEmail,
+    actorRole,
+    expectedUpdatedAt,
+    discrepancyId,
+    operationId,
+    dryRunRef,
+    source = 'pms_reconciliation',
+    nowIso = new Date().toISOString(),
+  } = options;
+  const trimmedReason = reason.trim();
+  if (trimmedReason.length < 3) {
+    throw new PmsTransactionValidationError(
+      'A clear retention reason (at least 3 characters) is required to keep remaining nights blocked.'
+    );
+  }
+  const session = await verifyGoogleAdminWriteSession({
+    actorRole,
+    requireManagerOrOwner: Boolean(operationId || discrepancyId),
+    forceRefreshToken: Boolean(operationId || discrepancyId),
+  });
+  if (!session.ok) {
+    throw new PmsTransactionValidationError(
+      session.message || 'Your Owner/Manager Google session is not connected.'
+    );
+  }
+  const verifiedActorEmail = session.email || actorEmail;
+  const todayIso = getKolkataTodayIso(Date.parse(nowIso) || Date.now());
+  let prevSummary = 'Early checkout retained without documented reason';
+  let liveBookingRef = booking.reference;
+
+  await runTransaction(db, async (tx) => {
+    // Phase 1: ALL reads before ANY writes
+    const bookingRef = doc(db, 'pms_bookings', booking.id);
+    const liveSnap = await tx.get(bookingRef);
+    if (!liveSnap.exists()) {
+      throw new PmsTransactionValidationError(
+        `Booking ${booking.reference} no longer exists in Firestore. Re-run Dry Run.`
+      );
+    }
+    const rawLive = liveSnap.data() as Record<string, unknown>;
+    const liveUpdatedAt = toIsoTimestampString(rawLive.updatedAt) || undefined;
+    liveBookingRef = String(rawLive.reference || booking.reference);
+
+    if (rawLive.status !== 'Checked Out' || rawLive.earlyCheckOut !== true) {
+      throw new PmsTransactionValidationError(
+        `Booking ${liveBookingRef} is no longer an early check-out. Re-run Dry Run.`
+      );
+    }
+    if (rawLive.earlyCheckOutReleasedRemaining === true) {
+      throw new PmsTransactionValidationError(
+        `Booking ${liveBookingRef} remaining nights were already released. Re-run Dry Run.`
+      );
+    }
+    if (expectedUpdatedAt && liveUpdatedAt && expectedUpdatedAt !== liveUpdatedAt) {
+      throw new PmsTransactionValidationError(
+        `Booking ${liveBookingRef} was modified by another staff action after the Dry Run. Please run a fresh Dry Run before applying.`
+      );
+    }
+    prevSummary = rawLive.inventoryRetainedReason
+      ? `Retained (${String(rawLive.inventoryRetainedReason)})`
+      : 'Early checkout retained without recorded reason or authorizer';
+
+    // Phase 2: ALL writes — record retention metadata only; never alter financials or dates
+    tx.update(
+      bookingRef,
+      stripUndefinedDeep({
+        earlyCheckOutReleasedRemaining: false,
+        earlyCheckOutPendingRelease: false,
+        earlyCheckOutDecisionBy: verifiedActorEmail,
+        earlyCheckOutDecisionAt: nowIso,
+        inventoryRetainedAt: nowIso,
+        inventoryRetainedBy: verifiedActorEmail,
+        inventoryRetainedReason: trimmedReason.slice(0, 300),
+        updatedAt: nowIso,
+      })
+    );
+  });
+
+  const metaSuffix = [
+    operationId ? `op=${operationId}` : '',
+    discrepancyId ? `disc=${discrepancyId}` : '',
+    dryRunRef ? `dryRun=${dryRunRef}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  await recordAuditLog({
+    action: 'early_checkout_inventory_retained',
+    entityType: 'booking',
+    entityId: booking.id,
+    reference: liveBookingRef,
+    oldSummary: prevSummary.slice(0, 480),
+    newSummary: `Retained remaining nights (${todayIso} → ${booking.checkOutDate}) for Room(s) ${booking.roomNumbers.join(', ')} · Reason: ${trimmedReason}${metaSuffix ? ` [${metaSuffix}]` : ''}`.slice(0, 480),
+    source,
+    actorEmail: verifiedActorEmail,
+    actorRole,
+  });
+
+  return { outcome: 'retained' };
 }
 
 export async function cancelBookingTransaction(options: {
@@ -4925,23 +5279,100 @@ export type InventoryDiscrepancyKind =
   | 'expired_hold_still_active'
   | 'legacy_early_checkout_block';
 
+export type InventoryDiscrepancyClassification =
+  | 'fixable'
+  | 'review_required'
+  | 'blocked'
+  | 'already_resolved'
+  | 'conflict';
+
 export interface InventoryDiscrepancy {
   id: string;
   kind: InventoryDiscrepancyKind;
+  classification: InventoryDiscrepancyClassification;
   severity: 'high' | 'medium' | 'low';
   safeAutoFix: boolean;
+  requiresOwnerApproval: boolean;
+  supportsRetainDecision?: boolean;
+  resolutionStatus: 'open' | 'resolved' | 'blocked' | 'conflict';
+  requiredPermission: string;
   roomNumber: string;
   bookingId?: string;
   bookingReference?: string;
   problem: string;
   conflictingData: string;
+  expectedData: string;
+  evidence: string;
   recommendedCorrection: string;
+  dateRange?: { startDate: string; endDate: string; nightsCount: number };
+  conflictingBookings?: string[];
+  sourceBookingUpdatedAt?: string;
+  sourceRoomUpdatedAt?: string;
   actionType:
     | 'clear_room_stale_ref'
     | 'sync_room_status_to_snapshot'
     | 'release_early_checkout_remaining'
+    | 'retain_early_checkout_remaining'
     | 'release_expired_hold'
     | 'manual_review';
+}
+
+export interface InventoryDryRunReport {
+  dryRunId: string;
+  scannedAt: string;
+  todayIso: string;
+  roomsScanned: number;
+  bookingsScanned: number;
+  bookingPagesRead: number;
+  malformedDocsCount: number;
+  scanComplete: boolean;
+  rooms: PmsRoomRecord[];
+  bookings: PmsBookingRecord[];
+  discrepancies: InventoryDiscrepancy[];
+  summary: {
+    total: number;
+    highPriority: number;
+    reviewRequired: number;
+    fixable: number;
+    blocked: number;
+    conflict: number;
+    alreadyResolved: number;
+  };
+}
+
+export interface ReconciliationItemResult {
+  discrepancyId: string;
+  roomNumber: string;
+  bookingReference?: string;
+  action: 'release' | 'retain' | 'clear_stale_ref' | 'sync_status' | 'release_expired_hold' | 'skip';
+  status: 'applied' | 'already_resolved' | 'blocked' | 'skipped' | 'failed';
+  message: string;
+}
+
+export interface ReconciliationApplyResult {
+  operationId: string;
+  dryRunId: string;
+  appliedCount: number;
+  alreadyResolvedCount: number;
+  blockedCount: number;
+  skippedCount: number;
+  errors: string[];
+  authError?: string;
+  itemResults: ReconciliationItemResult[];
+}
+
+export function summarizeInventoryDiscrepancies(
+  items: InventoryDiscrepancy[]
+): InventoryDryRunReport['summary'] {
+  return {
+    total: items.length,
+    highPriority: items.filter((i) => i.severity === 'high').length,
+    reviewRequired: items.filter((i) => i.classification === 'review_required').length,
+    fixable: items.filter((i) => i.classification === 'fixable').length,
+    blocked: items.filter((i) => i.classification === 'blocked').length,
+    conflict: items.filter((i) => i.classification === 'conflict').length,
+    alreadyResolved: items.filter((i) => i.classification === 'already_resolved').length,
+  };
 }
 
 /**
@@ -4961,6 +5392,20 @@ export function detectInventoryDiscrepancies(options: {
   const bookingById = new Map(bookings.map((b) => [b.id, b]));
   const items: InventoryDiscrepancy[] = [];
 
+  const findOverlappingBookingsForRelease = (
+    targetBooking: PmsBookingRecord,
+    roomNumber: string,
+    startIso: string,
+    endIso: string
+  ): PmsBookingRecord[] => {
+    return bookings.filter((other) => {
+      if (other.id === targetBooking.id || !other.roomNumbers.includes(roomNumber)) return false;
+      const interval = getBookingBlockedInterval(other, todayIso, nowMs);
+      if (!interval) return false;
+      return datesOverlap(startIso, endIso, interval.checkInDate, interval.checkOutDate);
+    });
+  };
+
   for (const room of rooms) {
     const snap = getRoomOperationalSnapshot({
       room,
@@ -4977,14 +5422,24 @@ export function detectInventoryDiscrepancies(options: {
         items.push({
           id: `stale-ref-${room.roomNumber}-${room.currentBookingId}`,
           kind: 'stale_room_occupied_ref',
+          classification: 'fixable',
           severity: 'high',
           safeAutoFix: true,
+          requiresOwnerApproval: false,
+          resolutionStatus: 'open',
+          requiredPermission: 'Owner / Manager',
           roomNumber: room.roomNumber,
           bookingId: refBooking?.id,
           bookingReference: refBooking?.reference || room.currentBookingId,
           problem: 'Room document still points to a completed/cancelled/missing booking.',
           conflictingData: `Room doc: status=${room.status}, currentBookingId=${room.currentBookingId} · Booking status=${refBooking?.status || 'Missing'}`,
+          expectedData: `Room ${room.roomNumber} currentBookingId cleared and status=${snap.displayStatus}`,
+          evidence: refBooking
+            ? `${refBooking.reference} is ${refBooking.status}`
+            : `No booking document matching ${room.currentBookingId} found`,
           recommendedCorrection: `Clear stale booking link on Room ${room.roomNumber} and align status with live snapshot (${snap.displayStatus}).`,
+          sourceRoomUpdatedAt: toIsoTimestampString(room.updatedAt) || undefined,
+          sourceBookingUpdatedAt: refBooking ? toIsoTimestampString(refBooking.updatedAt) || undefined : undefined,
           actionType: 'clear_room_stale_ref',
         });
       }
@@ -4999,14 +5454,25 @@ export function detectInventoryDiscrepancies(options: {
       items.push({
         id: `status-mismatch-${room.roomNumber}`,
         kind: 'room_status_mismatch',
+        classification: 'fixable',
         severity: 'medium',
         safeAutoFix: true,
+        requiresOwnerApproval: false,
+        resolutionStatus: 'open',
+        requiredPermission: 'Owner / Manager',
         roomNumber: room.roomNumber,
         bookingId: snap.currentStay?.id || snap.arrivingToday?.id,
         bookingReference: snap.currentStay?.reference || snap.arrivingToday?.reference,
         problem: `Stored room status "${room.status}" disagrees with live booking/housekeeping state "${snap.displayStatus}".`,
         conflictingData: `Room doc: ${room.status} / HK: ${room.housekeeping} · Live snapshot: ${snap.displayStatus}`,
+        expectedData: `Room ${room.roomNumber} status="${snap.displayStatus}"`,
+        evidence: snap.currentStay
+          ? `Active Checked-In stay ${snap.currentStay.reference}`
+          : snap.arrivingToday
+            ? `Arriving reservation ${snap.arrivingToday.reference}`
+            : `HK=${room.housekeeping}, no active Checked-In stay`,
         recommendedCorrection: `Synchronize Room ${room.roomNumber} status to "${snap.displayStatus}".`,
+        sourceRoomUpdatedAt: toIsoTimestampString(room.updatedAt) || undefined,
         actionType: 'sync_room_status_to_snapshot',
       });
     }
@@ -5014,37 +5480,83 @@ export function detectInventoryDiscrepancies(options: {
     // 3. Pending early-checkout release still waiting even though room is already Clean
     for (const b of snap.pendingReleaseBookings) {
       if (room.housekeeping === 'Clean') {
+        const startDate = b.checkInDate > todayIso ? b.checkInDate : todayIso;
+        const nightsCount = enumerateStayDates(startDate, b.checkOutDate, 365).length;
+        const overlaps = findOverlappingBookingsForRelease(b, room.roomNumber, startDate, b.checkOutDate);
+        const hasConflict = overlaps.length > 0;
         items.push({
           id: `pending-release-${room.roomNumber}-${b.id}`,
           kind: 'pending_release_on_clean_room',
+          classification: hasConflict ? 'conflict' : 'fixable',
           severity: 'high',
-          safeAutoFix: true,
+          safeAutoFix: !hasConflict,
+          requiresOwnerApproval: hasConflict,
+          resolutionStatus: hasConflict ? 'conflict' : 'open',
+          requiredPermission: 'Owner / Manager',
           roomNumber: room.roomNumber,
           bookingId: b.id,
           bookingReference: b.reference,
-          problem: 'Pre-authorized early check-out release was not applied after housekeeping marked the room Clean.',
+          problem: hasConflict
+            ? `Pre-authorized release on ${b.reference} overlaps with another active booking.`
+            : 'Pre-authorized early check-out release was not applied after housekeeping marked the room Clean.',
           conflictingData: `Room HK=Clean · ${b.reference} has earlyCheckOutPendingRelease=true through ${b.checkOutDate}`,
-          recommendedCorrection: `Release remaining dates (${todayIso} → ${b.checkOutDate}) for ${b.reference}.`,
-          actionType: 'release_early_checkout_remaining',
+          expectedData: hasConflict
+            ? `Resolve conflict with ${overlaps.map((o) => o.reference).join(', ')} first`
+            : `Release ${nightsCount} night(s) (${startDate} → ${b.checkOutDate}) into sellable inventory`,
+          evidence: `Checked out early on ${b.actualCheckOutDate || b.checkedOutAt?.slice(0, 10) || 'unknown'} · Room ${room.roomNumber} is ${room.status} / ${room.housekeeping}`,
+          recommendedCorrection: hasConflict
+            ? `Blocked by overlapping reservation(s): ${overlaps.map((o) => `${o.reference} (${o.checkInDate}→${o.checkOutDate})`).join(', ')}. Review manually.`
+            : `Release remaining dates (${startDate} → ${b.checkOutDate}, ${nightsCount} night(s)) for ${b.reference}.`,
+          dateRange: { startDate, endDate: b.checkOutDate, nightsCount },
+          conflictingBookings: overlaps.map((o) => o.reference),
+          sourceBookingUpdatedAt: toIsoTimestampString(b.updatedAt) || undefined,
+          sourceRoomUpdatedAt: toIsoTimestampString(room.updatedAt) || undefined,
+          actionType: hasConflict ? 'manual_review' : 'release_early_checkout_remaining',
         });
       }
     }
 
-    // 4. Legacy early-checkout block (no explicit retained reason/authorizer)
+    // 4. Legacy / unexplained early-checkout block (no recorded retention reason or authorizer)
     for (const b of snap.earlyRetainedBookings) {
       if (!b.earlyCheckOutPendingRelease && !b.inventoryRetainedReason) {
+        const startDate = b.checkInDate > todayIso ? b.checkInDate : todayIso;
+        const nightsCount = enumerateStayDates(startDate, b.checkOutDate, 365).length;
+        const overlaps = findOverlappingBookingsForRelease(b, room.roomNumber, startDate, b.checkOutDate);
+        const hasConflict = overlaps.length > 0;
+        const roomReadyForResale = room.status === 'Available' && room.housekeeping === 'Clean';
+        const actualOut = b.actualCheckOutDate || b.checkedOutAt?.slice(0, 10) || 'unknown';
         items.push({
           id: `legacy-early-co-${room.roomNumber}-${b.id}`,
           kind: 'legacy_early_checkout_block',
+          classification: hasConflict ? 'conflict' : 'review_required',
           severity: 'high',
           safeAutoFix: false,
+          requiresOwnerApproval: true,
+          supportsRetainDecision: true,
+          resolutionStatus: hasConflict ? 'conflict' : 'open',
+          requiredPermission: 'Owner / Manager',
           roomNumber: room.roomNumber,
           bookingId: b.id,
           bookingReference: b.reference,
-          problem: 'Early check-out booking is retaining remaining nights with no recorded retention reason or authorizer.',
-          conflictingData: `${b.reference} checked out early (${b.actualCheckOutDate || b.checkedOutAt?.slice(0, 10) || 'unknown'}), retained until ${b.checkOutDate} · Room status=${room.status} / HK=${room.housekeeping}`,
-          recommendedCorrection: `Review whether ${b.reference} remaining nights (${todayIso} → ${b.checkOutDate}) should be released to inventory.`,
-          actionType: 'release_early_checkout_remaining',
+          problem:
+            'Early check-out booking is retaining remaining nights with no recorded retention reason or authorizer.',
+          conflictingData: `${b.reference} checked out early (${actualOut}), retained until ${b.checkOutDate} · Room status=${room.status} / HK=${room.housekeeping} · Retention reason: missing · Authorizer: missing`,
+          expectedData: hasConflict
+            ? `Manual resolution required due to overlapping booking(s): ${overlaps.map((o) => o.reference).join(', ')}`
+            : roomReadyForResale
+              ? `Release unused inventory (${startDate} → ${b.checkOutDate}, ${nightsCount} night(s)) OR record explicit retention reason & authorizer.`
+              : `Room ${room.roomNumber} is ${room.status} / ${room.housekeeping}; review before releasing or retaining remaining nights.`,
+          evidence: `Check-in: ${b.checkInDate} · Scheduled out: ${b.checkOutDate} · Actual early CO: ${actualOut} · Room: ${room.status}/${room.housekeeping} · Conflicts: ${hasConflict ? overlaps.map((o) => o.reference).join(', ') : 'None'}`,
+          recommendedCorrection: hasConflict
+            ? `Release blocked by conflicting booking(s): ${overlaps.map((o) => `${o.reference} (${o.checkInDate}→${o.checkOutDate})`).join(', ')}. Review manually.`
+            : roomReadyForResale
+              ? `Release unused inventory for Room ${room.roomNumber} from ${startDate} to ${b.checkOutDate} (${nightsCount} night(s)), preserving ${b.reference} history & financials.`
+              : `Review Room ${room.roomNumber} housekeeping/status (${room.status} / ${room.housekeeping}) before releasing or retaining ${b.reference} (${startDate} → ${b.checkOutDate}).`,
+          dateRange: { startDate, endDate: b.checkOutDate, nightsCount },
+          conflictingBookings: overlaps.map((o) => o.reference),
+          sourceBookingUpdatedAt: toIsoTimestampString(b.updatedAt) || undefined,
+          sourceRoomUpdatedAt: toIsoTimestampString(room.updatedAt) || undefined,
+          actionType: hasConflict ? 'manual_review' : 'release_early_checkout_remaining',
         });
       }
     }
@@ -5054,14 +5566,21 @@ export function detectInventoryDiscrepancies(options: {
       items.push({
         id: `overdue-conflict-${room.roomNumber}-${snap.currentStay.id}`,
         kind: 'overdue_checkout_conflict',
+        classification: 'conflict',
         severity: 'high',
         safeAutoFix: false,
+        requiresOwnerApproval: true,
+        resolutionStatus: 'conflict',
+        requiredPermission: 'Owner / Manager',
         roomNumber: room.roomNumber,
         bookingId: snap.currentStay.id,
         bookingReference: snap.currentStay.reference,
         problem: 'Overdue Checked-In guest overlaps with an incoming reservation today.',
         conflictingData: `In-house ${snap.currentStay.reference} (due out ${snap.currentStay.checkOutDate}) vs. Incoming ${snap.overdueConflictBooking.reference} (${snap.overdueConflictBooking.checkInDate})`,
+        expectedData: 'Complete check-out or move one booking to another open room.',
+        evidence: `Room ${room.roomNumber} overdue checkout past cutoff`,
         recommendedCorrection: 'Manual desk resolution required: complete check-out or move the incoming/current guest.',
+        conflictingBookings: [snap.overdueConflictBooking.reference],
         actionType: 'manual_review',
       });
     }
@@ -5073,14 +5592,21 @@ export function detectInventoryDiscrepancies(options: {
       items.push({
         id: `expired-hold-${b.id}`,
         kind: 'expired_hold_still_active',
+        classification: 'fixable',
         severity: 'low',
         safeAutoFix: true,
+        requiresOwnerApproval: false,
+        resolutionStatus: 'open',
+        requiredPermission: 'Owner / Manager',
         roomNumber: b.roomNumbers.join(', ') || 'Unassigned',
         bookingId: b.id,
         bookingReference: b.reference,
         problem: 'Temporary reservation hold has passed its expiry time.',
         conflictingData: `${b.reference} (${b.status}) hold expired at ${b.holdUntilDate} ${b.holdUntilTime || ''}`.trim(),
+        expectedData: 'Hold released and room(s) returned to sellable inventory.',
+        evidence: `Hold deadline ${b.holdUntilDate} ${b.holdUntilTime || ''}`.trim(),
         recommendedCorrection: `Release expired hold ${b.reference} back to inventory.`,
+        sourceBookingUpdatedAt: toIsoTimestampString(b.updatedAt) || undefined,
         actionType: 'release_expired_hold',
       });
     }
@@ -5093,8 +5619,115 @@ export function detectInventoryDiscrepancies(options: {
 }
 
 /**
+ * Full read-only paginated Dry Run scanner across ALL pms_rooms and ALL pms_bookings.
+ * Never mutates Firestore and never silently truncates to the first 10 or 350 bookings.
+ */
+export async function runPaginatedInventoryDryRun(options?: {
+  pageSize?: number;
+  maxPages?: number;
+  todayIso?: string;
+  nowMs?: number;
+}): Promise<InventoryDryRunReport> {
+  const pageSize = Math.min(500, Math.max(50, options?.pageSize ?? 250));
+  const maxPages = Math.min(40, Math.max(1, options?.maxPages ?? 20));
+  const nowMs = options?.nowMs ?? Date.now();
+  const todayIso = options?.todayIso || getKolkataTodayIso(nowMs);
+  const dryRunId = `dry-${todayIso.replace(/-/g, '')}-${Math.random().toString(36).slice(2, 8)}`;
+
+  // 1. Scan all rooms (canonical 40 rooms, capped at 100 safely)
+  const roomSnap = await getDocs(
+    query(collection(db, 'pms_rooms'), orderBy(documentId()), limit(100))
+  );
+  const rooms: PmsRoomRecord[] = [];
+  let malformedDocsCount = 0;
+  roomSnap.forEach((docSnap) => {
+    const raw = docSnap.data() as Record<string, unknown>;
+    if (!raw || typeof raw.roomNumber !== 'string') {
+      malformedDocsCount += 1;
+      return;
+    }
+    rooms.push({
+      id: docSnap.id,
+      ...(raw as Omit<PmsRoomRecord, 'id'>),
+      updatedAt: toIsoTimestampString(raw.updatedAt) || undefined,
+    });
+  });
+  rooms.sort((a, b) => compareStringsAsc(a.roomNumber, b.roomNumber, true));
+
+  // 2. Paginate across ALL pms_bookings using deterministic documentId() cursor
+  const bookings: PmsBookingRecord[] = [];
+  let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null;
+  let bookingPagesRead = 0;
+  let scanComplete = false;
+
+  while (bookingPagesRead < maxPages) {
+    const q: Query<DocumentData> = lastDoc
+      ? query(
+          collection(db, 'pms_bookings'),
+          orderBy(documentId()),
+          startAfter(lastDoc),
+          limit(pageSize)
+        )
+      : query(collection(db, 'pms_bookings'), orderBy(documentId()), limit(pageSize));
+    const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+    bookingPagesRead += 1;
+    if (snap.empty) {
+      scanComplete = true;
+      break;
+    }
+    snap.forEach((docSnap: QueryDocumentSnapshot<DocumentData>) => {
+      const raw = docSnap.data() as Record<string, unknown>;
+      if (!raw || !Array.isArray(raw.roomNumbers)) {
+        malformedDocsCount += 1;
+        return;
+      }
+      bookings.push({
+        id: docSnap.id,
+        ...(raw as Omit<PmsBookingRecord, 'id'>),
+        createdAt: toIsoTimestampString(raw.createdAt),
+        updatedAt: toIsoTimestampString(raw.updatedAt) || undefined,
+        checkedInAt: toIsoTimestampString(raw.checkedInAt) || undefined,
+        checkedOutAt: toIsoTimestampString(raw.checkedOutAt) || undefined,
+        cancelledAt: toIsoTimestampString(raw.cancelledAt) || undefined,
+        earlyCheckOutDecisionAt: toIsoTimestampString(raw.earlyCheckOutDecisionAt) || undefined,
+        inventoryReleasedAt: toIsoTimestampString(raw.inventoryReleasedAt) || undefined,
+        inventoryRetainedAt: toIsoTimestampString(raw.inventoryRetainedAt) || undefined,
+      });
+    });
+    lastDoc = snap.docs[snap.docs.length - 1];
+    if (snap.docs.length < pageSize) {
+      scanComplete = true;
+      break;
+    }
+  }
+
+  const discrepancies = detectInventoryDiscrepancies({
+    rooms,
+    bookings,
+    todayIso,
+    nowMs,
+  });
+
+  return {
+    dryRunId,
+    scannedAt: new Date(nowMs).toISOString(),
+    todayIso,
+    roomsScanned: rooms.length,
+    bookingsScanned: bookings.length,
+    bookingPagesRead,
+    malformedDocsCount,
+    scanComplete,
+    rooms,
+    bookings,
+    discrepancies,
+    summary: summarizeInventoryDiscrepancies(discrepancies),
+  };
+}
+
+/**
  * Applies ONLY the discrepancies explicitly selected by Owner/Manager.
- * Logs every fix to audit_logs and never modifies ambiguous active stays.
+ * Pre-validates Google Firebase Admin session, refreshes ID token, re-validates records
+ * inside each transaction, records durable audit logs, and reports per-item results.
  */
 export async function applyReconciliationFixesTransaction(options: {
   discrepancies: InventoryDiscrepancy[];
@@ -5102,39 +5735,168 @@ export async function applyReconciliationFixesTransaction(options: {
   allBookings: PmsBookingRecord[];
   actorEmail: string;
   actorRole: StaffRole;
-}): Promise<{ appliedCount: number; skippedCount: number; errors: string[] }> {
-  const { discrepancies, allRooms, allBookings, actorEmail, actorRole } = options;
-  if (!auth.currentUser) throw new Error('Cloud sign-in is required.');
-  if (actorRole !== 'owner' && actorRole !== 'manager') {
-    throw new Error('Only Owner or Manager can apply PMS inventory reconciliation fixes.');
+  dryRunId?: string;
+  decisionsById?: Record<string, 'release' | 'retain'>;
+  retainReasonsById?: Record<string, string>;
+}): Promise<ReconciliationApplyResult> {
+  const {
+    discrepancies,
+    allRooms,
+    allBookings,
+    actorEmail,
+    actorRole,
+    dryRunId = 'manual',
+    decisionsById = {},
+    retainReasonsById = {},
+  } = options;
+  const operationId = `rec-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+  const session = await verifyGoogleAdminWriteSession({
+    actorRole,
+    requireManagerOrOwner: true,
+    forceRefreshToken: true,
+  });
+  if (!session.ok) {
+    const authMessage =
+      session.message ||
+      'Your Owner/Manager session is not connected. Please sign in with the authorized Google Admin account.';
+    return {
+      operationId,
+      dryRunId,
+      appliedCount: 0,
+      alreadyResolvedCount: 0,
+      blockedCount: discrepancies.length,
+      skippedCount: 0,
+      errors: [authMessage],
+      authError: authMessage,
+      itemResults: discrepancies.map((item) => ({
+        discrepancyId: item.id,
+        roomNumber: item.roomNumber,
+        bookingReference: item.bookingReference,
+        action: 'skip',
+        status: 'blocked',
+        message: authMessage,
+      })),
+    };
   }
 
+  const verifiedActorEmail = session.email || actorEmail;
   const bookingById = new Map(allBookings.map((b) => [b.id, b]));
   const roomByNumber = new Map(allRooms.map((r) => [r.roomNumber, r]));
   let appliedCount = 0;
+  let alreadyResolvedCount = 0;
+  let blockedCount = 0;
   let skippedCount = 0;
   const errors: string[] = [];
+  const itemResults: ReconciliationItemResult[] = [];
 
   for (const item of discrepancies) {
-    if (item.actionType === 'manual_review') {
-      skippedCount += 1;
+    if (item.actionType === 'manual_review' || item.classification === 'conflict') {
+      blockedCount += 1;
+      itemResults.push({
+        discrepancyId: item.id,
+        roomNumber: item.roomNumber,
+        bookingReference: item.bookingReference,
+        action: 'skip',
+        status: 'blocked',
+        message: 'Blocked for manual review due to active conflict or ambiguous stay.',
+      });
       continue;
     }
+
+    const decision = decisionsById[item.id] || 'release';
+
     try {
       if (item.actionType === 'release_early_checkout_remaining' && item.bookingId) {
         const b = bookingById.get(item.bookingId);
         if (!b) {
           skippedCount += 1;
+          itemResults.push({
+            discrepancyId: item.id,
+            roomNumber: item.roomNumber,
+            bookingReference: item.bookingReference,
+            action: decision,
+            status: 'skipped',
+            message: 'Booking record not found in current scan. Re-run Dry Run.',
+          });
           continue;
         }
-        await releaseEarlyCheckoutRemainingDatesTransaction({
-          booking: b,
-          allRooms,
-          reason: `Reconciliation fix (${item.kind}): ${item.recommendedCorrection}`.slice(0, 280),
-          actorEmail,
-          actorRole,
-        });
-        appliedCount += 1;
+
+        if (decision === 'retain') {
+          const retainReason = (retainReasonsById[item.id] || '').trim();
+          if (retainReason.length < 3) {
+            blockedCount += 1;
+            const msg = 'Retention reason (min 3 characters) is required to retain remaining nights.';
+            errors.push(`${item.roomNumber}${item.bookingReference ? ` (${item.bookingReference})` : ''}: ${msg}`);
+            itemResults.push({
+              discrepancyId: item.id,
+              roomNumber: item.roomNumber,
+              bookingReference: item.bookingReference,
+              action: 'retain',
+              status: 'blocked',
+              message: msg,
+            });
+            continue;
+          }
+          await retainEarlyCheckoutRemainingDatesTransaction({
+            booking: b,
+            reason: retainReason,
+            actorEmail: verifiedActorEmail,
+            actorRole,
+            expectedUpdatedAt: item.sourceBookingUpdatedAt,
+            discrepancyId: item.id,
+            operationId,
+            dryRunRef: dryRunId,
+            source: 'pms_reconciliation',
+          });
+          appliedCount += 1;
+          itemResults.push({
+            discrepancyId: item.id,
+            roomNumber: item.roomNumber,
+            bookingReference: item.bookingReference,
+            action: 'retain',
+            status: 'applied',
+            message: `Retained remaining nights with recorded reason: ${retainReason}.`,
+          });
+        } else {
+          const res = await releaseEarlyCheckoutRemainingDatesTransaction({
+            booking: b,
+            allRooms,
+            otherBookings: allBookings,
+            reason:
+              item.kind === 'legacy_early_checkout_block'
+                ? 'Early checkout; room cleaned and released for resale'
+                : `Reconciliation fix (${item.kind}): ${item.recommendedCorrection}`.slice(0, 280),
+            actorEmail: verifiedActorEmail,
+            actorRole,
+            expectedUpdatedAt: item.sourceBookingUpdatedAt,
+            discrepancyId: item.id,
+            operationId,
+            dryRunRef: dryRunId,
+            source: 'pms_reconciliation',
+          });
+          if (res.outcome === 'already_released') {
+            alreadyResolvedCount += 1;
+            itemResults.push({
+              discrepancyId: item.id,
+              roomNumber: item.roomNumber,
+              bookingReference: item.bookingReference,
+              action: 'release',
+              status: 'already_resolved',
+              message: 'Already released previously — no duplicate update performed.',
+            });
+          } else {
+            appliedCount += 1;
+            itemResults.push({
+              discrepancyId: item.id,
+              roomNumber: item.roomNumber,
+              bookingReference: item.bookingReference,
+              action: 'release',
+              status: 'applied',
+              message: `Released ${res.releasedNights} unused night(s) for Room ${item.roomNumber}; original booking & financials preserved.`,
+            });
+          }
+        }
       } else if (item.actionType === 'release_expired_hold' && item.bookingId) {
         const b = bookingById.get(item.bookingId);
         if (!b) {
@@ -5145,10 +5907,18 @@ export async function applyReconciliationFixesTransaction(options: {
           booking: b,
           allRooms,
           reason: `Reconciliation: released expired hold (${b.holdUntilDate} ${b.holdUntilTime || ''})`.trim(),
-          actorEmail,
+          actorEmail: verifiedActorEmail,
           actorRole,
         });
         appliedCount += 1;
+        itemResults.push({
+          discrepancyId: item.id,
+          roomNumber: item.roomNumber,
+          bookingReference: item.bookingReference,
+          action: 'release_expired_hold',
+          status: 'applied',
+          message: `Released expired hold ${b.reference}.`,
+        });
       } else if (
         item.actionType === 'clear_room_stale_ref' ||
         item.actionType === 'sync_room_status_to_snapshot'
@@ -5171,15 +5941,40 @@ export async function applyReconciliationFixesTransaction(options: {
           nextHousekeeping: room.housekeeping,
           nextNotes: room.notes,
           activeBookings: allBookings,
-          actorEmail,
+          actorEmail: verifiedActorEmail,
           actorRole,
         });
         appliedCount += 1;
+        itemResults.push({
+          discrepancyId: item.id,
+          roomNumber: item.roomNumber,
+          bookingReference: item.bookingReference,
+          action: item.actionType === 'clear_room_stale_ref' ? 'clear_stale_ref' : 'sync_status',
+          status: 'applied',
+          message: `Room ${item.roomNumber} synchronized to ${nextStatus}.`,
+        });
       } else {
         skippedCount += 1;
+        itemResults.push({
+          discrepancyId: item.id,
+          roomNumber: item.roomNumber,
+          bookingReference: item.bookingReference,
+          action: 'skip',
+          status: 'skipped',
+          message: 'Unsupported action type or missing target record.',
+        });
       }
     } catch (err) {
-      errors.push(`${item.roomNumber}${item.bookingReference ? ` (${item.bookingReference})` : ''}: ${formatStaffPmsError(err)}`);
+      const formatted = formatStaffPmsError(err);
+      errors.push(`${item.roomNumber}${item.bookingReference ? ` (${item.bookingReference})` : ''}: ${formatted}`);
+      itemResults.push({
+        discrepancyId: item.id,
+        roomNumber: item.roomNumber,
+        bookingReference: item.bookingReference,
+        action: decision === 'retain' ? 'retain' : 'release',
+        status: 'failed',
+        message: formatted,
+      });
     }
   }
 
@@ -5187,10 +5982,21 @@ export async function applyReconciliationFixesTransaction(options: {
     action: 'pms_reconciliation_applied',
     entityType: 'database',
     entityId: 'pms-reconciliation',
-    newSummary: `Applied ${appliedCount} fix(es), skipped ${skippedCount}, errors ${errors.length}`,
-    actorEmail,
+    reference: operationId,
+    newSummary: `dryRun=${dryRunId} · Applied ${appliedCount}, already resolved ${alreadyResolvedCount}, blocked ${blockedCount}, skipped ${skippedCount}, failed ${errors.length}`.slice(0, 480),
+    source: 'pms_reconciliation',
+    actorEmail: verifiedActorEmail,
     actorRole,
   });
 
-  return { appliedCount, skippedCount, errors };
+  return {
+    operationId,
+    dryRunId,
+    appliedCount,
+    alreadyResolvedCount,
+    blockedCount,
+    skippedCount,
+    errors,
+    itemResults,
+  };
 }
