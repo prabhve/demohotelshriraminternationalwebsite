@@ -1,0 +1,1109 @@
+# GEMINI HELIUM — MASTER PMS INVENTORY, EARLY CHECKOUT, HOUSEKEEPING AND ROOM AVAILABILITY REPAIR
+
+You are Gemini Helium, acting as a Principal Hotel PMS Architect, Senior React + TypeScript Engineer, Firebase/Firestore Database Architect, Hotel Inventory Management Specialist, and QA Automation Engineer.
+
+PROJECT:
+Hotel Shri Ram International, Anpara, Sonbhadra, Uttar Pradesh.
+
+LIVE WEBSITE:
+https://demohotelshriraminternationalwebsit.vercel.app/
+
+CURRENT STACK:
+- React
+- Vite
+- TypeScript
+- Firebase Authentication
+- Cloud Firestore
+- Existing Vercel backend APIs
+- Existing Admin Console and PMS
+
+I have uploaded two screenshots showing an actual inconsistency in my PMS.
+
+Your task is to deeply inspect the current project, diagnose the actual cause, fix the underlying room-inventory logic, and improve the complete PMS workflow.
+
+Do not create another PMS.
+
+Do not create a duplicate database or duplicate booking service.
+
+Work directly in the latest existing project source.
+
+=====================================================
+SECTION 1 — EXACT PROBLEM SHOWN IN MY SCREENSHOTS
+=====================================================
+
+The first screenshot shows:
+
+ROOM 101
+
+Current date: 19 December 2026 IST.
+
+Room Board / Room Details:
+
+- Operational Status: Available
+- Current Occupancy Today: Vacant
+- No Checked-In guest currently occupies this room.
+
+However, the 21-Day Room Schedule shows:
+
+- 18 December: Past Stay — PMS-462760
+- 19 December: Today — PMS-462760
+- 20 December: Early Retained — PMS-462760
+- 21 December: Early Retained — PMS-462760
+- 22 December: Early Retained — PMS-462760
+
+Upcoming Reservations: 0.
+
+The second screenshot shows the Create PMS Booking form:
+
+Requested Check-in: 19 December 2026.
+Requested Check-out: 20 December 2026.
+
+Room 101, along with several other rooms, is disabled in the Assign Rooms section.
+
+This produces a serious inconsistency:
+
+Room 101 is displayed as Available and Vacant Today in Room Details, but the booking form considers it unavailable for the same requested period.
+
+The visible "Early Retained" entries associated with PMS-462760 are an important clue.
+
+Investigate whether the old booking is still holding room inventory after an early checkout and housekeeping completion.
+
+Do not assume this is the only root cause. Trace the actual latest source code and database records.
+
+The intended result is:
+
+If a guest checks out early, the unused room inventory is explicitly released, housekeeping completes, and the room is clean and ready, the room must become available for valid new bookings.
+
+Future reservations that genuinely overlap a requested booking must remain protected.
+
+=====================================================
+SECTION 2 — WORKING RULES
+=====================================================
+
+Before modifying anything:
+
+1. Inspect the complete current PMS code.
+2. Trace the exact room availability calculation.
+3. Trace the exact Create PMS Booking room-selection logic.
+4. Trace early checkout.
+5. Trace inventory retention/release.
+6. Trace housekeeping completion.
+7. Trace room status updates.
+8. Trace Firestore transactions.
+9. Trace realtime subscriptions.
+10. Inspect actual Firestore documents and schema where access is available.
+
+For each feature:
+
+- VERIFIED WORKING: Preserve.
+- PARTIALLY IMPLEMENTED: Complete.
+- BROKEN: Fix.
+- MISSING: Implement.
+- BLOCKED: Report the actual dependency.
+
+Do not rebuild working functionality.
+
+Do not use localStorage as the authoritative room inventory.
+
+Do not hide the warning or error.
+
+Do not use unsafe individual writes to bypass Firestore transaction requirements.
+
+Do not fabricate test results.
+
+Do not stop after analysis. Implement the fixes and test them.
+
+=====================================================
+SECTION 3 — ESTABLISH A SINGLE SOURCE OF TRUTH
+=====================================================
+
+The PMS currently needs independent but coordinated concepts.
+
+Do not use one room status field to represent physical occupancy, housekeeping and future booking commitment simultaneously.
+
+Establish the following logical domains.
+
+A. ROOM OPERATIONAL STATE
+
+Represents what is happening to the physical room now.
+
+Suggested states:
+
+- Occupied
+- Vacant
+- Maintenance
+- Out of Service
+
+Adapt to the existing status values rather than introducing duplicate status definitions.
+
+B. HOUSEKEEPING STATE
+
+- Needs Cleaning
+- Cleaning In Progress
+- Ready for Inspection
+- Inspecting
+- Clean / Ready
+
+Use only the required states in the existing hotel workflow.
+
+C. CURRENT OCCUPANCY
+
+- Current Booking Reference
+- Current Guest
+- Actual Check-in Date/Time
+- Actual Checkout Date/Time
+- Current Stay Status
+
+A future reservation must never overwrite current occupancy.
+
+D. RESERVATION / INVENTORY COMMITMENT
+
+- Booking Reference
+- Assigned Room
+- Original Check-in
+- Original Scheduled Checkout
+- Actual Check-in
+- Actual Checkout
+- Inventory Start
+- Inventory End
+- Inventory Release State
+- Booking Status
+- Reservation Hold
+
+E. FINANCIAL RECORD
+
+- Original Contracted Amount
+- Actual Chargeable Amount
+- Payments
+- Discounts
+- Refunds, if authorized
+- Pending Balance
+
+These are separate concerns.
+
+Keep the current schema if it already represents these concepts correctly.
+
+Refactor only where the existing architecture mixes these states.
+
+=====================================================
+SECTION 4 — FIX EARLY CHECKOUT AND RELEASE UNUSED ROOM INVENTORY
+=====================================================
+
+Implement a professional Early Checkout workflow.
+
+Example:
+
+Guest A books Room 101:
+
+Original booking:
+19 December to 24 December 2026.
+
+Actual guest departure:
+20 December 2026.
+
+The guest leaves earlier than scheduled.
+
+Required workflow:
+
+STEP 1:
+Reception opens the current active booking.
+
+STEP 2:
+Click Early Checkout.
+
+STEP 3:
+Show a confirmation form:
+
+- Guest
+- Room
+- Original scheduled checkout
+- Actual checkout date
+- Actual checkout time
+- Early departure reason
+- Staff notes
+
+STEP 4:
+Show inventory release decision:
+
+"Release the remaining unused room nights back to available inventory after housekeeping completes?"
+
+Default: YES.
+
+Provide two options:
+
+1. Release Remaining Nights to Inventory.
+2. Retain Remaining Nights / Keep Inventory Blocked.
+
+The second option should require an explicit authorized decision and a recorded reason.
+
+STEP 5:
+Save the early checkout event.
+
+STEP 6:
+Preserve the original booking dates and original financial agreement.
+
+STEP 7:
+End the current occupancy at the actual checkout timestamp.
+
+STEP 8:
+Move the room into Needs Cleaning.
+
+STEP 9:
+Create a housekeeping task.
+
+STEP 10:
+When housekeeping completes and the room is confirmed Clean/Ready, apply the previously selected inventory-release instruction.
+
+If "Release Remaining Nights" was selected:
+
+- Release the unused inventory interval.
+- Remove the obsolete inventory block.
+- Preserve historical booking data.
+- Preserve the original contracted amount.
+- Preserve payment history.
+- Do not automatically issue a refund.
+- Record the staff member who authorized release.
+- Record the timestamp and reason.
+- Make the room available for new compatible date ranges.
+
+If "Retain Remaining Nights" was selected:
+
+- Keep the future inventory restriction.
+- Show the reason.
+- Show who authorized it.
+- Clearly show the retained period.
+- Do not misleadingly display the room as freely available for those dates.
+
+IMPORTANT:
+
+Early checkout and inventory release are NOT the same operation.
+
+Actual checkout ends the guest's current stay.
+
+Housekeeping makes the physical room ready.
+
+Inventory release makes the unused dates available for resale.
+
+These operations must remain separately recorded and safely linked.
+
+=====================================================
+SECTION 5 — FIX THE EARLY RETAINED BUG
+=====================================================
+
+Inspect why the timeline still displays:
+
+"Early Retained — PMS-462760"
+
+even when:
+
+- Room status says Available.
+- Current Occupancy says Vacant.
+- Housekeeping has completed.
+- There are zero Upcoming Reservations.
+
+Find the exact source of the retained state.
+
+Possible causes to verify:
+
+- Original booking checkout date still used in availability calculation.
+- Original inventory block not released.
+- Early checkout updates only the room document.
+- Room assignment document remains active.
+- A date-specific room inventory lock remains.
+- Booking status is Checked Out but inventory status remains Retained.
+- Timeline uses an old snapshot.
+- Room Selection uses a different status service.
+- Upcoming Reservation count uses a different query from the timeline.
+
+Do not make assumptions.
+
+After an authorized inventory release:
+
+- Remove the remaining unneeded inventory restrictions from the active availability calculation.
+- Preserve audit history.
+- Change the timeline from Early Retained to an accurate label.
+- Show Free / Available for dates genuinely released.
+- Continue showing any separate real future reservation.
+- Keep the original PMS booking in booking history.
+
+Never simply delete the original guest booking.
+
+=====================================================
+SECTION 6 — CENTRAL DATE-AWARE ROOM AVAILABILITY ENGINE
+=====================================================
+
+Implement one reusable authoritative availability service.
+
+Suggested API:
+
+getRoomAvailability({
+  roomId,
+  checkIn,
+  checkOut,
+  asOf,
+  hotelTimeZone
+})
+
+Return a structured result such as:
+
+{
+  roomId,
+  currentOccupancyStatus,
+  housekeepingStatus,
+  operationalReadiness,
+  availableForRequestedDates,
+  nextReservation,
+  conflictingBooking,
+  conflictingReservation,
+  inventoryReleased,
+  availabilityReason
+}
+
+Adapt to the actual application architecture.
+
+All availability decisions must use the same service or the same authoritative backend logic.
+
+Use it in:
+
+- Room Board
+- Room Details
+- Create PMS Booking
+- Edit PMS Booking
+- Room Allocation
+- Enquiry-to-PMS conversion
+- Availability Calendar
+- Upcoming Arrivals
+- Dashboard
+- Room Timeline
+- Housekeeping-related allocation actions
+
+Do not maintain different independent availability algorithms in different React components.
+
+For availability decisions:
+
+- Current Occupancy must come from actual guest stay lifecycle.
+- Housekeeping readiness must come from housekeeping status.
+- Inventory commitment must come from active room reservations/assignments.
+- Maintenance restrictions must be respected.
+- Released early-checkout inventory must no longer block unrelated new bookings.
+
+The frontend must not be the authority for booking acceptance.
+
+The backend/database must validate the final allocation.
+
+=====================================================
+SECTION 7 — CORRECT DATE INTERVAL AND INVENTORY LOGIC
+=====================================================
+
+Use a consistent hotel-local timezone:
+
+Asia/Kolkata.
+
+For overnight hotel stays, use a half-open booking interval:
+
+[CheckIn, CheckOut)
+
+The fundamental overlap rule is:
+
+(existingStart < requestedEnd)
+AND
+(requestedStart < existingEnd)
+
+This allows the next booking to start on the previous guest's checkout date when the room's checkout, cleaning and check-in timing permit it.
+
+However, same-day availability must depend on actual housekeeping readiness and configured operational cutoffs.
+
+For the hotel's configured checkout/check-in policy, inspect existing settings first.
+
+Do not hardcode inconsistent cutoffs.
+
+Distinguish:
+
+- Booking date
+- Actual checkout time
+- Housekeeping completion time
+- Earliest new arrival time
+- Original scheduled checkout
+- Effective inventory release
+
+If the room is released and cleaned today, allow a same-day new arrival only if the room is actually ready and the required operational buffer has passed.
+
+Do not declare a room Available for immediate check-in while housekeeping is still in progress.
+
+A room may be available for a future date even if cleaning is not complete today, provided the scheduled readiness before the arrival date is safely achievable and hotel policy allows it.
+
+=====================================================
+SECTION 8 — TRANSACTION-SAFE INVENTORY ALLOCATION
+=====================================================
+
+Inspect the existing Firestore booking and allocation architecture first.
+
+Preserve a working concurrency-safe solution.
+
+If it cannot reliably handle future date availability, implement a suitable inventory locking model.
+
+For a 40-room property, a practical design may use deterministic per-room/per-night inventory records, for example:
+
+room_inventory/{roomId}_{YYYY-MM-DD}
+
+Each record can represent the room commitment for one hotel night.
+
+Fields may include:
+
+- roomId
+- localDate
+- bookingId
+- allocationStatus
+- inventoryStatus
+- releasedAt
+- releasedBy
+- updatedAt
+
+Use this only if it is compatible with the existing data model and required transaction size.
+
+The system must prevent concurrent conflicting allocations.
+
+When releasing unused dates after early checkout:
+
+- Update the relevant inventory records.
+- Preserve historical booking and audit details.
+- Make released inventory eligible for new allocation.
+- Do not remove valid future reservations.
+
+Do not create uncontrolled, unbounded room-level arrays containing every booking.
+
+If the current transactional schedule model is already correct, preserve it instead of introducing unnecessary per-night documents.
+
+IMPORTANT FIRESTORE TRANSACTION RULE:
+
+All transaction reads must finish before the first transaction write.
+
+Perform:
+
+1. All required reads.
+2. All existence checks.
+3. All validation.
+4. All date-overlap calculations.
+5. All availability calculations.
+6. Only then perform writes.
+
+No transaction.get() after the first transaction.set(), transaction.update(), or transaction.delete().
+
+Keep transaction callbacks free of external API calls, WhatsApp, email, localStorage, and React state updates.
+
+Use stable identifiers and idempotency protection.
+
+=====================================================
+SECTION 9 — FIX THE TWO SCREENSHOTS' INCONSISTENCY
+=====================================================
+
+After implementing the inventory logic, explicitly test the exact scenario from my screenshots.
+
+SCENARIO:
+
+Room 101:
+
+- Original booking: PMS-462760.
+- Original dates: 19–24 December 2026.
+- Guest has actually checked out early.
+- Actual checkout has been recorded.
+- Room has completed housekeeping.
+- Inventory release was authorized.
+
+EXPECTED ROOM DETAILS:
+
+Top status:
+
+AVAILABLE NOW
+
+Current Occupancy:
+
+Vacant today — no Checked-In guest currently occupies this room.
+
+Timeline:
+
+- 18 December: Past Stay — PMS-462760.
+- 19 December: Actual stay/departure information retained as history.
+- Dates after effective inventory release: Free / Available.
+- Any genuine future reservation remains visible on its actual dates.
+
+Upcoming Reservations:
+
+Show only actual future reservations.
+
+Do not count retained/released old booking nights as upcoming guest reservations.
+
+EXPECTED CREATE PMS BOOKING FORM:
+
+For a requested stay of 19 December to 20 December 2026:
+
+If actual checkout, housekeeping readiness and inventory release permit Room 101 to be sold during that interval:
+
+- Room 101 must be selectable.
+- It must not remain disabled because of the old PMS-462760 booking.
+- Its previous booking must remain in history.
+- Its original charges/payment information must remain intact.
+
+If the date range genuinely conflicts with another active booking:
+
+- Block Room 101.
+- Display the conflicting reservation and exact dates.
+- Explain why it is blocked.
+
+The same availability decision must be returned by Room Details and Create PMS Booking.
+
+=====================================================
+SECTION 10 — ROOM BOARD AND ROOM DETAILS IMPROVEMENTS
+=====================================================
+
+The Room Board should distinguish:
+
+CURRENT STATE:
+
+- Occupied
+- Available Now
+- Dirty / Needs Cleaning
+- Cleaning in Progress
+- Ready for Inspection
+- Maintenance
+- Out of Service
+
+UPCOMING ACTIVITY:
+
+- Arriving Today
+- Departing Today
+- Next Reservation
+- Future Reservations
+- Upcoming Hold
+- Maintenance Block
+
+A room may show:
+
+AVAILABLE NOW
+Next Reservation: 23 December
+
+That must not make it appear occupied today.
+
+Room Details should show:
+
+A. CURRENT OCCUPANCY
+- Current guest
+- Booking reference
+- Actual check-in
+- Expected checkout
+- Actual checkout, if completed
+
+B. HOUSEKEEPING
+- Cleaning status
+- Assigned staff
+- Started at
+- Completed at
+- Inspected by, if configured
+
+C. UPCOMING RESERVATIONS
+- Guest
+- Booking reference
+- Dates
+- Status
+- Tariff
+- Payment status
+
+D. RELEASE HISTORY
+- Original booking interval
+- Actual checkout
+- Released inventory dates
+- Release reason
+- Authorized staff
+- Release timestamp
+
+E. BOOKING HISTORY
+- Previous guests
+- Previous stays
+- Payments
+- Charges
+- Booking outcomes
+
+F. ROOM CALENDAR
+- Current stay
+- Released inventory
+- Future bookings
+- Available gaps
+- Maintenance restrictions
+- Housekeeping blocks
+
+=====================================================
+SECTION 11 — CREATE PMS BOOKING FORM MUST USE LIVE AVAILABILITY
+=====================================================
+
+Inspect the complete Create PMS Booking form.
+
+The room list must not be generated from stale room status fields.
+
+On changing either date:
+
+- Recalculate availability.
+- Revalidate all selected rooms.
+- Update the available room list.
+- Preserve valid guest input.
+- Clear only room selections that are now invalid.
+- Explain why a selected room became unavailable.
+
+Show room selection information:
+
+- Room number
+- Floor
+- Room category
+- Current operational status
+- Housekeeping status
+- Requested-date availability
+- Next reservation
+- Conflict reason
+
+A room that is Available Today but has a future reservation must remain selectable for date ranges that end before the future reservation begins.
+
+A currently occupied room may be selectable for dates strictly after its effective available inventory date.
+
+A currently vacant and clean room must not be blocked by an old released booking.
+
+A room under maintenance must be blocked for the dates covered by maintenance.
+
+Do not use a simplistic condition like:
+
+room.status === "Available"
+
+as the only booking eligibility check.
+
+Use the central availability service.
+
+=====================================================
+SECTION 12 — LIVE UPDATES ACROSS THE COMPLETE PMS
+=====================================================
+
+When early checkout is recorded:
+
+Update:
+
+- Room Details
+- Room Board
+- Current Occupancy
+- Housekeeping Board
+- Booking Detail
+- Room Timeline
+- Available Inventory
+
+When cleaning is completed:
+
+Update:
+
+- Housekeeping
+- Room Operational Status
+- Room Details
+- Room Board
+- Create PMS Booking choices
+- Booking Edit choices
+- Enquiry Conversion room choices
+- Availability Calendar
+- PMS Dashboard
+
+When a new booking is created:
+
+Update all relevant room and booking views.
+
+Use proper Firestore realtime subscriptions.
+
+Unsubscribe on unmount.
+
+Avoid duplicate listeners.
+
+Handle offline and reconnect states.
+
+Do not rely on a manual browser refresh for normal updates.
+
+For date-driven labels, recalculate at hotel-local date boundaries even when no database write occurs.
+
+=====================================================
+SECTION 13 — INVENTORY DISCREPANCY DETECTION AND REPAIR
+=====================================================
+
+Create a controlled PMS Inventory Reconciliation tool if the current system has inconsistencies.
+
+It should identify:
+
+- Room marked Available but blocked by stale booking dates.
+- Room marked Occupied without an active checked-in booking.
+- Active guest booking but Room Board says Available.
+- Clean room still blocked by a released early-checkout booking.
+- Future reservation missing from room timeline.
+- Upcoming Reservations count inconsistent with timeline.
+- Completed checkout still shown as active.
+- Released inventory still marked Retained Early-CO.
+- Room allocation record not linked to booking.
+- Duplicate active assignments.
+
+For every discrepancy show:
+
+- Room number
+- Booking reference
+- Problem
+- Conflicting data
+- Recommended correction
+- Safe action
+
+Provide:
+
+- Dry Run
+- Preview Changes
+- Apply Selected Fixes
+- Audit Log
+
+Do not automatically repair ambiguous records.
+
+Require authorized approval for corrections affecting active bookings.
+
+Do not mass-delete records.
+
+Preserve all historical and financial information.
+
+=====================================================
+SECTION 14 — ADD USEFUL HOTEL PMS OPERATIONS
+=====================================================
+
+Inspect the current PMS and add only useful missing features.
+
+Do not add complexity merely for appearance.
+
+Priority operational features:
+
+1. Arrival List
+   - Today's expected arrivals
+   - Room assignment
+   - Payment/booking status
+   - Readiness of assigned room
+
+2. Departure List
+   - Today's expected departures
+   - Early departures
+   - Overdue checkout warnings
+   - Actual checkout
+
+3. Housekeeping Board
+   - Needs Cleaning
+   - Cleaning In Progress
+   - Ready for Inspection
+   - Clean / Ready
+   - Assigned Staff
+   - Completion Time
+
+4. Maintenance Blocks
+   - Room
+   - Reason
+   - Start date/time
+   - Expected end
+   - Authorized release
+   - Audit history
+
+5. Reservation Holds
+   - Hold expiry
+   - Extension
+   - Release
+   - Staff notes
+
+6. Unassigned Bookings
+   - Confirmed bookings without an assigned room
+   - Suitable available rooms
+   - Date-based assignment
+
+7. Room Move / Reassignment
+   - Original room
+   - New room
+   - Effective time
+   - Reason
+   - Staff identity
+   - Guest folio continuity
+
+8. Stay Extension
+   - Requested extra nights
+   - Availability revalidation
+   - Conflict warning
+   - Revised financial calculation
+   - Authorized confirmation
+
+9. No-Show Handling
+   - Arrival deadline
+   - No-show confirmation
+   - Room inventory release
+   - Billing treatment according to hotel policy
+
+10. Operational Reports
+   - Current occupancy
+   - Upcoming arrivals
+   - Upcoming departures
+   - Available and ready rooms
+   - Housekeeping workload
+   - Room downtime
+   - Inventory release history
+
+Use role permissions for all important actions.
+
+Do not invent external integrations.
+
+=====================================================
+SECTION 15 — SECURITY, AUDIT AND DATA INTEGRITY
+=====================================================
+
+Verify:
+
+- Only authorized staff can release inventory.
+- Only authorized staff can mark rooms clean/ready.
+- Only authorized staff can change financial records.
+- Only authorized staff can confirm early checkout.
+- Only authorized staff can override room conflicts.
+
+Record:
+
+- Action
+- Room
+- Booking reference
+- Old state
+- New state
+- Staff user
+- Timestamp
+- Reason
+
+Prevent:
+
+- Double booking
+- Duplicate release
+- Duplicate checkout
+- Unauthorized inventory release
+- Data loss
+- Partial booking updates
+- Premature availability
+- Booking-history deletion
+
+Do not weaken Firestore security rules.
+
+Do not trust frontend-only checks.
+
+=====================================================
+SECTION 16 — BACKFILL AND MIGRATION OF EXISTING RECORDS
+=====================================================
+
+Inspect existing booking and room records before any migration.
+
+Do not mass-change active bookings.
+
+Identify:
+
+- Early checked-out bookings
+- Remaining retained nights
+- Rooms already marked clean
+- Rooms displayed Available
+- Old booking references still blocking room inventory
+
+Provide a dry-run report first.
+
+For verified early-checkout records:
+
+- Determine actual checkout.
+- Determine housekeeping readiness.
+- Determine whether remaining nights were authorized for inventory release.
+- Calculate effective inventory release.
+- Preserve original billing information.
+- Preserve historical booking data.
+
+Apply migration only where the records provide sufficient evidence and the authorized release decision is clear.
+
+For ambiguous records, show them for staff review.
+
+Do not assume that every past early checkout should release its remaining inventory.
+
+=====================================================
+SECTION 17 — END-TO-END TESTING
+=====================================================
+
+Run actual tests with controlled test records.
+
+TEST A — ORIGINAL SCREENSHOT SCENARIO
+
+1. Create or use a safe test equivalent of PMS-462760.
+2. Reserve Room 101 for five nights.
+3. Check in Guest A.
+4. Record early checkout after one night.
+5. Choose Release Remaining Nights.
+6. Complete housekeeping.
+7. Mark the room Clean / Ready.
+8. Open Room Details.
+9. Verify Available Now.
+10. Verify released dates display Free / Available.
+11. Open Create PMS Booking.
+12. Select 19–20 December 2026 equivalent test dates, adjusted safely if the test date is different.
+13. Verify Room 101 is selectable if no other valid restriction exists.
+14. Create a new booking.
+15. Verify the old booking remains intact.
+16. Verify the new booking is correctly linked to Room 101.
+
+TEST B — FUTURE RESERVATION PROTECTION
+
+1. Create a real future reservation for Room 101.
+2. Confirm room is currently empty and clean.
+3. Verify Room Board says Available Now.
+4. Verify next reservation appears separately.
+5. Attempt a booking before the future reservation date.
+6. Confirm valid non-overlapping allocation is permitted.
+7. Attempt overlapping allocation.
+8. Confirm it is rejected.
+
+TEST C — NO EARLY RELEASE
+
+Early checkout with inventory retention selected.
+
+Expected:
+- Room current occupancy clears after checkout.
+- Housekeeping still required.
+- Remaining inventory remains blocked.
+- Room cannot be sold for blocked dates.
+
+TEST D — EARLY RELEASE, NOT YET CLEAN
+
+Early checkout with release option selected, but housekeeping incomplete.
+
+Expected:
+- Current occupancy clears.
+- Operational state is Dirty / Needs Cleaning.
+- Immediate check-in is not allowed.
+- Future inventory is released according to policy.
+- Same-day allocation remains unavailable until the room is ready.
+
+TEST E — CLEANING COMPLETE
+
+Expected:
+- Room becomes operationally ready.
+- All relevant allocation forms show the correct date availability.
+- No stale Early Retained block remains for released dates.
+
+TEST F — BOOKING CONFLICT
+
+Two staff sessions attempt to allocate the same room and date range.
+
+Expected:
+- Only one allocation succeeds.
+- The other receives a clear conflict message.
+- No duplicate inventory commitment occurs.
+
+TEST G — EXTEND CURRENT STAY
+
+Attempt to extend a checked-in guest's stay into an already reserved period.
+
+Expected:
+- Conflict detected.
+- Staff receives an actionable warning.
+- No silent overwrite.
+
+TEST H — ROOM MOVE
+
+Move an in-house guest to another room.
+
+Expected:
+- Original assignment ends at the recorded time.
+- New room becomes occupied.
+- Guest folio remains connected.
+- Old room goes through housekeeping.
+- Future reservations are preserved.
+
+TEST I — INVENTORY RECONCILIATION
+
+Run dry run.
+
+Verify discrepancy detection without changing data.
+
+Apply only selected approved corrections.
+
+TEST J — REALTIME
+
+Use two staff browser sessions.
+
+Update checkout, housekeeping, inventory release and booking.
+
+Verify both sessions update automatically.
+
+TEST K — TRANSACTION SAFETY
+
+Verify every relevant Firestore transaction:
+
+- All reads before writes.
+- No transaction read after first write.
+- Safe concurrent allocation.
+- Duplicate-submit prevention.
+- Atomic or safely coordinated updates.
+- No partial booking/room state.
+
+TEST L — PERSISTENCE
+
+Refresh the application and login using another authorized session.
+
+Verify all current and historical information remains correct.
+
+Run TypeScript checks and production build.
+
+Do not claim a test passed unless it was executed.
+
+=====================================================
+SECTION 18 — FINAL ACCEPTANCE CRITERIA
+=====================================================
+
+The problem is fixed only when:
+
+1. Room 101 does not show Available in one view and Blocked in another without a valid explanation.
+2. Early checkout updates actual occupancy correctly.
+3. Remaining inventory can be released through an authorized workflow.
+4. Housekeeping completion makes a room operationally ready.
+5. Released booking nights become available for new allocations.
+6. Historical booking records remain intact.
+7. Original financial information remains intact.
+8. Future reservations remain protected.
+9. A future reservation does not make a room appear occupied today.
+10. The booking form uses the same date-aware availability calculation as Room Details.
+11. The room timeline displays accurate Free, Reserved and Occupied states.
+12. The PMS dashboard displays actual current occupancy only.
+13. New bookings update all views automatically.
+14. Concurrent allocations cannot double-book a room.
+15. No Firestore read-after-write error occurs.
+16. Existing 40-room inventory remains intact.
+17. All changes persist across sessions and reloads.
+
+=====================================================
+FINAL REPORT
+=====================================================
+
+Provide:
+
+1. Exact root cause of the screenshot inconsistency.
+2. Why PMS-462760 was blocking Room 101.
+3. Source files inspected.
+4. Files modified.
+5. Data model changes.
+6. Early checkout logic.
+7. Inventory release algorithm.
+8. Housekeeping integration.
+9. Central availability service.
+10. Room Board changes.
+11. Booking form changes.
+12. Realtime changes.
+13. Migration report.
+14. New PMS features added.
+15. Security changes.
+16. Tests actually executed.
+17. PASS / FAIL / BLOCKED / NOT EXECUTED for each test.
+18. Required Firebase/Vercel configuration.
+19. Remaining production blockers.
+
+Do not state that the issue is fixed unless the original screenshot scenario has genuinely been tested.
+
+Do not replace the existing application.
+
+Do not start unrelated website redesign work.
+
+Start with source-code inspection and the exact Room 101 discrepancy, then complete the related PMS integrity improvements.
+
+Implement directly in the existing project and STOP after the final report.

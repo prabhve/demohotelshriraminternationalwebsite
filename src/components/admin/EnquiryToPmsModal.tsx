@@ -15,10 +15,9 @@ import { useSiteContent } from '../../context/SiteContentContext';
 import {
   buildCanonical40Rooms,
   computeBookingFinancials,
-  findAvailableRoomsForDates,
   findRoomConflicts,
   formatStaffPmsError,
-  getRoomOperationalSnapshot,
+  getRoomAvailability,
   saveBookingTransaction,
 } from '../../services/pmsService';
 import { sanitizeFirestoreId } from '../../services/dbValidation';
@@ -254,16 +253,57 @@ export function EnquiryToPmsModal({
 
   const datesValid = Boolean(checkInDate && checkOutDate && checkOutDate > checkInDate);
 
+  const [roomDateRevalidationNotice, setRoomDateRevalidationNotice] = useState('');
+
+  const roomAvailabilityMap = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof getRoomAvailability>>();
+    if (!datesValid) return map;
+    for (const room of rooms) {
+      map.set(
+        room.roomNumber,
+        getRoomAvailability({
+          room,
+          bookings,
+          checkIn: checkInDate,
+          checkOut: checkOutDate,
+          excludeBookingId: bookingId || undefined,
+        })
+      );
+    }
+    return map;
+  }, [bookingId, bookings, checkInDate, checkOutDate, datesValid, rooms]);
+
   const availableRooms = useMemo(() => {
     if (!datesValid) return [];
-    return findAvailableRoomsForDates({
-      rooms,
-      bookings,
-      checkInDate,
-      checkOutDate,
-      excludeBookingId: bookingId || undefined,
+    return rooms
+      .filter((r) => roomAvailabilityMap.get(r.roomNumber)?.availableForRequestedDates)
+      .sort((a, b) => {
+        const aClean = a.housekeeping === 'Clean' ? 0 : 1;
+        const bClean = b.housekeeping === 'Clean' ? 0 : 1;
+        if (aClean !== bClean) return aClean - bClean;
+        return a.roomNumber.localeCompare(b.roomNumber, undefined, { numeric: true });
+      });
+  }, [datesValid, roomAvailabilityMap, rooms]);
+
+  // Revalidate selected rooms when dates change — keep guest inputs intact, remove only newly invalid rooms
+  useEffect(() => {
+    if (!datesValid || selectedRooms.length === 0 || inventoryLoading) return;
+    const removed: string[] = [];
+    const stillValid = selectedRooms.filter((rNo) => {
+      const avail = roomAvailabilityMap.get(rNo);
+      if (avail && !avail.availableForRequestedDates) {
+        removed.push(`Room ${rNo} (${avail.availabilityReason})`);
+        return false;
+      }
+      return true;
     });
-  }, [bookingId, bookings, checkInDate, checkOutDate, datesValid, rooms]);
+    if (removed.length > 0) {
+      setSelectedRooms(stillValid);
+      setRoomDateRevalidationNotice(
+        `Removed unavailable room(s) for ${checkInDate} → ${checkOutDate}: ${removed.join('; ')}`
+      );
+    }
+  }, [checkInDate, checkOutDate, datesValid, inventoryLoading, roomAvailabilityMap, selectedRooms]);
 
   const selectedRoomConflicts = useMemo(() => {
     if (!datesValid || selectedRooms.length === 0) return [];
@@ -876,6 +916,19 @@ export function EnquiryToPmsModal({
                 </span>
               </div>
 
+              {roomDateRevalidationNotice && (
+                <div className="p-2.5 bg-amber-50 border border-amber-300 text-[11px] text-amber-950 flex items-start justify-between gap-2">
+                  <span>{roomDateRevalidationNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => setRoomDateRevalidationNotice('')}
+                    className="text-amber-900 underline shrink-0 cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
               {selectedRoomConflicts.length > 0 && (
                 <div className="p-2.5 bg-red-50 border border-red-200 text-[11px] text-red-800">
                   {selectedRoomConflicts[0]}
@@ -893,31 +946,50 @@ export function EnquiryToPmsModal({
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-1.5 max-h-40 overflow-y-auto p-2 bg-[#FCFAF6] border border-[#202D29]/12">
-                    {availableRooms.map((room) => {
+                  <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-8 gap-1.5 max-h-52 overflow-y-auto p-2 bg-[#FCFAF6] border border-[#202D29]/12">
+                    {rooms.map((room) => {
                       const active = selectedRooms.includes(room.roomNumber);
-                      const snap = getRoomOperationalSnapshot({
-                        room,
-                        bookings,
-                        checkOutTime: settings.checkOutTime,
-                      });
-                      const hasFuture = snap.upcomingReservations.length > 0;
+                      const avail = roomAvailabilityMap.get(room.roomNumber);
+                      const isBlocked = Boolean(avail && !avail.availableForRequestedDates);
                       const isDirty = room.housekeeping === 'Needs Cleaning';
+                      const hasFuture = Boolean(avail?.nextReservation);
+                      const statusTag = isBlocked
+                        ? avail?.pendingReleaseBlock
+                          ? 'Pending Rel'
+                          : avail?.earlyRetainedBlock
+                            ? 'Retained'
+                            : room.status === 'Maintenance'
+                              ? 'Maint'
+                              : 'Booked'
+                        : isDirty
+                          ? 'HK'
+                          : hasFuture
+                            ? `Next ${avail?.nextReservation?.checkInDate.slice(5)}`
+                            : 'Ready';
+
                       return (
                         <button
                           key={room.id}
                           type="button"
+                          disabled={isBlocked && !active}
                           onClick={() => toggleRoom(room.roomNumber)}
-                          title={`Room ${room.roomNumber} · Floor ${room.floor} · ${room.housekeeping}${hasFuture ? ` · ${snap.upcomingReservations.length} future reservation(s)` : ''}`}
-                          className={`min-h-[38px] px-1.5 py-1 text-xs font-mono border transition-colors cursor-pointer ${
+                          title={`Room ${room.roomNumber} · F${room.floor} · ${room.category} · ${room.housekeeping} · ${avail?.availabilityReason || 'Checking...'}`}
+                          className={`min-h-[44px] px-1.5 py-1 text-left border transition-colors ${
                             active
-                              ? 'bg-[#202D29] text-[#FCFAF6] border-[#202D29] font-semibold'
-                              : isDirty
-                                ? 'bg-amber-50 text-amber-900 border-amber-300 hover:border-[#A88A5C]'
-                                : 'bg-white text-[#202D29] border-[#202D29]/20 hover:border-[#A88A5C]'
+                              ? 'bg-[#202D29] text-[#FCFAF6] border-[#202D29] font-semibold cursor-pointer'
+                              : isBlocked
+                                ? 'bg-red-50/70 text-red-900 border-red-200 opacity-65 cursor-not-allowed'
+                                : isDirty
+                                  ? 'bg-amber-50 text-amber-950 border-amber-300 hover:border-[#A88A5C] cursor-pointer'
+                                  : 'bg-white text-[#202D29] border-[#202D29]/20 hover:border-[#A88A5C] cursor-pointer'
                           }`}
                         >
-                          {room.roomNumber}
+                          <span className="block font-mono text-xs font-semibold leading-tight">
+                            {room.roomNumber}
+                          </span>
+                          <span className="block text-[9px] truncate opacity-80 leading-tight mt-0.5">
+                            {statusTag}
+                          </span>
                         </button>
                       );
                     })}

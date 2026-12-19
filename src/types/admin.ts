@@ -539,6 +539,18 @@ export interface PmsBookingRecord {
   checkedOutBy?: string;
   earlyCheckOut?: boolean;
   earlyCheckOutReleasedRemaining?: boolean;
+  earlyCheckOutPendingRelease?: boolean;
+  actualCheckOutDate?: string;
+  earlyCheckOutReason?: string;
+  earlyCheckOutNotes?: string;
+  earlyCheckOutDecisionBy?: string;
+  earlyCheckOutDecisionAt?: string;
+  inventoryReleasedAt?: string;
+  inventoryReleasedBy?: string;
+  inventoryReleaseReason?: string;
+  inventoryRetainedAt?: string;
+  inventoryRetainedBy?: string;
+  inventoryRetainedReason?: string;
   extendedFromCheckOutDate?: string;
   extensionHistory?: Array<{
     previousCheckOutDate: string;
@@ -546,6 +558,16 @@ export interface PmsBookingRecord {
     extendedAt: string;
     extendedBy: string;
   }>;
+  roomMoveHistory?: Array<{
+    fromRoomNumber: string;
+    toRoomNumber: string;
+    movedAt: string;
+    movedBy: string;
+    reason?: string;
+  }>;
+  noShowAt?: string;
+  noShowBy?: string;
+  noShowReason?: string;
   cancelledAt?: string;
   cancelledBy?: string;
   cancellationReason?: string;

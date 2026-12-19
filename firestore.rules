@@ -231,7 +231,12 @@ service cloud.firestore {
           'payments', 'extraCharges', 'status', 'holdUntilDate', 'holdUntilTime',
           'sourceEnquiryId', 'sourceEnquiryRef', 'checkedInAt', 'checkedInBy',
           'checkedOutAt', 'checkedOutBy', 'earlyCheckOut', 'earlyCheckOutReleasedRemaining',
-          'extendedFromCheckOutDate', 'extensionHistory',
+          'earlyCheckOutPendingRelease', 'actualCheckOutDate', 'earlyCheckOutReason',
+          'earlyCheckOutNotes', 'earlyCheckOutDecisionBy', 'earlyCheckOutDecisionAt',
+          'inventoryReleasedAt', 'inventoryReleasedBy', 'inventoryReleaseReason',
+          'inventoryRetainedAt', 'inventoryRetainedBy', 'inventoryRetainedReason',
+          'extendedFromCheckOutDate', 'extensionHistory', 'roomMoveHistory',
+          'noShowAt', 'noShowBy', 'noShowReason',
           'cancelledAt', 'cancelledBy', 'cancellationReason',
           'notes', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
@@ -247,8 +252,24 @@ service cloud.firestore {
         (!data.keys().hasAny(['checkOutDate']) || (data.checkOutDate is string && data.checkOutDate.size() <= 20)) &&
         (!data.keys().hasAny(['earlyCheckOut']) || data.earlyCheckOut is bool) &&
         (!data.keys().hasAny(['earlyCheckOutReleasedRemaining']) || data.earlyCheckOutReleasedRemaining is bool) &&
+        (!data.keys().hasAny(['earlyCheckOutPendingRelease']) || data.earlyCheckOutPendingRelease is bool) &&
+        (!data.keys().hasAny(['actualCheckOutDate']) || (data.actualCheckOutDate is string && data.actualCheckOutDate.size() <= 20)) &&
+        (!data.keys().hasAny(['earlyCheckOutReason']) || (data.earlyCheckOutReason is string && data.earlyCheckOutReason.size() <= 160)) &&
+        (!data.keys().hasAny(['earlyCheckOutNotes']) || (data.earlyCheckOutNotes is string && data.earlyCheckOutNotes.size() <= 400)) &&
+        (!data.keys().hasAny(['earlyCheckOutDecisionBy']) || (data.earlyCheckOutDecisionBy is string && data.earlyCheckOutDecisionBy.size() <= 180)) &&
+        (!data.keys().hasAny(['earlyCheckOutDecisionAt']) || (data.earlyCheckOutDecisionAt is string && data.earlyCheckOutDecisionAt.size() <= 40)) &&
+        (!data.keys().hasAny(['inventoryReleasedAt']) || (data.inventoryReleasedAt is string && data.inventoryReleasedAt.size() <= 40)) &&
+        (!data.keys().hasAny(['inventoryReleasedBy']) || (data.inventoryReleasedBy is string && data.inventoryReleasedBy.size() <= 180)) &&
+        (!data.keys().hasAny(['inventoryReleaseReason']) || (data.inventoryReleaseReason is string && data.inventoryReleaseReason.size() <= 300)) &&
+        (!data.keys().hasAny(['inventoryRetainedAt']) || (data.inventoryRetainedAt is string && data.inventoryRetainedAt.size() <= 40)) &&
+        (!data.keys().hasAny(['inventoryRetainedBy']) || (data.inventoryRetainedBy is string && data.inventoryRetainedBy.size() <= 180)) &&
+        (!data.keys().hasAny(['inventoryRetainedReason']) || (data.inventoryRetainedReason is string && data.inventoryRetainedReason.size() <= 300)) &&
         (!data.keys().hasAny(['extendedFromCheckOutDate']) || (data.extendedFromCheckOutDate is string && data.extendedFromCheckOutDate.size() <= 20)) &&
         (!data.keys().hasAny(['extensionHistory']) || (data.extensionHistory is list && data.extensionHistory.size() <= 30 && (data.extensionHistory.size() == 0 || data.extensionHistory[0] is map))) &&
+        (!data.keys().hasAny(['roomMoveHistory']) || (data.roomMoveHistory is list && data.roomMoveHistory.size() <= 30 && (data.roomMoveHistory.size() == 0 || data.roomMoveHistory[0] is map))) &&
+        (!data.keys().hasAny(['noShowAt']) || (data.noShowAt is string && data.noShowAt.size() <= 40)) &&
+        (!data.keys().hasAny(['noShowBy']) || (data.noShowBy is string && data.noShowBy.size() <= 180)) &&
+        (!data.keys().hasAny(['noShowReason']) || (data.noShowReason is string && data.noShowReason.size() <= 300)) &&
         (!data.keys().hasAny(['roomNumbers']) || (data.roomNumbers is list && data.roomNumbers.size() <= 40 && (data.roomNumbers.size() == 0 || data.roomNumbers[0] is string))) &&
         (!data.keys().hasAny(['payments']) || (data.payments is list && data.payments.size() <= 50 && (data.payments.size() == 0 || data.payments[0] is map))) &&
         (!data.keys().hasAny(['extraCharges']) || (data.extraCharges is list && data.extraCharges.size() <= 50 && (data.extraCharges.size() == 0 || data.extraCharges[0] is map))) &&

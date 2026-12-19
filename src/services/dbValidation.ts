@@ -338,12 +338,54 @@ export function validatePmsBookingInput(
     ...(typeof booking.earlyCheckOutReleasedRemaining === 'boolean'
       ? { earlyCheckOutReleasedRemaining: booking.earlyCheckOutReleasedRemaining }
       : {}),
+    ...(typeof booking.earlyCheckOutPendingRelease === 'boolean'
+      ? { earlyCheckOutPendingRelease: booking.earlyCheckOutPendingRelease }
+      : {}),
+    ...(booking.actualCheckOutDate
+      ? { actualCheckOutDate: clampString(booking.actualCheckOutDate, 20) }
+      : {}),
+    ...(booking.earlyCheckOutReason
+      ? { earlyCheckOutReason: clampString(booking.earlyCheckOutReason, 160) }
+      : {}),
+    ...(booking.earlyCheckOutNotes
+      ? { earlyCheckOutNotes: clampString(booking.earlyCheckOutNotes, 400) }
+      : {}),
+    ...(booking.earlyCheckOutDecisionBy
+      ? { earlyCheckOutDecisionBy: clampString(booking.earlyCheckOutDecisionBy, 180) }
+      : {}),
+    ...(booking.earlyCheckOutDecisionAt
+      ? { earlyCheckOutDecisionAt: clampString(booking.earlyCheckOutDecisionAt, 40) }
+      : {}),
+    ...(booking.inventoryReleasedAt
+      ? { inventoryReleasedAt: clampString(booking.inventoryReleasedAt, 40) }
+      : {}),
+    ...(booking.inventoryReleasedBy
+      ? { inventoryReleasedBy: clampString(booking.inventoryReleasedBy, 180) }
+      : {}),
+    ...(booking.inventoryReleaseReason
+      ? { inventoryReleaseReason: clampString(booking.inventoryReleaseReason, 300) }
+      : {}),
+    ...(booking.inventoryRetainedAt
+      ? { inventoryRetainedAt: clampString(booking.inventoryRetainedAt, 40) }
+      : {}),
+    ...(booking.inventoryRetainedBy
+      ? { inventoryRetainedBy: clampString(booking.inventoryRetainedBy, 180) }
+      : {}),
+    ...(booking.inventoryRetainedReason
+      ? { inventoryRetainedReason: clampString(booking.inventoryRetainedReason, 300) }
+      : {}),
     ...(booking.extendedFromCheckOutDate
       ? { extendedFromCheckOutDate: clampString(booking.extendedFromCheckOutDate, 20) }
       : {}),
     ...(Array.isArray(booking.extensionHistory)
       ? { extensionHistory: booking.extensionHistory.slice(0, 20) }
       : {}),
+    ...(Array.isArray(booking.roomMoveHistory)
+      ? { roomMoveHistory: booking.roomMoveHistory.slice(0, 20) }
+      : {}),
+    ...(booking.noShowAt ? { noShowAt: clampString(booking.noShowAt, 40) } : {}),
+    ...(booking.noShowBy ? { noShowBy: clampString(booking.noShowBy, 180) } : {}),
+    ...(booking.noShowReason ? { noShowReason: clampString(booking.noShowReason, 300) } : {}),
     cancellationReason: clampString(booking.cancellationReason, 300),
     notes: clampString(booking.notes, 600),
     createdBy: clampString(booking.createdBy || createdByUid, 128),

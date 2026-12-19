@@ -8,6 +8,7 @@ import {
 } from 'firebase/firestore';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   BedDouble,
   Calendar,
   CalendarRange,
@@ -24,6 +25,7 @@ import {
   Printer,
   RefreshCw,
   Search,
+  ShieldCheck,
   Sparkles,
   UserCheck,
   Users,
@@ -36,6 +38,7 @@ import {
   addExtraChargeTransaction,
   addKolkataDaysIso,
   addPaymentTransaction,
+  applyReconciliationFixesTransaction,
   buildCanonical40Rooms,
   buildRoomTimelineDays,
   cancelBookingTransaction,
@@ -43,6 +46,7 @@ import {
   checkOutBookingTransaction,
   computeBookingFinancials,
   computeFinancialAnalytics,
+  detectInventoryDiscrepancies,
   extendOrReleaseHoldTransaction,
   extendStayTransaction,
   findAvailableRoomsForDates,
@@ -51,16 +55,20 @@ import {
   getBookingBlockedInterval,
   getHoldExpiryState,
   getKolkataDateParts,
+  getRoomAvailability,
   getRoomOperationalSnapshot,
   initializeMissingRoomsOnlyInFirestore,
   initializeRoomsInFirestore,
   isActiveOccupancyStatus,
   isBookingHoldExpired,
+  markNoShowTransaction,
+  moveRoomTransaction,
   releaseEarlyCheckoutRemainingDatesTransaction,
   releaseExpiredHoldsTransaction,
   saveBookingTransaction,
   updateBookingDiscountTransaction,
   updateRoomOperationalState,
+  type InventoryDiscrepancy,
   type RoomOperationalSnapshot,
 } from '../../services/pmsService';
 import { sanitizeFirestoreId } from '../../services/dbValidation';
@@ -239,13 +247,39 @@ export function PmsTab({
   const [checkInPromptBooking, setCheckInPromptBooking] = useState<PmsBookingRecord | null>(null);
   const [checkInBusy, setCheckInBusy] = useState(false);
 
-  // Check-Out settlement modal state
+  // Check-Out settlement modal state (Early Check-Out defaults to Release Remaining Nights = YES)
   const [checkOutModalBooking, setCheckOutModalBooking] = useState<PmsBookingRecord | null>(null);
   const [coFinalPayAmt, setCoFinalPayAmt] = useState(0);
   const [coFinalPayMethod, setCoFinalPayMethod] = useState<PmsPaymentEntry['method']>('UPI');
   const [coFinalPayNote, setCoFinalPayNote] = useState('');
-  const [coReleaseRemainingDates, setCoReleaseRemainingDates] = useState(false);
+  const [coReleaseRemainingDates, setCoReleaseRemainingDates] = useState(true);
+  const [coReleaseImmediately, setCoReleaseImmediately] = useState(false);
+  const [coEarlyReason, setCoEarlyReason] = useState('Guest departed early');
+  const [coEarlyNotes, setCoEarlyNotes] = useState('');
+  const [coRetainedReason, setCoRetainedReason] = useState('');
   const [coBusy, setCoBusy] = useState(false);
+
+  // Room Move / Reassignment modal state
+  const [moveRoomBooking, setMoveRoomBooking] = useState<PmsBookingRecord | null>(null);
+  const [moveFromRoom, setMoveFromRoom] = useState('');
+  const [moveToRoom, setMoveToRoom] = useState('');
+  const [moveReason, setMoveReason] = useState('');
+  const [moveBusy, setMoveBusy] = useState(false);
+
+  // No-Show modal state
+  const [noShowBooking, setNoShowBooking] = useState<PmsBookingRecord | null>(null);
+  const [noShowReason, setNoShowReason] = useState('Guest did not arrive by cutoff');
+  const [noShowBusy, setNoShowBusy] = useState(false);
+
+  // Inventory Reconciliation modal state (Owner / Manager)
+  const [reconOpen, setReconOpen] = useState(false);
+  const [reconItems, setReconItems] = useState<InventoryDiscrepancy[]>([]);
+  const [reconSelectedIds, setReconSelectedIds] = useState<string[]>([]);
+  const [reconRunning, setReconRunning] = useState(false);
+  const [reconResult, setReconResult] = useState('');
+
+  // Inline notice when date change removes invalid rooms in Create/Edit Booking
+  const [bDateRevalidationNotice, setBDateRevalidationNotice] = useState('');
 
   // Stay Extension modal state
   const [extendStayModalBooking, setExtendStayModalBooking] = useState<PmsBookingRecord | null>(
@@ -675,17 +709,22 @@ export function PmsTab({
     setSavingRoom(true);
     setSyncError('');
     try {
-      await updateRoomOperationalState({
+      const { releasedBookingRefs } = await updateRoomOperationalState({
         room: selectedRoom,
         nextStatus: roomStatusEdit,
         nextHousekeeping: roomHkEdit,
         nextTariff: permissions.isHousekeepingOnly ? selectedRoom.tariff : roomTariffEdit,
         nextNotes: roomNotesEdit,
         activeBookings: bookings,
+        pendingReleaseBookings: bookings,
         actorEmail,
         actorRole,
       });
-      setActionNotice(`Updated Room ${selectedRoom.roomNumber}.`);
+      setActionNotice(
+        releasedBookingRefs.length > 0
+          ? `Updated Room ${selectedRoom.roomNumber} and released early check-out inventory (${releasedBookingRefs.join(', ')}).`
+          : `Updated Room ${selectedRoom.roomNumber}.`
+      );
       setSelectedRoom(null);
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : 'Room update failed.');
@@ -709,17 +748,34 @@ export function PmsTab({
             ? 'Available'
             : 'Housekeeping';
 
-      await updateRoomOperationalState({
+      const { releasedBookingRefs } = await updateRoomOperationalState({
         room,
         nextStatus,
         nextHousekeeping: nextHk,
         nextTariff: room.tariff,
         nextNotes: room.notes || '',
         activeBookings: bookings,
+        pendingReleaseBookings: bookings,
         actorEmail,
         actorRole,
       });
-      setActionNotice(`Room ${room.roomNumber} marked "${nextHk}".`);
+      const waitingForAuth =
+        nextHk === 'Clean' &&
+        actorRole === 'housekeeping' &&
+        bookings.some(
+          (b) =>
+            b.roomNumbers.includes(room.roomNumber) &&
+            b.status === 'Checked Out' &&
+            b.earlyCheckOutPendingRelease === true &&
+            b.earlyCheckOutReleasedRemaining === false
+        );
+      setActionNotice(
+        releasedBookingRefs.length > 0
+          ? `Room ${room.roomNumber} marked Clean & released early check-out inventory (${releasedBookingRefs.join(', ')}).`
+          : waitingForAuth
+            ? `Room ${room.roomNumber} marked Clean. Pending early check-out release awaits Reception/Manager confirmation.`
+            : `Room ${room.roomNumber} marked "${nextHk}".`
+      );
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : 'Housekeeping update failed.');
     } finally {
@@ -796,6 +852,47 @@ export function PmsTab({
     setSyncError('');
     setBookingModalOpen(true);
   };
+
+  const modalRoomAvailabilityMap = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof getRoomAvailability>>();
+    if (!bookingModalOpen || !bCheckIn || !bCheckOut || bCheckOut <= bCheckIn) return map;
+    for (const room of rooms) {
+      map.set(
+        room.roomNumber,
+        getRoomAvailability({
+          room,
+          bookings,
+          checkIn: bCheckIn,
+          checkOut: bCheckOut,
+          asOf: todayKolkata,
+          nowMs: kolkataTickMs,
+          excludeBookingId: editingBooking?.id,
+        })
+      );
+    }
+    return map;
+  }, [bCheckIn, bCheckOut, bookingModalOpen, bookings, editingBooking?.id, kolkataTickMs, rooms, todayKolkata]);
+
+  // Revalidate selected rooms when dates change — keep guest inputs intact, drop only newly invalid rooms
+  useEffect(() => {
+    if (!bookingModalOpen || bRooms.length === 0 || !isActiveOccupancyStatus(bStatus)) return;
+    if (!bCheckIn || !bCheckOut || bCheckOut <= bCheckIn) return;
+    const removed: string[] = [];
+    const kept = bRooms.filter((rNo) => {
+      const avail = modalRoomAvailabilityMap.get(rNo);
+      if (avail && !avail.availableForRequestedDates) {
+        removed.push(`Room ${rNo} (${avail.availabilityReason})`);
+        return false;
+      }
+      return true;
+    });
+    if (removed.length > 0) {
+      setBRooms(kept);
+      setBDateRevalidationNotice(
+        `Removed unavailable room(s) for ${bCheckIn} → ${bCheckOut}: ${removed.join('; ')}`
+      );
+    }
+  }, [bCheckIn, bCheckOut, bRooms, bStatus, bookingModalOpen, modalRoomAvailabilityMap]);
 
   const modalConflicts = useMemo(() => {
     if (!bookingModalOpen || bRooms.length === 0 || !isActiveOccupancyStatus(bStatus)) return [];
@@ -1081,12 +1178,21 @@ export function PmsTab({
     setCoFinalPayAmt(booking.balanceAmount || 0);
     setCoFinalPayMethod('UPI');
     setCoFinalPayNote('Final settlement on check-out');
-    setCoReleaseRemainingDates(false);
+    setCoReleaseRemainingDates(true);
+    setCoReleaseImmediately(false);
+    setCoEarlyReason('Guest departed early');
+    setCoEarlyNotes('');
+    setCoRetainedReason('');
     setSyncError('');
   };
 
   const confirmCheckOut = async () => {
     if (!checkOutModalBooking || coBusy) return;
+    const isEarly = todayKolkata < checkOutModalBooking.checkOutDate;
+    if (isEarly && !coReleaseRemainingDates && !coRetainedReason.trim()) {
+      setSyncError('Please enter a reason for retaining remaining nights on early check-out.');
+      return;
+    }
     setCoBusy(true);
     setSyncError('');
     try {
@@ -1109,11 +1215,24 @@ export function PmsTab({
         allRooms: rooms,
         finalPayment,
         releaseRemainingDates: coReleaseRemainingDates,
+        releaseImmediately: coReleaseRemainingDates && coReleaseImmediately,
+        earlyCheckOutReason: isEarly ? coEarlyReason.trim() : undefined,
+        earlyCheckOutNotes: isEarly ? coEarlyNotes.trim() : undefined,
+        inventoryRetainedReason: isEarly && !coReleaseRemainingDates ? coRetainedReason.trim() : undefined,
         actorEmail,
         actorRole,
       });
+
+      const outcomeNote = !isEarly
+        ? 'and routed room(s) to Housekeeping.'
+        : !coReleaseRemainingDates
+          ? 'and retained remaining nights in inventory (reason logged).'
+          : coReleaseImmediately
+            ? 'and released remaining nights immediately into sellable inventory.'
+            : 'and queued remaining nights to release automatically once Housekeeping marks the room Clean.';
+
       setActionNotice(
-        `Checked out ${checkOutModalBooking.guestName} (${checkOutModalBooking.reference}) and routed room(s) to Housekeeping.`
+        `Checked out ${checkOutModalBooking.guestName} (${checkOutModalBooking.reference}) ${outcomeNote}`
       );
       setCheckOutModalBooking(null);
       setFolioBooking(null);
@@ -1121,6 +1240,113 @@ export function PmsTab({
       setSyncError(err instanceof Error ? err.message : 'Check-out failed.');
     } finally {
       setCoBusy(false);
+    }
+  };
+
+  const openMoveRoomModal = (booking: PmsBookingRecord) => {
+    setMoveRoomBooking(booking);
+    setMoveFromRoom(booking.roomNumbers[0] || '');
+    setMoveToRoom('');
+    setMoveReason('');
+    setSyncError('');
+  };
+
+  const confirmMoveRoom = async () => {
+    if (!moveRoomBooking || !moveFromRoom || !moveToRoom || moveBusy) return;
+    setMoveBusy(true);
+    setSyncError('');
+    try {
+      await moveRoomTransaction({
+        booking: moveRoomBooking,
+        fromRoomNumber: moveFromRoom,
+        toRoomNumber: moveToRoom,
+        reason: moveReason.trim() || 'Guest room move / reassignment',
+        allRooms: rooms,
+        allBookings: bookings,
+        actorEmail,
+        actorRole,
+      });
+      setActionNotice(
+        `Moved ${moveRoomBooking.guestName} (${moveRoomBooking.reference}) from Room ${moveFromRoom} to Room ${moveToRoom}. Room ${moveFromRoom} is now Needs Cleaning.`
+      );
+      setMoveRoomBooking(null);
+      setFolioBooking(null);
+    } catch (err) {
+      setSyncError(formatStaffPmsError(err, 'Room move failed.'));
+    } finally {
+      setMoveBusy(false);
+    }
+  };
+
+  const confirmNoShow = async () => {
+    if (!noShowBooking || noShowBusy) return;
+    setNoShowBusy(true);
+    setSyncError('');
+    try {
+      await markNoShowTransaction({
+        booking: noShowBooking,
+        allRooms: rooms,
+        reason: noShowReason.trim() || 'Guest did not arrive (No-Show)',
+        actorEmail,
+        actorRole,
+      });
+      setActionNotice(
+        `Marked ${noShowBooking.guestName} (${noShowBooking.reference}) as No-Show and released reserved room lock(s).`
+      );
+      setNoShowBooking(null);
+      setFolioBooking(null);
+    } catch (err) {
+      setSyncError(formatStaffPmsError(err, 'Failed to mark reservation No-Show.'));
+    } finally {
+      setNoShowBusy(false);
+    }
+  };
+
+  const openReconciliationDryRun = () => {
+    const found = detectInventoryDiscrepancies({
+      rooms,
+      bookings,
+      todayIso: todayKolkata,
+      nowMs: kolkataTickMs,
+    });
+    setReconItems(found);
+    setReconSelectedIds([]);
+    setReconResult('');
+    setReconOpen(true);
+  };
+
+  const handleApplyReconciliation = async () => {
+    if (reconRunning || reconSelectedIds.length === 0) return;
+    const selected = reconItems.filter(
+      (item) => reconSelectedIds.includes(item.id) && item.actionType !== 'manual_review'
+    );
+    if (selected.length === 0) return;
+    setReconRunning(true);
+    setReconResult('');
+    setSyncError('');
+    try {
+      const res = await applyReconciliationFixesTransaction({
+        discrepancies: selected,
+        allRooms: rooms,
+        allBookings: bookings,
+        actorEmail,
+        actorRole,
+      });
+      const summary = `Applied ${res.appliedCount} fix(es)${res.skippedCount ? `, skipped ${res.skippedCount}` : ''}${res.errors.length ? `. Errors: ${res.errors.join(' | ')}` : '.'}`;
+      setReconResult(summary);
+      setReconSelectedIds([]);
+      const remaining = detectInventoryDiscrepancies({
+        rooms,
+        bookings,
+        todayIso: todayKolkata,
+        nowMs: Date.now(),
+      });
+      setReconItems(remaining);
+      setActionNotice(`PMS Inventory Reconciliation: ${summary}`);
+    } catch (err) {
+      setSyncError(formatStaffPmsError(err, 'Failed to apply reconciliation fixes.'));
+    } finally {
+      setReconRunning(false);
     }
   };
 
@@ -1682,6 +1908,17 @@ export function PmsTab({
                     </>
                   )}
                 </button>
+                {(actorRole === 'owner' || actorRole === 'manager') && (
+                  <button
+                    type="button"
+                    onClick={openReconciliationDryRun}
+                    className="h-9 px-3 bg-[#202D29] text-[#FCFAF6] inline-flex items-center gap-1.5 cursor-pointer"
+                    title="Scan for stale early-checkout blocks, mismatched statuses, or expired holds"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#A88A5C]" />
+                    <span className="hidden sm:inline">Reconcile Inventory</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1768,7 +2005,15 @@ export function PmsTab({
 
                   <div className="space-y-0.5 text-[11px] pt-2">
                     <p className="font-medium truncate">
-                      {displayStatus === 'Reserved' ? 'Arriving Today' : displayStatus}
+                      {displayStatus === 'Reserved'
+                        ? snap?.arrivingToday
+                          ? 'Arriving Today'
+                          : snap?.pendingReleaseBookings.length
+                            ? 'Pending Release'
+                            : snap?.earlyRetainedBookings.length
+                              ? 'Retained Early-CO'
+                              : 'Reserved'
+                        : displayStatus}
                     </p>
                     <p className="text-[10px] opacity-85 truncate">{room.housekeeping}</p>
                     {visibleGuestName && !permissions.isHousekeepingOnly && (
@@ -1776,6 +2021,15 @@ export function PmsTab({
                         {visibleGuestName}
                       </p>
                     )}
+                    {!visibleGuestName &&
+                      !permissions.isHousekeepingOnly &&
+                      snap &&
+                      snap.earlyRetainedBookings.length > 0 && (
+                        <p className="text-[10px] font-mono text-amber-900 truncate pt-0.5">
+                          {snap.earlyRetainedBookings[0].reference} →{' '}
+                          {snap.earlyRetainedBookings[0].checkOutDate.slice(5)}
+                        </p>
+                      )}
 
                     {!permissions.isHousekeepingOnly && snap?.overdueConflictWithUpcoming && (
                       <p className="text-[10px] px-1.5 py-0.5 bg-red-600 text-white font-semibold inline-block mt-0.5">
@@ -2994,6 +3248,14 @@ export function PmsTab({
                         </button>
                         <button
                           type="button"
+                          onClick={() => openMoveRoomModal(selectedRoomSnapshot.currentStay!)}
+                          className="px-3 h-8 border border-[#202D29]/25 text-[#202D29] text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <ArrowLeftRight className="w-3 h-3" />
+                          <span>Move Room</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => openCheckOutModal(selectedRoomSnapshot.currentStay!)}
                           className="px-3 h-8 bg-[#A88A5C] text-[#FCFAF6] text-[11px] cursor-pointer"
                         >
@@ -3045,10 +3307,46 @@ export function PmsTab({
                       </div>
                     )}
                   </div>
+                ) : selectedRoomSnapshot.earlyRetainedBookings.length > 0 ? (
+                  <div className="p-3 bg-amber-50 border border-amber-300 space-y-2">
+                    {selectedRoomSnapshot.earlyRetainedBookings.map((eb) => (
+                      <div key={eb.id} className="space-y-1.5">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <p className="font-mono text-[11px] font-semibold text-amber-950">
+                              {eb.earlyCheckOutPendingRelease
+                                ? `Pending Housekeeping Release · ${eb.reference}`
+                                : `Retained Early Check-Out Block · ${eb.reference}`}
+                            </p>
+                            <p className="text-[11px] text-amber-900">
+                              {eb.guestName} departed early ({eb.actualCheckOutDate || eb.checkedOutAt?.slice(0, 10) || '—'}); remaining nights blocked through{' '}
+                              <strong>{eb.checkOutDate}</strong>.
+                            </p>
+                            {(eb.inventoryRetainedReason || eb.earlyCheckOutReason) && (
+                              <p className="text-[10px] text-amber-900/90">
+                                Reason: {eb.inventoryRetainedReason || eb.earlyCheckOutReason}
+                                {eb.inventoryRetainedBy ? ` · Authorized by ${eb.inventoryRetainedBy}` : ''}
+                              </p>
+                            )}
+                          </div>
+                          {permissions.canManageBookings && (
+                            <button
+                              type="button"
+                              disabled={releasingEarlyId === eb.id}
+                              onClick={() => void handleReleaseEarlyCheckoutDates(eb)}
+                              className="px-3 h-8 bg-[#202D29] text-[#FCFAF6] text-[11px] font-medium cursor-pointer disabled:opacity-50"
+                            >
+                              {releasingEarlyId === eb.id ? 'Releasing...' : 'Release Remaining Nights'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 ) : (
                   <div className="p-3 bg-white border border-[#202D29]/10 text-[#525852]">
                     {selectedRoomSnapshot.displayStatus === 'Maintenance'
-                      ? 'Room is currently placed Under Maintenance and blocked from guest check-in.'
+                      ? `Room is currently placed Under Maintenance and blocked from guest check-in.${selectedRoomSnapshot.activeMaintenanceNote ? ` Note: ${selectedRoomSnapshot.activeMaintenanceNote}` : ''}`
                       : 'Vacant today — no Checked-In guest currently occupies this room.'}
                   </div>
                 )}
@@ -3072,6 +3370,12 @@ export function PmsTab({
                   <span className="px-1.5 py-0.5 bg-stone-100 border border-stone-300">
                     Retained Early-CO
                   </span>
+                  <span className="px-1.5 py-0.5 bg-sky-50 border border-sky-300 text-sky-900">
+                    Pending Release
+                  </span>
+                  <span className="px-1.5 py-0.5 bg-emerald-100 border border-emerald-300 text-emerald-950">
+                    Released (Open)
+                  </span>
                 </div>
               </div>
 
@@ -3084,18 +3388,36 @@ export function PmsTab({
                         ? 'bg-[#202D29] text-[#FCFAF6] border-[#202D29]'
                         : cell.state === 'reserved'
                           ? 'bg-amber-50 border-amber-300 text-amber-950'
-                          : cell.state === 'early_retained'
-                            ? 'bg-stone-100 border-stone-300 text-stone-800'
-                            : cell.state === 'maintenance'
-                              ? 'bg-red-50 border-red-200 text-red-900'
-                              : cell.state === 'past_stay'
-                                ? 'bg-[#F6F4EF] border-[#202D29]/15 text-[#6F7D70]'
-                                : 'bg-emerald-50/70 border-emerald-200 text-emerald-950 hover:border-[#202D29]';
+                          : cell.state === 'pending_release'
+                            ? 'bg-sky-50 border-sky-300 text-sky-950'
+                            : cell.state === 'early_retained'
+                              ? 'bg-stone-100 border-stone-300 text-stone-800'
+                              : cell.state === 'released_early_co'
+                                ? 'bg-emerald-100/80 border-emerald-300 text-emerald-950 hover:border-[#202D29]'
+                                : cell.state === 'maintenance'
+                                  ? 'bg-red-50 border-red-200 text-red-900'
+                                  : cell.state === 'past_stay'
+                                    ? 'bg-[#F6F4EF] border-[#202D29]/15 text-[#6F7D70]'
+                                    : 'bg-emerald-50/70 border-emerald-200 text-emerald-950 hover:border-[#202D29]';
+
+                  const stateLabel =
+                    cell.state === 'released_early_co'
+                      ? 'Released'
+                      : cell.state === 'pending_release'
+                        ? 'Pending Rel'
+                        : cell.state === 'early_retained'
+                          ? 'Retained'
+                          : cell.state === 'overdue_conflict'
+                            ? 'Conflict'
+                            : cell.state.replace('_', ' ');
+
+                  const isBookable =
+                    (cell.state === 'free' || cell.state === 'released_early_co') && !cell.isPast;
 
                   const clickable =
                     permissions.canManageBookings &&
                     !permissions.isHousekeepingOnly &&
-                    ((cell.state === 'free' && !cell.isPast) || Boolean(cell.booking));
+                    (isBookable || Boolean(cell.booking));
 
                   return (
                     <button
@@ -3104,11 +3426,7 @@ export function PmsTab({
                       disabled={!clickable}
                       onClick={() => {
                         if (!clickable) return;
-                        if (cell.booking) {
-                          const target = cell.booking;
-                          setSelectedRoom(null);
-                          setFolioBooking(target);
-                        } else if (cell.state === 'free' && !cell.isPast) {
+                        if (isBookable) {
                           const rNo = selectedRoom.roomNumber;
                           setSelectedRoom(null);
                           openNewBookingModal(
@@ -3116,25 +3434,36 @@ export function PmsTab({
                             cell.dateIso,
                             addKolkataDaysIso(1, cell.dateIso, kolkataTickMs)
                           );
+                        } else if (cell.booking) {
+                          const target = cell.booking;
+                          setSelectedRoom(null);
+                          setFolioBooking(target);
                         }
                       }}
                       title={
                         permissions.isHousekeepingOnly
-                          ? `${cell.dateIso} · ${cell.state}`
-                          : cell.booking
-                            ? `${cell.dateIso} · ${cell.booking.guestName} (${cell.booking.reference})`
-                            : `${cell.dateIso} · Available — click to reserve`
+                          ? `${cell.dateIso} · ${stateLabel}`
+                          : isBookable
+                            ? `${cell.dateIso} · ${stateLabel}${cell.booking ? ` (previously ${cell.booking.reference})` : ''} — click to book`
+                            : cell.booking
+                              ? `${cell.dateIso} · ${stateLabel} — ${cell.booking.guestName} (${cell.booking.reference})`
+                              : `${cell.dateIso} · ${stateLabel}`
                       }
-                      className={`min-w-[66px] p-2 border text-left shrink-0 transition-colors ${tone} ${
+                      className={`min-w-[74px] p-2 border text-left shrink-0 transition-colors ${tone} ${
                         cell.isToday ? 'ring-2 ring-[#A88A5C]' : ''
                       } ${clickable ? 'cursor-pointer' : 'cursor-default opacity-85'}`}
                     >
-                      <p className="font-mono text-[10px] font-semibold tabular-nums">
-                        {cell.dateIso.slice(5)}
-                      </p>
-                      <p className="text-[9px] truncate mt-0.5">
-                        {cell.isToday ? 'TODAY' : cell.state.replace('_', ' ')}
-                      </p>
+                      <div className="flex items-center justify-between gap-1">
+                        <p className="font-mono text-[10px] font-semibold tabular-nums">
+                          {cell.dateIso.slice(5)}
+                        </p>
+                        {cell.isToday && (
+                          <span className="text-[8px] px-1 bg-[#A88A5C] text-[#FCFAF6] font-semibold">
+                            TODAY
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[9px] truncate mt-0.5 capitalize">{stateLabel}</p>
                       {!permissions.isHousekeepingOnly && cell.booking && (
                         <p className="font-mono text-[9px] truncate opacity-85 mt-0.5">
                           {cell.booking.reference}
@@ -3145,6 +3474,42 @@ export function PmsTab({
                 })}
               </div>
             </div>
+
+            {/* Inventory Release History (early check-outs) */}
+            {!permissions.isHousekeepingOnly &&
+              selectedRoomSnapshot.releasedHistoryBookings.length > 0 && (
+                <div className="border border-[#202D29]/15 p-4 space-y-2">
+                  <p className="font-semibold text-[#202D29] uppercase tracking-wider text-[11px]">
+                    Inventory Release History ({selectedRoomSnapshot.releasedHistoryBookings.length})
+                  </p>
+                  <div className="space-y-1.5 text-[11px]">
+                    {selectedRoomSnapshot.releasedHistoryBookings.slice(0, 5).map((rb) => (
+                      <div
+                        key={rb.id}
+                        className="p-2 bg-emerald-50/60 border border-emerald-200 flex flex-wrap justify-between gap-2"
+                      >
+                        <div>
+                          <span className="font-mono font-semibold text-emerald-950">
+                            {rb.reference}
+                          </span>{' '}
+                          <span className="text-[#525852]">
+                            · Original {rb.checkInDate} → {rb.checkOutDate} · Actual CO:{' '}
+                            {rb.actualCheckOutDate || rb.checkedOutAt?.slice(0, 10) || '—'}
+                          </span>
+                          {rb.inventoryReleaseReason && (
+                            <p className="text-[10px] text-[#6F7D70]">
+                              {rb.inventoryReleaseReason}
+                            </p>
+                          )}
+                        </div>
+                        <span className="text-[10px] text-emerald-900 font-mono">
+                          Released by {rb.inventoryReleasedBy || rb.checkedOutBy || 'Staff'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
             {/* SECTION C: UPCOMING RESERVATIONS */}
             {!permissions.isHousekeepingOnly && (
@@ -3681,25 +4046,44 @@ export function PmsTab({
                   </button>
                 )}
               </div>
-              <div className="grid grid-cols-5 sm:grid-cols-8 gap-1.5 max-h-44 overflow-y-auto p-2 bg-[#FCFAF6] border border-[#202D29]/15">
+              {bDateRevalidationNotice && (
+                <div className="mb-2 p-2.5 bg-amber-50 border border-amber-300 text-[11px] text-amber-950 flex items-start justify-between gap-2">
+                  <span>{bDateRevalidationNotice}</span>
+                  <button
+                    type="button"
+                    onClick={() => setBDateRevalidationNotice('')}
+                    className="underline shrink-0 cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+              <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-8 gap-1.5 max-h-56 overflow-y-auto p-2 bg-[#FCFAF6] border border-[#202D29]/15">
                 {rooms.map((r) => {
                   const chosen = bRooms.includes(r.roomNumber);
-                  const conflict =
-                    !chosen &&
-                    findRoomConflicts({
-                      rooms: [r],
-                      bookings,
-                      requestedRooms: [r.roomNumber],
-                      checkInDate: bCheckIn,
-                      checkOutDate: bCheckOut,
-                      excludeBookingId: editingBooking?.id,
-                    }).length > 0;
+                  const avail = modalRoomAvailabilityMap.get(r.roomNumber);
+                  const conflict = Boolean(!chosen && avail && !avail.availableForRequestedDates);
+                  const isDirty = r.housekeeping === 'Needs Cleaning';
+                  const tag = conflict
+                    ? avail?.pendingReleaseBlock
+                      ? 'Pending Rel'
+                      : avail?.earlyRetainedBlock
+                        ? 'Retained'
+                        : r.status === 'Maintenance'
+                          ? 'Maint'
+                          : 'Blocked'
+                    : isDirty
+                      ? 'HK Clean'
+                      : avail?.nextReservation
+                        ? `Next ${avail.nextReservation.checkInDate.slice(5)}`
+                        : 'Ready';
 
                   return (
                     <button
                       key={r.roomNumber}
                       type="button"
                       disabled={conflict}
+                      title={`Room ${r.roomNumber} · Floor ${r.floor} · ${r.category} · ${r.housekeeping} · ${avail?.availabilityReason || 'Available'}`}
                       onClick={() =>
                         setBRooms((prev) =>
                           prev.includes(r.roomNumber)
@@ -3707,15 +4091,22 @@ export function PmsTab({
                             : [...prev, r.roomNumber]
                         )
                       }
-                      className={`h-9 font-mono text-xs border cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+                      className={`min-h-[44px] px-1.5 py-1 text-left border cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed ${
                         chosen
                           ? 'bg-[#202D29] text-[#FCFAF6] border-[#202D29]'
                           : conflict
-                            ? 'bg-red-50 border-red-200 text-red-700'
-                            : 'bg-white border-[#202D29]/20 text-[#202D29]'
+                            ? 'bg-red-50 border-red-200 text-red-800'
+                            : isDirty
+                              ? 'bg-amber-50 border-amber-300 text-amber-950'
+                              : 'bg-white border-[#202D29]/20 text-[#202D29]'
                       }`}
                     >
-                      {r.roomNumber}
+                      <span className="block font-mono text-xs font-semibold leading-tight">
+                        {r.roomNumber}
+                      </span>
+                      <span className="block text-[9px] truncate opacity-80 leading-tight mt-0.5">
+                        {tag}
+                      </span>
                     </button>
                   );
                 })}
@@ -3987,22 +4378,98 @@ export function PmsTab({
             )}
 
             {checkOutModalBooking && todayKolkata < checkOutModalBooking.checkOutDate && (
-              <div className="p-3 bg-amber-50 border border-amber-300 space-y-1.5">
+              <div className="p-3 bg-amber-50 border border-amber-300 space-y-2.5">
                 <p className="font-semibold text-amber-950">
-                  Early Check-Out Notice (Scheduled Check-Out: {checkOutModalBooking.checkOutDate})
+                  Early Check-Out Decision (Scheduled Check-Out: {checkOutModalBooking.checkOutDate} · Actual: {todayKolkata} IST)
                 </p>
-                <label className="flex items-start gap-2 cursor-pointer text-amber-950">
-                  <input
-                    type="checkbox"
-                    checked={coReleaseRemainingDates}
-                    onChange={(e) => setCoReleaseRemainingDates(e.target.checked)}
-                    className="mt-0.5"
-                  />
-                  <span>
-                    Release remaining nights ({todayKolkata} → {checkOutModalBooking.checkOutDate})
-                    back into sellable room inventory. Keep unchecked to hold paid/unused nights.
-                  </span>
-                </label>
+
+                <div className="space-y-1.5">
+                  <label className="flex items-start gap-2 p-2 bg-white border border-emerald-300 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="earlyCoPolicy"
+                      checked={coReleaseRemainingDates}
+                      onChange={() => setCoReleaseRemainingDates(true)}
+                      className="mt-0.5 accent-[#202D29]"
+                    />
+                    <span>
+                      <strong className="text-emerald-950">Release Remaining Nights to Inventory (Recommended)</strong>
+                      <span className="block text-[11px] text-[#525852]">
+                        Frees {todayKolkata} → {checkOutModalBooking.checkOutDate} after housekeeping marks the room Clean.
+                      </span>
+                    </span>
+                  </label>
+
+                  {coReleaseRemainingDates && (
+                    <label className="flex items-center gap-2 pl-6 text-[11px] text-[#525852] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={coReleaseImmediately}
+                        onChange={(e) => setCoReleaseImmediately(e.target.checked)}
+                        className="accent-[#202D29]"
+                      />
+                      <span>Release immediately now without waiting for housekeeping Clean</span>
+                    </label>
+                  )}
+
+                  <label className="flex items-start gap-2 p-2 bg-white border border-amber-300 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="earlyCoPolicy"
+                      checked={!coReleaseRemainingDates}
+                      onChange={() => {
+                        setCoReleaseRemainingDates(false);
+                        setCoReleaseImmediately(false);
+                      }}
+                      className="mt-0.5 accent-[#202D29]"
+                    />
+                    <span>
+                      <strong className="text-amber-950">Retain Remaining Nights / Keep Inventory Blocked</strong>
+                      <span className="block text-[11px] text-[#525852]">
+                        Clears guest occupancy today while keeping remaining nights reserved (requires reason).
+                      </span>
+                    </span>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-medium text-amber-950 mb-0.5">
+                      Early Departure Reason
+                    </label>
+                    <input
+                      type="text"
+                      value={coEarlyReason}
+                      onChange={(e) => setCoEarlyReason(e.target.value)}
+                      placeholder="e.g. Travel change, completed work..."
+                      className="w-full h-8 px-2 bg-white border border-amber-300"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-medium text-amber-950 mb-0.5">
+                      {coReleaseRemainingDates ? 'Staff Notes (Optional)' : 'Retention Authorization Reason (Required)'}
+                    </label>
+                    <input
+                      type="text"
+                      value={coReleaseRemainingDates ? coEarlyNotes : coRetainedReason}
+                      onChange={(e) =>
+                        coReleaseRemainingDates
+                          ? setCoEarlyNotes(e.target.value)
+                          : setCoRetainedReason(e.target.value)
+                      }
+                      placeholder={
+                        coReleaseRemainingDates
+                          ? 'Optional handover notes...'
+                          : 'Required: why block remaining nights?'
+                      }
+                      className="w-full h-8 px-2 bg-white border border-amber-300"
+                    />
+                  </div>
+                </div>
+
+                <p className="text-[10px] text-amber-900">
+                  Financial safety: Original contracted dates, room tariff, and payment history are preserved. No automatic refund is triggered.
+                </p>
               </div>
             )}
 
@@ -4684,26 +5151,49 @@ export function PmsTab({
               {(folioBooking.status === 'Reserved' ||
                 folioBooking.status === 'Confirmed' ||
                 folioBooking.status === 'Pending') && (
-                <button
-                  type="button"
-                  disabled={checkInBusy}
-                  onClick={() => void initiateCheckIn(folioBooking)}
-                  className="w-full min-h-[42px] bg-[#202D29] text-[#FCFAF6] font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <LogIn className="w-4 h-4" />
-                  <span>Check In Guest Now</span>
-                </button>
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    disabled={checkInBusy}
+                    onClick={() => void initiateCheckIn(folioBooking)}
+                    className="w-full min-h-[42px] bg-[#202D29] text-[#FCFAF6] font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <LogIn className="w-4 h-4" />
+                    <span>Check In Guest Now</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNoShowBooking(folioBooking);
+                      setNoShowReason('Guest did not arrive by cutoff');
+                    }}
+                    className="w-full min-h-[36px] border border-amber-400 text-amber-950 bg-amber-50 font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>Mark as No-Show &amp; Release Room</span>
+                  </button>
+                </div>
               )}
 
               {folioBooking.status === 'Checked In' && (
-                <button
-                  type="button"
-                  onClick={() => openCheckOutModal(folioBooking)}
-                  className="w-full min-h-[42px] bg-[#A88A5C] text-[#FCFAF6] font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  <span>Settle &amp; Complete Check-Out</span>
-                </button>
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => openMoveRoomModal(folioBooking)}
+                    className="w-full min-h-[38px] border border-[#202D29]/25 text-[#202D29] font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <ArrowLeftRight className="w-4 h-4 text-[#8C7046]" />
+                    <span>Move / Reassign Room</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openCheckOutModal(folioBooking)}
+                    className="w-full min-h-[42px] bg-[#A88A5C] text-[#FCFAF6] font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>Settle &amp; Complete Check-Out</span>
+                  </button>
+                </div>
               )}
 
               {folioBooking.status !== 'Cancelled' && folioBooking.status !== 'Checked Out' && (
@@ -4771,6 +5261,319 @@ export function PmsTab({
                   )}
                 </>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ROOM MOVE / REASSIGNMENT MODAL */}
+      {moveRoomBooking && (
+        <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white border border-[#202D29]/20 max-w-md w-full p-6 space-y-4 text-xs">
+            <div className="flex items-start justify-between pb-2 border-b border-[#202D29]/10">
+              <div>
+                <p className="font-mono text-[#8C7046]">{moveRoomBooking.reference}</p>
+                <h3 className="font-display text-xl text-[#202D29]">Move / Reassign Room</h3>
+                <p className="text-[#6F7D70] mt-0.5">{moveRoomBooking.guestName}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMoveRoomBooking(null)}
+                className="w-8 h-8 border border-[#202D29]/15 inline-flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="block font-medium mb-1">From Current Room</label>
+                <select
+                  value={moveFromRoom}
+                  onChange={(e) => setMoveFromRoom(e.target.value)}
+                  className="w-full h-10 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20 font-mono"
+                >
+                  {moveRoomBooking.roomNumbers.map((rNo) => (
+                    <option key={rNo} value={rNo}>
+                      Room {rNo}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-medium mb-1">To Available Room</label>
+                <select
+                  value={moveToRoom}
+                  onChange={(e) => setMoveToRoom(e.target.value)}
+                  className="w-full h-10 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20 font-mono"
+                >
+                  <option value="">Select destination room...</option>
+                  {rooms
+                    .filter((r) => !moveRoomBooking.roomNumbers.includes(r.roomNumber))
+                    .map((r) => {
+                      const avail = getRoomAvailability({
+                        room: r,
+                        bookings,
+                        checkIn: todayKolkata,
+                        checkOut:
+                          moveRoomBooking.checkOutDate > todayKolkata
+                            ? moveRoomBooking.checkOutDate
+                            : addKolkataDaysIso(1, todayKolkata, kolkataTickMs),
+                        asOf: todayKolkata,
+                        nowMs: kolkataTickMs,
+                        excludeBookingId: moveRoomBooking.id,
+                      });
+                      return (
+                        <option
+                          key={r.roomNumber}
+                          value={r.roomNumber}
+                          disabled={!avail.availableForRequestedDates}
+                        >
+                          Room {r.roomNumber} (F{r.floor} · {r.housekeeping})
+                          {!avail.availableForRequestedDates ? ` — ${avail.availabilityReason}` : ''}
+                        </option>
+                      );
+                    })}
+                </select>
+              </div>
+              <div>
+                <label className="block font-medium mb-1">Move Reason</label>
+                <input
+                  type="text"
+                  value={moveReason}
+                  onChange={(e) => setMoveReason(e.target.value)}
+                  placeholder="e.g. AC issue, guest requested higher floor..."
+                  className="w-full h-10 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20"
+                />
+              </div>
+              <p className="text-[11px] text-[#525852]">
+                Folio, charges, and payment history continue unchanged. Room {moveFromRoom || '—'} will move into <strong>Needs Cleaning</strong>.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#202D29]/10">
+              <button
+                type="button"
+                onClick={() => setMoveRoomBooking(null)}
+                className="px-4 h-9 border border-[#202D29]/20 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!moveToRoom || moveBusy}
+                onClick={() => void confirmMoveRoom()}
+                className="px-4 h-9 bg-[#202D29] text-[#FCFAF6] font-medium disabled:opacity-50 cursor-pointer"
+              >
+                {moveBusy ? 'Moving...' : 'Confirm Room Move'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* NO-SHOW CONFIRMATION MODAL */}
+      {noShowBooking && (
+        <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white border border-[#202D29]/20 max-w-md w-full p-6 space-y-4 text-xs">
+            <div className="flex items-start justify-between pb-2 border-b border-[#202D29]/10">
+              <div>
+                <p className="font-mono text-[#8C7046]">{noShowBooking.reference}</p>
+                <h3 className="font-display text-xl text-[#202D29]">Mark Reservation No-Show</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNoShowBooking(null)}
+                className="w-8 h-8 border border-[#202D29]/15 inline-flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-[#525852]">
+              Marks <strong>{noShowBooking.guestName}</strong> ({noShowBooking.roomNumbers.join(', ') || 'Unassigned'}) as No-Show, releases reserved room locks back to inventory, and preserves the billing record.
+            </p>
+            <input
+              type="text"
+              value={noShowReason}
+              onChange={(e) => setNoShowReason(e.target.value)}
+              placeholder="No-show notes / contact attempt..."
+              className="w-full h-10 px-2.5 bg-[#FCFAF6] border border-[#202D29]/20"
+            />
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#202D29]/10">
+              <button
+                type="button"
+                onClick={() => setNoShowBooking(null)}
+                className="px-4 h-9 border border-[#202D29]/20 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={noShowBusy}
+                onClick={() => void confirmNoShow()}
+                className="px-4 h-9 bg-amber-700 text-white font-medium disabled:opacity-50 cursor-pointer"
+              >
+                {noShowBusy ? 'Processing...' : 'Confirm No-Show'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* INVENTORY RECONCILIATION & BACKFILL MODAL (DRY RUN) */}
+      {reconOpen && (
+        <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white border border-[#202D29]/20 max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4 text-xs">
+            <div className="flex items-start justify-between pb-3 border-b border-[#202D29]/10">
+              <div>
+                <p className="font-mono text-[#8C7046] uppercase tracking-wider text-[10px]">
+                  Owner / Manager Tool · Dry Run First
+                </p>
+                <h3 className="font-display text-2xl text-[#202D29]">
+                  PMS Inventory Reconciliation
+                </h3>
+                <p className="text-[#525852] mt-0.5">
+                  Scans all {rooms.length} rooms and {bookings.length} bookings for stale early-checkout blocks, mismatched statuses, pending releases, or expired holds. No data is modified until you click Apply Selected Fixes.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReconOpen(false)}
+                className="w-8 h-8 border border-[#202D29]/15 inline-flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {reconResult && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-950 font-medium">
+                {reconResult}
+              </div>
+            )}
+
+            {reconItems.length === 0 ? (
+              <div className="p-6 bg-emerald-50/60 border border-emerald-200 text-center space-y-1">
+                <CheckCircle2 className="w-6 h-6 text-emerald-700 mx-auto" />
+                <p className="font-semibold text-emerald-950">All clear — zero inventory discrepancies detected.</p>
+                <p className="text-[#525852]">Room Board, Room Details, Timeline, and Bookings are aligned.</p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-[11px] text-[#525852]">
+                  <span>{reconItems.length} discrepancy item(s) found</span>
+                  <div className="flex gap-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setReconSelectedIds(
+                          reconItems.filter((i) => i.actionType !== 'manual_review').map((i) => i.id)
+                        )
+                      }
+                      className="underline cursor-pointer"
+                    >
+                      Select Fixable
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReconSelectedIds([])}
+                      className="underline cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+                {reconItems.map((item) => {
+                  const checked = reconSelectedIds.includes(item.id);
+                  const disabled = item.actionType === 'manual_review';
+                  return (
+                    <label
+                      key={item.id}
+                      className={`block p-3 border space-y-1 ${
+                        disabled
+                          ? 'bg-red-50/60 border-red-200 cursor-default'
+                          : checked
+                            ? 'bg-amber-50/60 border-amber-300 cursor-pointer'
+                            : 'bg-[#FCFAF6] border-[#202D29]/15 cursor-pointer'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <input
+                          type="checkbox"
+                          disabled={disabled}
+                          checked={checked}
+                          onChange={(e) =>
+                            setReconSelectedIds((prev) =>
+                              e.target.checked
+                                ? [...prev, item.id]
+                                : prev.filter((id) => id !== item.id)
+                            )
+                          }
+                          className="mt-0.5 accent-[#202D29]"
+                        />
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono font-bold text-[#202D29]">
+                              Room {item.roomNumber}
+                            </span>
+                            {item.bookingReference && (
+                              <span className="font-mono text-[#8C7046]">{item.bookingReference}</span>
+                            )}
+                            <span
+                              className={`px-1.5 py-0.5 text-[9px] uppercase font-semibold border ${
+                                item.severity === 'high'
+                                  ? 'bg-red-100 border-red-300 text-red-900'
+                                  : item.severity === 'medium'
+                                    ? 'bg-amber-100 border-amber-300 text-amber-900'
+                                    : 'bg-stone-100 border-stone-300 text-stone-800'
+                              }`}
+                            >
+                              {item.severity}
+                            </span>
+                            {disabled && (
+                              <span className="px-1.5 py-0.5 text-[9px] bg-white border border-red-300 text-red-900">
+                                Manual Review Only
+                              </span>
+                            )}
+                          </div>
+                          <p className="font-medium text-[#202D29]">{item.problem}</p>
+                          <p className="text-[11px] text-[#525852]">{item.conflictingData}</p>
+                          <p className="text-[11px] text-[#202D29]/80">
+                            <strong>Recommended:</strong> {item.recommendedCorrection}
+                          </p>
+                        </div>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex flex-wrap justify-between items-center gap-2 pt-3 border-t border-[#202D29]/10">
+              <button
+                type="button"
+                onClick={openReconciliationDryRun}
+                className="px-3 h-9 border border-[#202D29]/20 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Re-Run Dry Run</span>
+              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReconOpen(false)}
+                  className="px-4 h-9 border border-[#202D29]/20 cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  disabled={reconSelectedIds.length === 0 || reconRunning}
+                  onClick={() => void handleApplyReconciliation()}
+                  className="px-4 h-9 bg-[#202D29] text-[#FCFAF6] font-medium disabled:opacity-50 cursor-pointer"
+                >
+                  {reconRunning
+                    ? 'Applying Fixes...'
+                    : `Apply ${reconSelectedIds.length} Selected Fix(es)`}
+                </button>
+              </div>
             </div>
           </div>
         </div>
