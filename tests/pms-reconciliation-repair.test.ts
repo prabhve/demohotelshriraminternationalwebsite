@@ -451,13 +451,66 @@ test('validateFirestoreRulePayloads accepts a valid PMS-332240 early check-out p
     assignments: [
       {
         ...validPayload.assignments[0],
-        assignedAt: { seconds: 1700000000 },
+        assignedAt: 12345,
       },
     ],
   };
   const issues = validateFirestoreRulePayloads(invalidPayload);
   assert.ok(issues.includes('booking.unexpectedField:extra_key'));
   assert.ok(issues.includes('booking.adults:val=0_out_of_1..200'));
-  assert.ok(issues.some((i) => i.includes('assignedAt:type=timestamp')));
+  assert.ok(issues.some((i) => i.includes('assignedAt:type=number')));
 });
+
+test('validateFirestoreRulePayloads handles legacy bookings, Timestamp objects, and malformed nested payments', () => {
+  const legacyBooking = {
+    reference: 'PMS-100001',
+    bookingKind: 'Room Stay',
+    guestName: 'Legacy Guest',
+    guestPhone: '9876543210',
+    checkInDate: '2026-12-10',
+    status: 'Checked Out',
+    createdBy: 'uid-owner-1',
+    createdAt: '2026-12-10T10:00:00.000Z',
+    updatedAt: { seconds: 1765400000, nanoseconds: 0 },
+    checkedOutAt: { seconds: 1765400000, nanoseconds: 0 },
+    checkedOutBy: 'prabhve5@gmail.com',
+    payments: [],
+  };
+  assert.deepEqual(validateFirestoreRulePayloads({ bookingMerged: legacyBooking }), []);
+
+  const badPaymentPayload = {
+    bookingMerged: {
+      ...legacyBooking,
+      payments: [{ id: 'p1', amount: -50, method: 'Crypto', badField: true }],
+    },
+  };
+  const issues = validateFirestoreRulePayloads(badPaymentPayload);
+  assert.ok(issues.some((i) => i.includes('payments[0].amount')));
+  assert.ok(issues.some((i) => i.includes('payments[0].method')));
+  assert.ok(issues.some((i) => i.includes('payments[0].badField:extra_key')));
+
+  const validEarlyWithTimestamp = {
+    bookingMerged: {
+      ...legacyBooking,
+      earlyCheckOut: true,
+      earlyCheckOutReleasedRemaining: true,
+      earlyCheckOutPendingRelease: false,
+      earlyCheckOutDecisionAt: { seconds: 1765400000, nanoseconds: 0 },
+      inventoryReleasedAt: '2026-12-19T08:00:00.000Z',
+      payments: [
+        {
+          id: 'pay-1',
+          amount: 11000,
+          method: 'UPI',
+          kind: 'Payment',
+          note: 'Final settlement',
+          recordedBy: 'prabhve5@gmail.com',
+          recordedAt: '2026-12-19T08:00:00.000Z',
+        },
+      ],
+    },
+  };
+  assert.deepEqual(validateFirestoreRulePayloads(validEarlyWithTimestamp), []);
+});
+
 

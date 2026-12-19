@@ -17,7 +17,14 @@ import {
   type QueryDocumentSnapshot,
   type QuerySnapshot,
 } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  auth,
+  db,
+  firebaseProjectId,
+  firestoreDatabaseId,
+  handleFirestoreError,
+  OperationType,
+} from '../lib/firebase';
 import {
   ADMIN_AUTHORIZED_EMAIL,
   type PmsBookingRecord,
@@ -3615,6 +3622,58 @@ function checkKeys(
   }
 }
 
+function isTimestampOrIsoVal(val: unknown): boolean {
+  if (typeof val === 'string') return val.length <= 40;
+  if (val !== null && typeof val === 'object') {
+    const obj = val as Record<string, unknown>;
+    return (
+      typeof obj.toDate === 'function' ||
+      typeof obj.seconds === 'number' ||
+      typeof obj._methodName === 'string'
+    );
+  }
+  return false;
+}
+
+function checkTimestampOrIso(
+  issues: string[],
+  prefix: string,
+  data: Record<string, unknown>,
+  key: string,
+  required: boolean
+): void {
+  if (!(key in data)) {
+    if (required) issues.push(`${prefix}.${key}:missing`);
+    return;
+  }
+  if (!isTimestampOrIsoVal(data[key])) {
+    issues.push(`${prefix}.${key}:type=${describeFieldType(data[key])}`);
+  }
+}
+
+const ALLOWED_PAYMENT_ENTRY_KEYS = new Set([
+  'id', 'amount', 'method', 'kind', 'note', 'recordedBy', 'recordedAt',
+]);
+
+function checkPaymentEntry(
+  issues: string[],
+  prefix: string,
+  entry: unknown
+): void {
+  if (!isMapObject(entry)) {
+    issues.push(`${prefix}.payments[0]:type=${describeFieldType(entry)}`);
+    return;
+  }
+  checkKeys(issues, `${prefix}.payments[0]`, entry, ['id', 'amount', 'method'], ALLOWED_PAYMENT_ENTRY_KEYS);
+  checkStr(issues, `${prefix}.payments[0]`, entry, 'id', true, 1, 128);
+  checkNum(issues, `${prefix}.payments[0]`, entry, 'amount', true, 0, 10000000);
+  checkEnum(issues, `${prefix}.payments[0]`, entry, 'method', true, ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Advance']);
+  checkEnum(issues, `${prefix}.payments[0]`, entry, 'kind', false, ['Payment', 'Refund']);
+  checkStr(issues, `${prefix}.payments[0]`, entry, 'note', false, 0, 300);
+  checkStr(issues, `${prefix}.payments[0]`, entry, 'recordedBy', false, 0, 180);
+  checkTimestampOrIso(issues, `${prefix}.payments[0]`, entry, 'recordedAt', false);
+}
+
 const ALLOWED_ROOM_KEYS = new Set([
   'roomNumber', 'floor', 'category', 'status', 'housekeeping',
   'tariff', 'currentGuestName', 'currentBookingId',
@@ -3665,6 +3724,14 @@ export function validateFirestoreRulePayloads(writes: CapturedPmsRuleWrites): st
     checkStr(issues, p, d, 'id', false, 0, 128);
     checkStr(issues, p, d, 'guestEmail', false, 0, 180);
     checkStr(issues, p, d, 'checkOutDate', false, 0, 20);
+    checkTimestampOrIso(issues, p, d, 'checkedInAt', false);
+    checkStr(issues, p, d, 'checkedInBy', false, 0, 180);
+    checkTimestampOrIso(issues, p, d, 'checkedOutAt', false);
+    checkStr(issues, p, d, 'checkedOutBy', false, 0, 180);
+    checkTimestampOrIso(issues, p, d, 'cancelledAt', false);
+    checkStr(issues, p, d, 'cancelledBy', false, 0, 180);
+    checkTimestampOrIso(issues, p, d, 'createdAt', false);
+    checkTimestampOrIso(issues, p, d, 'updatedAt', false);
     checkBool(issues, p, d, 'earlyCheckOut', false);
     checkBool(issues, p, d, 'earlyCheckOutReleasedRemaining', false);
     checkBool(issues, p, d, 'earlyCheckOutPendingRelease', false);
@@ -3672,21 +3739,24 @@ export function validateFirestoreRulePayloads(writes: CapturedPmsRuleWrites): st
     checkStr(issues, p, d, 'earlyCheckOutReason', false, 0, 160);
     checkStr(issues, p, d, 'earlyCheckOutNotes', false, 0, 400);
     checkStr(issues, p, d, 'earlyCheckOutDecisionBy', false, 0, 180);
-    checkStr(issues, p, d, 'earlyCheckOutDecisionAt', false, 0, 40);
-    checkStr(issues, p, d, 'inventoryReleasedAt', false, 0, 40);
+    checkTimestampOrIso(issues, p, d, 'earlyCheckOutDecisionAt', false);
+    checkTimestampOrIso(issues, p, d, 'inventoryReleasedAt', false);
     checkStr(issues, p, d, 'inventoryReleasedBy', false, 0, 180);
     checkStr(issues, p, d, 'inventoryReleaseReason', false, 0, 300);
-    checkStr(issues, p, d, 'inventoryRetainedAt', false, 0, 40);
+    checkTimestampOrIso(issues, p, d, 'inventoryRetainedAt', false);
     checkStr(issues, p, d, 'inventoryRetainedBy', false, 0, 180);
     checkStr(issues, p, d, 'inventoryRetainedReason', false, 0, 300);
     checkStr(issues, p, d, 'extendedFromCheckOutDate', false, 0, 20);
     checkList(issues, p, d, 'extensionHistory', false, 30, 'map');
     checkList(issues, p, d, 'roomMoveHistory', false, 30, 'map');
-    checkStr(issues, p, d, 'noShowAt', false, 0, 40);
+    checkTimestampOrIso(issues, p, d, 'noShowAt', false);
     checkStr(issues, p, d, 'noShowBy', false, 0, 180);
     checkStr(issues, p, d, 'noShowReason', false, 0, 300);
     checkList(issues, p, d, 'roomNumbers', false, 40, 'string');
     checkList(issues, p, d, 'payments', false, 50, 'map');
+    if (Array.isArray(d.payments) && d.payments.length > 0) {
+      checkPaymentEntry(issues, p, d.payments[0]);
+    }
     checkList(issues, p, d, 'extraCharges', false, 50, 'map');
     checkNum(issues, p, d, 'adults', false, 1, 200);
     checkNum(issues, p, d, 'children', false, 0, 200);
@@ -3800,11 +3870,38 @@ export function validateFirestoreRulePayloads(writes: CapturedPmsRuleWrites): st
     checkEnum(issues, p, a, 'status', true, ['Reserved', 'Checked In', 'Checked Out', 'Released']);
     checkStr(issues, p, a, 'updatedBy', true, 0, 128);
     checkNum(issues, p, a, 'nightlyRate', false, 0, 100000);
-    checkStr(issues, p, a, 'assignedAt', false, 0, 40);
-    checkStr(issues, p, a, 'releasedAt', false, 0, 40);
+    checkTimestampOrIso(issues, p, a, 'assignedAt', false);
+    checkTimestampOrIso(issues, p, a, 'releasedAt', false);
+    checkTimestampOrIso(issues, p, a, 'updatedAt', false);
   }
 
   return issues;
+}
+
+async function probeExactNoOpUpdate(
+  collectionName: string,
+  docId: string,
+  preferredFields: Array<{ key: string; matchVal?: unknown }>
+): Promise<string> {
+  try {
+    const ref = doc(db, collectionName, docId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return 'missing';
+    const raw = snap.data() as Record<string, unknown>;
+    for (const f of preferredFields) {
+      if (raw[f.key] !== undefined && (f.matchVal === undefined || raw[f.key] === f.matchVal)) {
+        try {
+          await updateDoc(ref, { [f.key]: raw[f.key] });
+          return 'OK';
+        } catch {
+          return 'DENIED';
+        }
+      }
+    }
+    return 'skipped';
+  } catch {
+    return 'readDenied';
+  }
 }
 
 async function diagnoseEarlyCheckoutPermissionDenied(params: {
@@ -3820,28 +3917,54 @@ async function diagnoseEarlyCheckoutPermissionDenied(params: {
   const details: string[] = [
     `op=${action}`,
     `stage=${stage}`,
+    `project=${firebaseProjectId}`,
+    `db=${firestoreDatabaseId}`,
     `idValid=${idValid}`,
+    `uid=${session.uid ? session.uid.slice(0, 12) + '...' : 'none'}`,
     `email=${session.email || 'none'}`,
     `primaryOwner=${session.email.toLowerCase() === ADMIN_AUTHORIZED_EMAIL.toLowerCase()}`,
     `role=${session.role}`,
     `rooms=${booking.roomNumbers?.length || 0}`,
   ];
 
-  // 1) Pure local mirror check against all 7 firestore.rules validators (zero network writes)
+  // Safe Auth token claims inspection (never logs the raw token string)
+  const currentUser = auth.currentUser;
+  let firebaseAuthState = 'missing';
+  if (currentUser) {
+    try {
+      const tokenResult = await currentUser.getIdTokenResult(false);
+      const claimEmailVerified = tokenResult.claims?.email_verified === true;
+      firebaseAuthState = claimEmailVerified ? 'VERIFIED' : 'UNVERIFIED_CLAIM';
+      details.push(
+        `authState=${firebaseAuthState}`,
+        `provider=${tokenResult.signInProvider || 'unknown'}`,
+        `tokenExp=${tokenResult.expirationTime || 'unknown'}`
+      );
+    } catch {
+      firebaseAuthState = 'TOKEN_CHECK_FAILED';
+      details.push(`authState=${firebaseAuthState}`);
+    }
+  } else {
+    details.push('authState=NO_USER');
+  }
+
+  // 1) Pure local mirror check against hardened firestore.rules (NOT live deployed rules)
   let ruleViolations: string[] = [];
   if (capturedWrites) {
     ruleViolations = validateFirestoreRulePayloads(capturedWrites);
     details.push(
-      ruleViolations.length > 0
-        ? `ruleViolations=[${ruleViolations.slice(0, 6).join('; ')}]`
-        : 'ruleViolations=none'
+      `localRulesMirror=${ruleViolations.length === 0 ? 'PASS' : 'FAIL'}`,
+      'deployedRulesVerified=false'
     );
+    if (ruleViolations.length > 0) {
+      details.push(`ruleViolations=[${ruleViolations.slice(0, 6).join('; ')}]`);
+    }
     if (capturedWrites.bookingPatch) {
       details.push(`patchKeys=[${Object.keys(capturedWrites.bookingPatch).join(',')}]`);
     }
   }
 
-  // 2) Read-only structural & no-op write probes (strictly writes back exact existing values, zero state change)
+  // 2) Non-destructive exact-value no-op probes (writes back exact existing values, zero state change)
   if (!session.email || session.email.toLowerCase() !== ADMIN_AUTHORIZED_EMAIL.toLowerCase()) {
     try {
       const adminSnap = await getDoc(doc(db, 'admins', session.uid));
@@ -3864,12 +3987,6 @@ async function diagnoseEarlyCheckoutPermissionDenied(params: {
       details.push('bookingDoc=missing');
     } else {
       const raw = liveSnap.data() as Record<string, unknown>;
-      if (!capturedWrites?.bookingMerged) {
-        const missingReq = REQUIRED_BOOKING_RULE_KEYS.filter((k) => !(k in raw));
-        const extraKeys = Object.keys(raw).filter((k) => !ALLOWED_BOOKING_RULE_KEYS.has(k));
-        if (missingReq.length > 0) details.push(`missingReqKeys=[${missingReq.join(',')}]`);
-        if (extraKeys.length > 0) details.push(`extraKeys=[${extraKeys.join(',')}]`);
-      }
       details.push(
         `status=${String(raw.status)}`,
         `earlyCheckOut=${describeFieldType(raw.earlyCheckOut)}:${String(raw.earlyCheckOut)}`,
@@ -3890,51 +4007,77 @@ async function diagnoseEarlyCheckoutPermissionDenied(params: {
     details.push('bookingRead=denied');
   }
 
-  // Exact-value no-op probes for first room & first assignment doc belonging to this booking
-  const firstRoomNo = booking.roomNumbers?.[0];
-  if (firstRoomNo) {
-    try {
-      const roomRef = doc(db, 'pms_rooms', `room-${firstRoomNo}`);
-      const roomSnap = await getDoc(roomRef);
-      if (roomSnap.exists()) {
-        const roomRaw = roomSnap.data() as Record<string, unknown>;
-        if (roomRaw.updatedBy === session.uid) {
-          try {
-            await updateDoc(roomRef, { updatedBy: roomRaw.updatedBy });
-            details.push('roomNoOp=OK');
-          } catch {
-            details.push('roomNoOp=DENIED');
-          }
-        }
-      }
-    } catch {
-      details.push('roomProbe=readDenied');
+  // Probe ALL affected rooms, housekeeping, folio, hold, assignments, and locks
+  const deniedTargets: string[] = [];
+  const roomList = (booking.roomNumbers || []).slice(0, 10);
+  if (roomList.length > 0) {
+    const roomStatuses = await Promise.all(
+      roomList.map(async (roomNo) => {
+        const res = await probeExactNoOpUpdate('pms_rooms', `room-${roomNo}`, [
+          { key: 'updatedBy', matchVal: session.uid },
+          { key: 'roomNumber' },
+        ]);
+        if (res === 'DENIED') deniedTargets.push(`pms_rooms/room-${roomNo}`);
+        return `${roomNo}:${res}`;
+      })
+    );
+    details.push(`roomProbes=[${roomStatuses.join(',')}]`);
+
+    if (action === 'checkout') {
+      const hkStatuses = await Promise.all(
+        roomList.map(async (roomNo) => {
+          const res = await probeExactNoOpUpdate('pms_housekeeping', `hk-room-${roomNo}`, [
+            { key: 'updatedBy', matchVal: session.uid },
+            { key: 'roomNumber' },
+          ]);
+          if (res === 'DENIED') deniedTargets.push(`pms_housekeeping/hk-room-${roomNo}`);
+          return `${roomNo}:${res}`;
+        })
+      );
+      details.push(`hkProbes=[${hkStatuses.join(',')}]`);
     }
   }
 
-  const firstLock = capturedWrites?.assignments?.find((a) => String(a.id || '').startsWith('lock-'));
-  if (firstLock && typeof firstLock.id === 'string') {
-    try {
-      const lockRef = doc(db, 'pms_room_assignments', firstLock.id);
-      const lockSnap = await getDoc(lockRef);
-      if (!lockSnap.exists()) {
-        details.push('firstLockExists=false');
-      } else {
-        const lockRaw = lockSnap.data() as Record<string, unknown>;
-        details.push(`firstLockExists=true/status=${String(lockRaw.status)}`);
-        if (lockRaw.bookingId === booking.id && lockRaw.updatedBy === session.uid) {
-          try {
-            await updateDoc(lockRef, { updatedBy: lockRaw.updatedBy });
-            details.push('lockNoOp=OK');
-          } catch {
-            details.push('lockNoOp=DENIED');
-          }
-        }
-      }
-    } catch {
-      details.push('lockProbe=readDenied');
-    }
+  if (capturedWrites?.folios?.[0]?.id) {
+    const folioId = String(capturedWrites.folios[0].id);
+    const res = await probeExactNoOpUpdate('pms_folios', folioId, [
+      { key: 'updatedBy', matchVal: session.uid },
+      { key: 'bookingId', matchVal: booking.id },
+    ]);
+    if (res === 'DENIED') deniedTargets.push(`pms_folios/${folioId}`);
+    details.push(`folioNoOp=${res}`);
   }
+
+  if (capturedWrites?.holds?.[0]?.id) {
+    const holdId = String(capturedWrites.holds[0].id);
+    const res = await probeExactNoOpUpdate('pms_reservation_holds', holdId, [
+      { key: 'updatedBy', matchVal: session.uid },
+      { key: 'bookingId', matchVal: booking.id },
+    ]);
+    if (res === 'DENIED') deniedTargets.push(`pms_reservation_holds/${holdId}`);
+    details.push(`holdNoOp=${res}`);
+  }
+
+  if (capturedWrites?.assignments && capturedWrites.assignments.length > 0) {
+    const sampleAsg = capturedWrites.assignments.slice(0, 10);
+    const asgResults = await Promise.all(
+      sampleAsg.map(async (a) => {
+        const docId = String(a.id || '');
+        const res = await probeExactNoOpUpdate('pms_room_assignments', docId, [
+          { key: 'updatedBy', matchVal: session.uid },
+          { key: 'bookingId', matchVal: booking.id },
+        ]);
+        if (res === 'DENIED') deniedTargets.push(`pms_room_assignments/${docId}`);
+        return `${docId.slice(0, 16)}:${res}`;
+      })
+    );
+    details.push(`asgProbes=[${asgResults.join(',')}]`);
+  }
+
+  if (deniedTargets.length > 0) {
+    details.push(`deniedTargets=[${deniedTargets.join(',')}]`);
+  }
+  details.push('liveWrite=DENIED');
 
   const rawMsg = rawError instanceof Error ? rawError.message : String(rawError ?? '');
   const summary = details.join(', ');
@@ -3944,12 +4087,15 @@ async function diagnoseEarlyCheckoutPermissionDenied(params: {
     return `Firestore denied write permission because booking ID "${booking.id}" does not match allowed ID characters [a-zA-Z0-9_-]. (${summary})`;
   }
   if (ruleViolations.length > 0) {
-    return `Firestore rejected this PMS write because field(s) failed security-rule validation: ${ruleViolations.slice(0, 6).join(', ')}. [Diag: ${summary}]`;
+    return `Local security-rule mirror found field violation(s): ${ruleViolations.slice(0, 6).join(', ')}. [Diag: ${summary}]`;
+  }
+  if (deniedTargets.length > 0) {
+    return `Firestore denied no-op write on target document(s): ${deniedTargets.join(', ')}. [Diag: ${summary}]`;
   }
   if (bookingNoOp === 'OK') {
-    return `Base booking updates are allowed, and all local rule checks passed — live deployed Firestore security rules likely do not include the new early check-out fields or target collection rule. [Diag: ${summary}]`;
+    return `Firebase Auth (${firebaseAuthState}) and base document no-op probes succeeded, and local rules mirror passed (deployed rules not remotely verified) — live deployed rules on ${firestoreDatabaseId} are rejecting the new checkout/early-release fields or a newly written payment/assignment doc. [Diag: ${summary}]`;
   }
-  return `Firestore denied write permission. Verify you are signed in with the verified Google Owner/Manager account and that deployed security rules match this action. [Diag: ${summary}]`;
+  return `Firestore denied write permission. Verify live deployed security rules on ${firestoreDatabaseId} match this checkout workflow. [Diag: ${summary}]`;
 }
 
 export async function releaseEarlyCheckoutRemainingDatesTransaction(options: {

@@ -10,6 +10,23 @@ service cloud.firestore {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isTimestampOrIso(val) {
+      return val is timestamp || (val is string && val.size() <= 40);
+    }
+
+    function isValidPaymentEntry(entry) {
+      return entry is map &&
+        entry.keys().hasAll(['id', 'amount', 'method']) &&
+        entry.keys().hasOnly(['id', 'amount', 'method', 'kind', 'note', 'recordedBy', 'recordedAt']) &&
+        entry.id is string && entry.id.size() >= 1 && entry.id.size() <= 128 &&
+        entry.amount is number && entry.amount >= 0 && entry.amount <= 10000000 &&
+        entry.method in ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Advance'] &&
+        (!entry.keys().hasAny(['kind']) || entry.kind in ['Payment', 'Refund']) &&
+        (!entry.keys().hasAny(['note']) || (entry.note is string && entry.note.size() <= 300)) &&
+        (!entry.keys().hasAny(['recordedBy']) || (entry.recordedBy is string && entry.recordedBy.size() <= 180)) &&
+        (!entry.keys().hasAny(['recordedAt']) || isTimestampOrIso(entry.recordedAt));
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -220,7 +237,8 @@ service cloud.firestore {
         (!data.keys().hasAny(['currentBookingId']) || (data.currentBookingId is string && data.currentBookingId.size() <= 128)) &&
         (!data.keys().hasAny(['holdUntilDate']) || (data.holdUntilDate is string && data.holdUntilDate.size() <= 20)) &&
         (!data.keys().hasAny(['holdUntilTime']) || (data.holdUntilTime is string && data.holdUntilTime.size() <= 20)) &&
-        (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 300));
+        (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 300)) &&
+        (!data.keys().hasAny(['updatedAt']) || isTimestampOrIso(data.updatedAt));
     }
 
     function isValidPmsBooking(data) {
@@ -252,6 +270,14 @@ service cloud.firestore {
         (!data.keys().hasAny(['id']) || (data.id is string && data.id.size() <= 128)) &&
         (!data.keys().hasAny(['guestEmail']) || (data.guestEmail is string && data.guestEmail.size() <= 180)) &&
         (!data.keys().hasAny(['checkOutDate']) || (data.checkOutDate is string && data.checkOutDate.size() <= 20)) &&
+        (!data.keys().hasAny(['checkedInAt']) || isTimestampOrIso(data.checkedInAt)) &&
+        (!data.keys().hasAny(['checkedInBy']) || (data.checkedInBy is string && data.checkedInBy.size() <= 180)) &&
+        (!data.keys().hasAny(['checkedOutAt']) || isTimestampOrIso(data.checkedOutAt)) &&
+        (!data.keys().hasAny(['checkedOutBy']) || (data.checkedOutBy is string && data.checkedOutBy.size() <= 180)) &&
+        (!data.keys().hasAny(['cancelledAt']) || isTimestampOrIso(data.cancelledAt)) &&
+        (!data.keys().hasAny(['cancelledBy']) || (data.cancelledBy is string && data.cancelledBy.size() <= 180)) &&
+        (!data.keys().hasAny(['createdAt']) || isTimestampOrIso(data.createdAt)) &&
+        (!data.keys().hasAny(['updatedAt']) || isTimestampOrIso(data.updatedAt)) &&
         (!data.keys().hasAny(['earlyCheckOut']) || data.earlyCheckOut is bool) &&
         (!data.keys().hasAny(['earlyCheckOutReleasedRemaining']) || data.earlyCheckOutReleasedRemaining is bool) &&
         (!data.keys().hasAny(['earlyCheckOutPendingRelease']) || data.earlyCheckOutPendingRelease is bool) &&
@@ -259,21 +285,21 @@ service cloud.firestore {
         (!data.keys().hasAny(['earlyCheckOutReason']) || (data.earlyCheckOutReason is string && data.earlyCheckOutReason.size() <= 160)) &&
         (!data.keys().hasAny(['earlyCheckOutNotes']) || (data.earlyCheckOutNotes is string && data.earlyCheckOutNotes.size() <= 400)) &&
         (!data.keys().hasAny(['earlyCheckOutDecisionBy']) || (data.earlyCheckOutDecisionBy is string && data.earlyCheckOutDecisionBy.size() <= 180)) &&
-        (!data.keys().hasAny(['earlyCheckOutDecisionAt']) || (data.earlyCheckOutDecisionAt is string && data.earlyCheckOutDecisionAt.size() <= 40)) &&
-        (!data.keys().hasAny(['inventoryReleasedAt']) || (data.inventoryReleasedAt is string && data.inventoryReleasedAt.size() <= 40)) &&
+        (!data.keys().hasAny(['earlyCheckOutDecisionAt']) || isTimestampOrIso(data.earlyCheckOutDecisionAt)) &&
+        (!data.keys().hasAny(['inventoryReleasedAt']) || isTimestampOrIso(data.inventoryReleasedAt)) &&
         (!data.keys().hasAny(['inventoryReleasedBy']) || (data.inventoryReleasedBy is string && data.inventoryReleasedBy.size() <= 180)) &&
         (!data.keys().hasAny(['inventoryReleaseReason']) || (data.inventoryReleaseReason is string && data.inventoryReleaseReason.size() <= 300)) &&
-        (!data.keys().hasAny(['inventoryRetainedAt']) || (data.inventoryRetainedAt is string && data.inventoryRetainedAt.size() <= 40)) &&
+        (!data.keys().hasAny(['inventoryRetainedAt']) || isTimestampOrIso(data.inventoryRetainedAt)) &&
         (!data.keys().hasAny(['inventoryRetainedBy']) || (data.inventoryRetainedBy is string && data.inventoryRetainedBy.size() <= 180)) &&
         (!data.keys().hasAny(['inventoryRetainedReason']) || (data.inventoryRetainedReason is string && data.inventoryRetainedReason.size() <= 300)) &&
         (!data.keys().hasAny(['extendedFromCheckOutDate']) || (data.extendedFromCheckOutDate is string && data.extendedFromCheckOutDate.size() <= 20)) &&
         (!data.keys().hasAny(['extensionHistory']) || (data.extensionHistory is list && data.extensionHistory.size() <= 30 && (data.extensionHistory.size() == 0 || data.extensionHistory[0] is map))) &&
         (!data.keys().hasAny(['roomMoveHistory']) || (data.roomMoveHistory is list && data.roomMoveHistory.size() <= 30 && (data.roomMoveHistory.size() == 0 || data.roomMoveHistory[0] is map))) &&
-        (!data.keys().hasAny(['noShowAt']) || (data.noShowAt is string && data.noShowAt.size() <= 40)) &&
+        (!data.keys().hasAny(['noShowAt']) || isTimestampOrIso(data.noShowAt)) &&
         (!data.keys().hasAny(['noShowBy']) || (data.noShowBy is string && data.noShowBy.size() <= 180)) &&
         (!data.keys().hasAny(['noShowReason']) || (data.noShowReason is string && data.noShowReason.size() <= 300)) &&
         (!data.keys().hasAny(['roomNumbers']) || (data.roomNumbers is list && data.roomNumbers.size() <= 40 && (data.roomNumbers.size() == 0 || data.roomNumbers[0] is string))) &&
-        (!data.keys().hasAny(['payments']) || (data.payments is list && data.payments.size() <= 50 && (data.payments.size() == 0 || data.payments[0] is map))) &&
+        (!data.keys().hasAny(['payments']) || (data.payments is list && data.payments.size() <= 50 && (data.payments.size() == 0 || isValidPaymentEntry(data.payments[0])))) &&
         (!data.keys().hasAny(['extraCharges']) || (data.extraCharges is list && data.extraCharges.size() <= 50 && (data.extraCharges.size() == 0 || data.extraCharges[0] is map))) &&
         (!data.keys().hasAny(['adults']) || (data.adults is number && data.adults >= 1 && data.adults <= 200)) &&
         (!data.keys().hasAny(['children']) || (data.children is number && data.children >= 0 && data.children <= 200)) &&
@@ -308,14 +334,14 @@ service cloud.firestore {
         (!affected.hasAny(['earlyCheckOutReleasedRemaining']) || data.earlyCheckOutReleasedRemaining is bool) &&
         (!affected.hasAny(['earlyCheckOutPendingRelease']) || data.earlyCheckOutPendingRelease is bool) &&
         (!affected.hasAny(['earlyCheckOutDecisionBy']) || (data.earlyCheckOutDecisionBy is string && data.earlyCheckOutDecisionBy.size() <= 180)) &&
-        (!affected.hasAny(['earlyCheckOutDecisionAt']) || data.earlyCheckOutDecisionAt is timestamp || (data.earlyCheckOutDecisionAt is string && data.earlyCheckOutDecisionAt.size() <= 40)) &&
-        (!affected.hasAny(['inventoryReleasedAt']) || data.inventoryReleasedAt is timestamp || (data.inventoryReleasedAt is string && data.inventoryReleasedAt.size() <= 40)) &&
+        (!affected.hasAny(['earlyCheckOutDecisionAt']) || isTimestampOrIso(data.earlyCheckOutDecisionAt)) &&
+        (!affected.hasAny(['inventoryReleasedAt']) || isTimestampOrIso(data.inventoryReleasedAt)) &&
         (!affected.hasAny(['inventoryReleasedBy']) || (data.inventoryReleasedBy is string && data.inventoryReleasedBy.size() <= 180)) &&
         (!affected.hasAny(['inventoryReleaseReason']) || (data.inventoryReleaseReason is string && data.inventoryReleaseReason.size() <= 300)) &&
-        (!affected.hasAny(['inventoryRetainedAt']) || data.inventoryRetainedAt is timestamp || (data.inventoryRetainedAt is string && data.inventoryRetainedAt.size() <= 40)) &&
+        (!affected.hasAny(['inventoryRetainedAt']) || isTimestampOrIso(data.inventoryRetainedAt)) &&
         (!affected.hasAny(['inventoryRetainedBy']) || (data.inventoryRetainedBy is string && data.inventoryRetainedBy.size() <= 180)) &&
         (!affected.hasAny(['inventoryRetainedReason']) || (data.inventoryRetainedReason is string && data.inventoryRetainedReason.size() <= 300)) &&
-        (!affected.hasAny(['updatedAt']) || data.updatedAt is timestamp || (data.updatedAt is string && data.updatedAt.size() <= 40));
+        (!affected.hasAny(['updatedAt']) || isTimestampOrIso(data.updatedAt));
     }
 
     function isValidEnquiryCreate(data) {
@@ -502,8 +528,9 @@ service cloud.firestore {
         data.status in ['Reserved', 'Checked In', 'Checked Out', 'Released'] &&
         data.updatedBy is string && data.updatedBy.size() <= 128 &&
         (!data.keys().hasAny(['nightlyRate']) || (data.nightlyRate is number && data.nightlyRate >= 0 && data.nightlyRate <= 100000)) &&
-        (!data.keys().hasAny(['assignedAt']) || (data.assignedAt is string && data.assignedAt.size() <= 40)) &&
-        (!data.keys().hasAny(['releasedAt']) || (data.releasedAt is string && data.releasedAt.size() <= 40));
+        (!data.keys().hasAny(['assignedAt']) || isTimestampOrIso(data.assignedAt)) &&
+        (!data.keys().hasAny(['releasedAt']) || isTimestampOrIso(data.releasedAt)) &&
+        (!data.keys().hasAny(['updatedAt']) || isTimestampOrIso(data.updatedAt));
     }
 
     function isValidPmsGuestFolio(data) {
@@ -521,7 +548,9 @@ service cloud.firestore {
         data.updatedBy is string && data.updatedBy.size() <= 128 &&
         (!data.keys().hasAny(['guestPhone']) || (data.guestPhone is string && data.guestPhone.size() <= 30)) &&
         (!data.keys().hasAny(['roomNumbers']) || (data.roomNumbers is list && data.roomNumbers.size() <= 40 && (data.roomNumbers.size() == 0 || data.roomNumbers[0] is string))) &&
-        (!data.keys().hasAny(['extraCharges']) || (data.extraCharges is list && data.extraCharges.size() <= 50 && (data.extraCharges.size() == 0 || data.extraCharges[0] is map)));
+        (!data.keys().hasAny(['extraCharges']) || (data.extraCharges is list && data.extraCharges.size() <= 50 && (data.extraCharges.size() == 0 || data.extraCharges[0] is map))) &&
+        (!data.keys().hasAny(['createdAt']) || isTimestampOrIso(data.createdAt)) &&
+        (!data.keys().hasAny(['updatedAt']) || isTimestampOrIso(data.updatedAt));
     }
 
     function isValidPmsPaymentRecord(data) {
@@ -536,7 +565,7 @@ service cloud.firestore {
         data.method in ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Advance'] &&
         data.status in ['Recorded', 'Refunded', 'Void'] &&
         data.recordedBy is string && data.recordedBy.size() <= 180 &&
-        data.recordedAt is string && data.recordedAt.size() <= 40 &&
+        isTimestampOrIso(data.recordedAt) &&
         data.createdByUid is string && data.createdByUid.size() <= 128 &&
         (!data.keys().hasAny(['note']) || (data.note is string && data.note.size() <= 300));
     }
@@ -555,7 +584,8 @@ service cloud.firestore {
         (!data.keys().hasAny(['guestPhone']) || (data.guestPhone is string && data.guestPhone.size() <= 30)) &&
         (!data.keys().hasAny(['holdUntilDate']) || (data.holdUntilDate is string && data.holdUntilDate.size() <= 20)) &&
         (!data.keys().hasAny(['holdUntilTime']) || (data.holdUntilTime is string && data.holdUntilTime.size() <= 20)) &&
-        (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 300));
+        (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 300)) &&
+        (!data.keys().hasAny(['updatedAt']) || isTimestampOrIso(data.updatedAt));
     }
 
     function isValidPmsHousekeeping(data) {
@@ -568,8 +598,9 @@ service cloud.firestore {
         data.housekeepingStatus in ['Clean', 'Inspecting', 'Needs Cleaning'] &&
         data.updatedBy is string && data.updatedBy.size() <= 128 &&
         (!data.keys().hasAny(['assignedStaff']) || (data.assignedStaff is string && data.assignedStaff.size() <= 120)) &&
-        (!data.keys().hasAny(['lastCleanedAt']) || (data.lastCleanedAt is string && data.lastCleanedAt.size() <= 40)) &&
-        (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 300));
+        (!data.keys().hasAny(['lastCleanedAt']) || isTimestampOrIso(data.lastCleanedAt)) &&
+        (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 300)) &&
+        (!data.keys().hasAny(['updatedAt']) || isTimestampOrIso(data.updatedAt));
     }
 
     match /test/connection {
