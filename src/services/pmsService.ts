@@ -3983,22 +3983,38 @@ async function diagnoseEarlyCheckoutPermissionDenied(params: {
   try {
     const bookingRef = doc(db, 'pms_bookings', booking.id);
     const liveSnap = await getDoc(bookingRef);
+    details.push(`bookingPath=pms_bookings/${booking.id}`);
     if (!liveSnap.exists()) {
       details.push('bookingDoc=missing');
     } else {
       const raw = liveSnap.data() as Record<string, unknown>;
+      const rawPayments = Array.isArray(raw.payments) ? raw.payments : [];
+      const firstPayKeys =
+        rawPayments.length > 0 && rawPayments[0] !== null && typeof rawPayments[0] === 'object'
+          ? Object.keys(rawPayments[0] as Record<string, unknown>).join('|')
+          : 'none';
       details.push(
         `status=${String(raw.status)}`,
         `earlyCheckOut=${describeFieldType(raw.earlyCheckOut)}:${String(raw.earlyCheckOut)}`,
+        `checkedInAt=${describeFieldType(raw.checkedInAt)}`,
+        `checkedInBy=${describeFieldType(raw.checkedInBy)}`,
+        `checkedOutAt=${describeFieldType(raw.checkedOutAt)}`,
+        `cancelledAt=${describeFieldType(raw.cancelledAt)}`,
         `createdAt=${describeFieldType(raw.createdAt)}`,
-        `updatedAt=${describeFieldType(raw.updatedAt)}`
+        `updatedAt=${describeFieldType(raw.updatedAt)}`,
+        `rawPayCount=${rawPayments.length}`,
+        `rawPay0Keys=${firstPayKeys}`
       );
       if (raw.updatedAt !== undefined) {
         try {
           await updateDoc(bookingRef, { updatedAt: raw.updatedAt });
           bookingNoOp = 'OK';
-        } catch {
-          bookingNoOp = 'DENIED';
+        } catch (noOpErr) {
+          const code =
+            typeof noOpErr === 'object' && noOpErr !== null && 'code' in noOpErr
+              ? String((noOpErr as { code?: unknown }).code || '')
+              : 'err';
+          bookingNoOp = `DENIED(${code})`;
         }
         details.push(`bookingNoOp=${bookingNoOp}`);
       }

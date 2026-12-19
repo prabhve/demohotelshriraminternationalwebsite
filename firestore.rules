@@ -14,6 +14,22 @@ service cloud.firestore {
       return val is timestamp || (val is string && val.size() <= 40);
     }
 
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptTs(data, key) {
+      return !(key in data) || data[key] == null || isTimestampOrIso(data[key]);
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || data[key] == null || data[key] is bool;
+    }
+
+    function isOptNum(data, key, minVal, maxVal) {
+      return !(key in data) || data[key] == null || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
     function isValidPaymentEntry(entry) {
       return entry is map &&
         entry.keys().hasAll(['id', 'amount', 'method']) &&
@@ -21,10 +37,10 @@ service cloud.firestore {
         entry.id is string && entry.id.size() >= 1 && entry.id.size() <= 128 &&
         entry.amount is number && entry.amount >= 0 && entry.amount <= 10000000 &&
         entry.method in ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Advance'] &&
-        (!entry.keys().hasAny(['kind']) || entry.kind in ['Payment', 'Refund']) &&
-        (!entry.keys().hasAny(['note']) || (entry.note is string && entry.note.size() <= 300)) &&
-        (!entry.keys().hasAny(['recordedBy']) || (entry.recordedBy is string && entry.recordedBy.size() <= 180)) &&
-        (!entry.keys().hasAny(['recordedAt']) || isTimestampOrIso(entry.recordedAt));
+        (!('kind' in entry) || entry.kind == null || entry.kind in ['Payment', 'Refund']) &&
+        isOptStr(entry, 'note', 300) &&
+        isOptStr(entry, 'recordedBy', 180) &&
+        isOptTs(entry, 'recordedAt');
     }
 
     function incoming() {
@@ -267,54 +283,54 @@ service cloud.firestore {
         data.checkInDate is string && data.checkInDate.size() >= 8 && data.checkInDate.size() <= 20 &&
         data.status in ['Pending', 'Reserved', 'Confirmed', 'Checked In', 'Checked Out', 'Cancelled'] &&
         data.createdBy is string && data.createdBy.size() <= 128 &&
-        (!data.keys().hasAny(['id']) || (data.id is string && data.id.size() <= 128)) &&
-        (!data.keys().hasAny(['guestEmail']) || (data.guestEmail is string && data.guestEmail.size() <= 180)) &&
-        (!data.keys().hasAny(['checkOutDate']) || (data.checkOutDate is string && data.checkOutDate.size() <= 20)) &&
-        (!data.keys().hasAny(['checkedInAt']) || isTimestampOrIso(data.checkedInAt)) &&
-        (!data.keys().hasAny(['checkedInBy']) || (data.checkedInBy is string && data.checkedInBy.size() <= 180)) &&
-        (!data.keys().hasAny(['checkedOutAt']) || isTimestampOrIso(data.checkedOutAt)) &&
-        (!data.keys().hasAny(['checkedOutBy']) || (data.checkedOutBy is string && data.checkedOutBy.size() <= 180)) &&
-        (!data.keys().hasAny(['cancelledAt']) || isTimestampOrIso(data.cancelledAt)) &&
-        (!data.keys().hasAny(['cancelledBy']) || (data.cancelledBy is string && data.cancelledBy.size() <= 180)) &&
-        (!data.keys().hasAny(['createdAt']) || isTimestampOrIso(data.createdAt)) &&
-        (!data.keys().hasAny(['updatedAt']) || isTimestampOrIso(data.updatedAt)) &&
-        (!data.keys().hasAny(['earlyCheckOut']) || data.earlyCheckOut is bool) &&
-        (!data.keys().hasAny(['earlyCheckOutReleasedRemaining']) || data.earlyCheckOutReleasedRemaining is bool) &&
-        (!data.keys().hasAny(['earlyCheckOutPendingRelease']) || data.earlyCheckOutPendingRelease is bool) &&
-        (!data.keys().hasAny(['actualCheckOutDate']) || (data.actualCheckOutDate is string && data.actualCheckOutDate.size() <= 20)) &&
-        (!data.keys().hasAny(['earlyCheckOutReason']) || (data.earlyCheckOutReason is string && data.earlyCheckOutReason.size() <= 160)) &&
-        (!data.keys().hasAny(['earlyCheckOutNotes']) || (data.earlyCheckOutNotes is string && data.earlyCheckOutNotes.size() <= 400)) &&
-        (!data.keys().hasAny(['earlyCheckOutDecisionBy']) || (data.earlyCheckOutDecisionBy is string && data.earlyCheckOutDecisionBy.size() <= 180)) &&
-        (!data.keys().hasAny(['earlyCheckOutDecisionAt']) || isTimestampOrIso(data.earlyCheckOutDecisionAt)) &&
-        (!data.keys().hasAny(['inventoryReleasedAt']) || isTimestampOrIso(data.inventoryReleasedAt)) &&
-        (!data.keys().hasAny(['inventoryReleasedBy']) || (data.inventoryReleasedBy is string && data.inventoryReleasedBy.size() <= 180)) &&
-        (!data.keys().hasAny(['inventoryReleaseReason']) || (data.inventoryReleaseReason is string && data.inventoryReleaseReason.size() <= 300)) &&
-        (!data.keys().hasAny(['inventoryRetainedAt']) || isTimestampOrIso(data.inventoryRetainedAt)) &&
-        (!data.keys().hasAny(['inventoryRetainedBy']) || (data.inventoryRetainedBy is string && data.inventoryRetainedBy.size() <= 180)) &&
-        (!data.keys().hasAny(['inventoryRetainedReason']) || (data.inventoryRetainedReason is string && data.inventoryRetainedReason.size() <= 300)) &&
-        (!data.keys().hasAny(['extendedFromCheckOutDate']) || (data.extendedFromCheckOutDate is string && data.extendedFromCheckOutDate.size() <= 20)) &&
-        (!data.keys().hasAny(['extensionHistory']) || (data.extensionHistory is list && data.extensionHistory.size() <= 30 && (data.extensionHistory.size() == 0 || data.extensionHistory[0] is map))) &&
-        (!data.keys().hasAny(['roomMoveHistory']) || (data.roomMoveHistory is list && data.roomMoveHistory.size() <= 30 && (data.roomMoveHistory.size() == 0 || data.roomMoveHistory[0] is map))) &&
-        (!data.keys().hasAny(['noShowAt']) || isTimestampOrIso(data.noShowAt)) &&
-        (!data.keys().hasAny(['noShowBy']) || (data.noShowBy is string && data.noShowBy.size() <= 180)) &&
-        (!data.keys().hasAny(['noShowReason']) || (data.noShowReason is string && data.noShowReason.size() <= 300)) &&
-        (!data.keys().hasAny(['roomNumbers']) || (data.roomNumbers is list && data.roomNumbers.size() <= 40 && (data.roomNumbers.size() == 0 || data.roomNumbers[0] is string))) &&
-        (!data.keys().hasAny(['payments']) || (data.payments is list && data.payments.size() <= 50 && (data.payments.size() == 0 || isValidPaymentEntry(data.payments[0])))) &&
-        (!data.keys().hasAny(['extraCharges']) || (data.extraCharges is list && data.extraCharges.size() <= 50 && (data.extraCharges.size() == 0 || data.extraCharges[0] is map))) &&
-        (!data.keys().hasAny(['adults']) || (data.adults is number && data.adults >= 1 && data.adults <= 200)) &&
-        (!data.keys().hasAny(['children']) || (data.children is number && data.children >= 0 && data.children <= 200)) &&
-        (!data.keys().hasAny(['nights']) || (data.nights is number && data.nights >= 1 && data.nights <= 365)) &&
-        (!data.keys().hasAny(['nightlyRate']) || (data.nightlyRate is number && data.nightlyRate >= 0 && data.nightlyRate <= 100000)) &&
-        (!data.keys().hasAny(['baseAmount']) || (data.baseAmount is number && data.baseAmount >= 0 && data.baseAmount <= 10000000)) &&
-        (!data.keys().hasAny(['extraChargesAmount']) || (data.extraChargesAmount is number && data.extraChargesAmount >= 0 && data.extraChargesAmount <= 10000000)) &&
-        (!data.keys().hasAny(['discountAmount']) || (data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= 10000000)) &&
-        (!data.keys().hasAny(['advanceAmount']) || (data.advanceAmount is number && data.advanceAmount >= 0 && data.advanceAmount <= 10000000)) &&
-        (!data.keys().hasAny(['totalAmount']) || (data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 10000000)) &&
-        (!data.keys().hasAny(['paidAmount']) || (data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 10000000)) &&
-        (!data.keys().hasAny(['balanceAmount']) || (data.balanceAmount is number && data.balanceAmount >= 0 && data.balanceAmount <= 10000000)) &&
-        (!data.keys().hasAny(['paymentStatus']) || data.paymentStatus in ['Unpaid', 'Partial', 'Paid', 'Refunded']) &&
-        (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 600)) &&
-        (!data.keys().hasAny(['cancellationReason']) || (data.cancellationReason is string && data.cancellationReason.size() <= 300));
+        isOptStr(data, 'id', 128) &&
+        isOptStr(data, 'guestEmail', 180) &&
+        isOptStr(data, 'checkOutDate', 20) &&
+        isOptTs(data, 'checkedInAt') &&
+        isOptStr(data, 'checkedInBy', 180) &&
+        isOptTs(data, 'checkedOutAt') &&
+        isOptStr(data, 'checkedOutBy', 180) &&
+        isOptTs(data, 'cancelledAt') &&
+        isOptStr(data, 'cancelledBy', 180) &&
+        isOptTs(data, 'createdAt') &&
+        isOptTs(data, 'updatedAt') &&
+        isOptBool(data, 'earlyCheckOut') &&
+        isOptBool(data, 'earlyCheckOutReleasedRemaining') &&
+        isOptBool(data, 'earlyCheckOutPendingRelease') &&
+        isOptStr(data, 'actualCheckOutDate', 20) &&
+        isOptStr(data, 'earlyCheckOutReason', 160) &&
+        isOptStr(data, 'earlyCheckOutNotes', 400) &&
+        isOptStr(data, 'earlyCheckOutDecisionBy', 180) &&
+        isOptTs(data, 'earlyCheckOutDecisionAt') &&
+        isOptTs(data, 'inventoryReleasedAt') &&
+        isOptStr(data, 'inventoryReleasedBy', 180) &&
+        isOptStr(data, 'inventoryReleaseReason', 300) &&
+        isOptTs(data, 'inventoryRetainedAt') &&
+        isOptStr(data, 'inventoryRetainedBy', 180) &&
+        isOptStr(data, 'inventoryRetainedReason', 300) &&
+        isOptStr(data, 'extendedFromCheckOutDate', 20) &&
+        (!('extensionHistory' in data) || data.extensionHistory == null || (data.extensionHistory is list && data.extensionHistory.size() <= 30 && (data.extensionHistory.size() == 0 || data.extensionHistory[0] is map))) &&
+        (!('roomMoveHistory' in data) || data.roomMoveHistory == null || (data.roomMoveHistory is list && data.roomMoveHistory.size() <= 30 && (data.roomMoveHistory.size() == 0 || data.roomMoveHistory[0] is map))) &&
+        isOptTs(data, 'noShowAt') &&
+        isOptStr(data, 'noShowBy', 180) &&
+        isOptStr(data, 'noShowReason', 300) &&
+        (!('roomNumbers' in data) || data.roomNumbers == null || (data.roomNumbers is list && data.roomNumbers.size() <= 40 && (data.roomNumbers.size() == 0 || data.roomNumbers[0] is string))) &&
+        (!('payments' in data) || data.payments == null || (data.payments is list && data.payments.size() <= 50 && (data.payments.size() == 0 || isValidPaymentEntry(data.payments[0])))) &&
+        (!('extraCharges' in data) || data.extraCharges == null || (data.extraCharges is list && data.extraCharges.size() <= 50 && (data.extraCharges.size() == 0 || data.extraCharges[0] is map))) &&
+        isOptNum(data, 'adults', 1, 200) &&
+        isOptNum(data, 'children', 0, 200) &&
+        isOptNum(data, 'nights', 1, 365) &&
+        isOptNum(data, 'nightlyRate', 0, 100000) &&
+        isOptNum(data, 'baseAmount', 0, 10000000) &&
+        isOptNum(data, 'extraChargesAmount', 0, 10000000) &&
+        isOptNum(data, 'discountAmount', 0, 10000000) &&
+        isOptNum(data, 'advanceAmount', 0, 10000000) &&
+        isOptNum(data, 'totalAmount', 0, 10000000) &&
+        isOptNum(data, 'paidAmount', 0, 10000000) &&
+        isOptNum(data, 'balanceAmount', 0, 10000000) &&
+        (!('paymentStatus' in data) || data.paymentStatus == null || data.paymentStatus in ['Unpaid', 'Partial', 'Paid', 'Refunded']) &&
+        isOptStr(data, 'notes', 600) &&
+        isOptStr(data, 'cancellationReason', 300);
     }
 
     function isValidInventoryDecisionUpdate(data, prev) {
