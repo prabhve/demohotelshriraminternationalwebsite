@@ -8,6 +8,7 @@ import {
   getRoomAvailability,
   getRoomOperationalSnapshot,
   summarizeInventoryDiscrepancies,
+  validateFirestoreRulePayloads,
   verifyGoogleAdminWriteSession,
 } from '../src/services/pmsService.ts';
 import { getRolePermissions } from '../src/utils/rbac.ts';
@@ -303,3 +304,160 @@ test('Test I: RBAC grants reconciliation/override exclusively to Owner and Manag
   assert.equal(editor.canRunReconciliationDryRun, false);
   assert.equal(editor.canApplyInventoryFix, false);
 });
+
+test('validateFirestoreRulePayloads accepts a valid PMS-332240 early check-out payload and catches real rule violations', () => {
+  const nowIso = '2026-12-19T08:00:00.000Z';
+  const validPayload = {
+    bookingMerged: {
+      id: 'bkg-332240',
+      reference: 'PMS-332240',
+      bookingKind: 'Room Stay',
+      bookingSource: 'Walk-In',
+      guestName: 'Prabhve',
+      guestPhone: '9876543210',
+      guestEmail: '',
+      roomNumbers: ['101', '102', '103', '104', '105'],
+      checkInDate: '2026-12-19',
+      checkOutDate: '2026-12-20',
+      guestsCount: 5,
+      adults: 5,
+      children: 0,
+      nights: 1,
+      nightlyRate: 2200,
+      baseAmount: 11000,
+      extraChargesAmount: 0,
+      discountAmount: 0,
+      totalAmount: 11000,
+      advanceAmount: 0,
+      paidAmount: 11000,
+      balanceAmount: 0,
+      paymentStatus: 'Paid',
+      payments: [{ id: 'pay-1', amount: 11000, method: 'UPI', kind: 'Payment' }],
+      extraCharges: [],
+      status: 'Checked Out',
+      checkedOutAt: nowIso,
+      checkedOutBy: 'prabhve5@gmail.com',
+      actualCheckOutDate: '2026-12-19',
+      earlyCheckOut: true,
+      earlyCheckOutReleasedRemaining: true,
+      earlyCheckOutPendingRelease: false,
+      earlyCheckOutReason: 'Guest departed early',
+      earlyCheckOutNotes: '',
+      earlyCheckOutDecisionBy: 'prabhve5@gmail.com',
+      earlyCheckOutDecisionAt: nowIso,
+      inventoryReleasedAt: nowIso,
+      inventoryReleasedBy: 'prabhve5@gmail.com',
+      inventoryReleaseReason: 'Guest departed early',
+      notes: '',
+      cancellationReason: '',
+      createdBy: 'uid-owner-1',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    },
+    rooms: [
+      {
+        roomNumber: '101',
+        floor: 1,
+        category: 'Furnished AC Double Room',
+        status: 'Housekeeping',
+        housekeeping: 'Needs Cleaning',
+        tariff: 2200,
+        currentGuestName: '',
+        currentBookingId: '',
+        holdUntilDate: '',
+        holdUntilTime: '',
+        notes: '',
+        updatedBy: 'uid-owner-1',
+      },
+    ],
+    housekeeping: [
+      {
+        id: 'hk-room-101',
+        roomNumber: '101',
+        floor: 1,
+        roomStatus: 'Housekeeping',
+        housekeepingStatus: 'Needs Cleaning',
+        notes: '',
+        updatedBy: 'uid-owner-1',
+      },
+    ],
+    folios: [
+      {
+        id: 'folio-bkg-332240',
+        bookingId: 'bkg-332240',
+        bookingReference: 'PMS-332240',
+        guestName: 'Prabhve',
+        guestPhone: '9876543210',
+        roomNumbers: ['101', '102', '103', '104', '105'],
+        nights: 1,
+        nightlyRate: 2200,
+        baseAmount: 11000,
+        extraChargesAmount: 0,
+        discountAmount: 0,
+        totalAmount: 11000,
+        paidAmount: 11000,
+        balanceAmount: 0,
+        paymentStatus: 'Paid',
+        folioStatus: 'Settled',
+        extraCharges: [],
+        createdAt: nowIso,
+        updatedBy: 'uid-owner-1',
+      },
+    ],
+    payments: [
+      {
+        id: 'pay-bkg-332240-1',
+        bookingId: 'bkg-332240',
+        bookingReference: 'PMS-332240',
+        folioId: 'folio-bkg-332240',
+        guestName: 'Prabhve',
+        amount: 11000,
+        method: 'UPI',
+        note: 'Final settlement on check-out',
+        status: 'Recorded',
+        recordedBy: 'prabhve5@gmail.com',
+        recordedAt: nowIso,
+        createdByUid: 'uid-owner-1',
+      },
+    ],
+    assignments: [
+      {
+        id: 'lock-101-2026-12-19',
+        bookingId: 'bkg-332240',
+        bookingReference: 'PMS-332240',
+        roomNumber: '101',
+        floor: 1,
+        guestName: 'Prabhve',
+        checkInDate: '2026-12-19',
+        checkOutDate: '2026-12-19',
+        status: 'Released',
+        nightlyRate: 2200,
+        assignedAt: nowIso,
+        releasedAt: nowIso,
+        updatedBy: 'uid-owner-1',
+      },
+    ],
+  };
+
+  assert.deepEqual(validateFirestoreRulePayloads(validPayload), []);
+
+  const invalidPayload = {
+    ...validPayload,
+    bookingMerged: {
+      ...validPayload.bookingMerged,
+      unexpectedField: 'bad',
+      adults: 0,
+    },
+    assignments: [
+      {
+        ...validPayload.assignments[0],
+        assignedAt: { seconds: 1700000000 },
+      },
+    ],
+  };
+  const issues = validateFirestoreRulePayloads(invalidPayload);
+  assert.ok(issues.includes('booking.unexpectedField:extra_key'));
+  assert.ok(issues.includes('booking.adults:val=0_out_of_1..200'));
+  assert.ok(issues.some((i) => i.includes('assignedAt:type=timestamp')));
+});
+

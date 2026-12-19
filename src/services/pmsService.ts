@@ -10,6 +10,7 @@ import {
   runTransaction,
   serverTimestamp,
   startAfter,
+  updateDoc,
   writeBatch,
   type DocumentData,
   type Query,
@@ -3102,8 +3103,10 @@ export async function checkOutBookingTransaction(options: {
   });
 
   let coStage = 'init';
+  let capturedWrites: CapturedPmsRuleWrites = {};
   try {
     await runTransaction(db, async (tx) => {
+      capturedWrites = {};
       // Phase 1: ALL reads before ANY writes
       coStage = 'booking_read';
       const liveSnap = await tx.get(doc(db, 'pms_bookings', booking.id));
@@ -3167,45 +3170,45 @@ export async function checkOutBookingTransaction(options: {
 
       // Phase 2: ALL writes — preserve original dates, baseAmount, totalAmount & payment history (no auto-refund)
       coStage = 'tx_commit_checkout';
-      tx.update(
-        doc(db, 'pms_bookings', liveBooking.id),
-        stripUndefinedDeep({
-          status: 'Checked Out',
-          checkedOutAt: nowIso,
-          checkedOutBy: verifiedActorEmail,
-          actualCheckOutDate: todayIso,
-          earlyCheckOut: liveIsEarlyCheckOut,
-          earlyCheckOutReleasedRemaining: liveIsEarlyCheckOut ? releaseNow : undefined,
-          earlyCheckOutPendingRelease: liveIsEarlyCheckOut ? pendingRelease : undefined,
-          earlyCheckOutReason: liveIsEarlyCheckOut ? earlyCheckOutReason.slice(0, 160) : undefined,
-          earlyCheckOutNotes: liveIsEarlyCheckOut ? earlyCheckOutNotes.slice(0, 400) : undefined,
-          earlyCheckOutDecisionBy: liveIsEarlyCheckOut ? verifiedActorEmail : undefined,
-          earlyCheckOutDecisionAt: liveIsEarlyCheckOut ? nowIso : undefined,
-          ...(liveIsEarlyCheckOut && releaseNow
-            ? {
-                inventoryReleasedAt: nowIso,
-                inventoryReleasedBy: verifiedActorEmail,
-                inventoryReleaseReason:
-                  earlyCheckOutReason.slice(0, 200) || 'Released immediately during early check-out',
-              }
-            : {}),
-          ...(liveIsEarlyCheckOut && !wantsRelease
-            ? {
-                inventoryRetainedAt: nowIso,
-                inventoryRetainedBy: verifiedActorEmail,
-                inventoryRetainedReason:
-                  (inventoryRetainedReason || earlyCheckOutReason || 'Retained by staff during early check-out').slice(0, 300),
-              }
-            : {}),
-          payments: nextPayments,
-          paidAmount: calc.paidAmount,
-          balanceAmount: calc.balanceAmount,
-          paymentStatus: calc.paymentStatus,
-          updatedAt: nowIso,
-        })
-      );
+      const bookingPatch = stripUndefinedDeep({
+        status: 'Checked Out',
+        checkedOutAt: nowIso,
+        checkedOutBy: verifiedActorEmail,
+        actualCheckOutDate: todayIso,
+        earlyCheckOut: liveIsEarlyCheckOut,
+        earlyCheckOutReleasedRemaining: liveIsEarlyCheckOut ? releaseNow : undefined,
+        earlyCheckOutPendingRelease: liveIsEarlyCheckOut ? pendingRelease : undefined,
+        earlyCheckOutReason: liveIsEarlyCheckOut ? earlyCheckOutReason.slice(0, 160) : undefined,
+        earlyCheckOutNotes: liveIsEarlyCheckOut ? earlyCheckOutNotes.slice(0, 400) : undefined,
+        earlyCheckOutDecisionBy: liveIsEarlyCheckOut ? verifiedActorEmail : undefined,
+        earlyCheckOutDecisionAt: liveIsEarlyCheckOut ? nowIso : undefined,
+        ...(liveIsEarlyCheckOut && releaseNow
+          ? {
+              inventoryReleasedAt: nowIso,
+              inventoryReleasedBy: verifiedActorEmail,
+              inventoryReleaseReason:
+                earlyCheckOutReason.slice(0, 200) || 'Released immediately during early check-out',
+            }
+          : {}),
+        ...(liveIsEarlyCheckOut && !wantsRelease
+          ? {
+              inventoryRetainedAt: nowIso,
+              inventoryRetainedBy: verifiedActorEmail,
+              inventoryRetainedReason:
+                (inventoryRetainedReason || earlyCheckOutReason || 'Retained by staff during early check-out').slice(0, 300),
+            }
+          : {}),
+        payments: nextPayments,
+        paidAmount: calc.paidAmount,
+        balanceAmount: calc.balanceAmount,
+        paymentStatus: calc.paymentStatus,
+        updatedAt: nowIso,
+      }) as Record<string, unknown>;
+      capturedWrites.bookingPatch = bookingPatch;
+      capturedWrites.bookingMerged = rawLive ? { ...rawLive, ...bookingPatch } : bookingPatch;
+      tx.update(doc(db, 'pms_bookings', liveBooking.id), bookingPatch);
 
-      tx.set(doc(db, 'pms_folios', folioId), {
+      const folioPayload = {
         ...buildValidatedGuestFolio(
           {
             id: folioId,
@@ -3230,31 +3233,32 @@ export async function checkOutBookingTransaction(options: {
           uid
         ),
         updatedAt: serverTimestamp(),
-      });
+      } as Record<string, unknown>;
+      capturedWrites.folios = [folioPayload];
+      tx.set(doc(db, 'pms_folios', folioId), folioPayload);
 
       if (finalPayment && finalPayment.amount > 0) {
         const payId = sanitizeFirestoreId(`pay-${liveBooking.id}-${finalPayment.id}`, 'pay');
-        tx.set(
-          doc(db, 'pms_payments', payId),
-          buildValidatedPaymentRecord({
-            id: payId,
-            bookingId: liveBooking.id,
-            bookingReference: liveBooking.reference,
-            folioId,
-            guestName: liveBooking.guestName,
-            amount: finalPayment.amount,
-            method: finalPayment.method,
-            note: finalPayment.note || 'Final checkout settlement',
-            status: 'Recorded',
-            recordedBy: finalPayment.recordedBy || verifiedActorEmail,
-            recordedAt: finalPayment.recordedAt || nowIso,
-            createdByUid: uid,
-          })
-        );
+        const payPayload = buildValidatedPaymentRecord({
+          id: payId,
+          bookingId: liveBooking.id,
+          bookingReference: liveBooking.reference,
+          folioId,
+          guestName: liveBooking.guestName,
+          amount: finalPayment.amount,
+          method: finalPayment.method,
+          note: finalPayment.note || 'Final checkout settlement',
+          status: 'Recorded',
+          recordedBy: finalPayment.recordedBy || verifiedActorEmail,
+          recordedAt: finalPayment.recordedAt || nowIso,
+          createdByUid: uid,
+        }) as unknown as Record<string, unknown>;
+        capturedWrites.payments = [payPayload];
+        tx.set(doc(db, 'pms_payments', payId), payPayload);
       }
 
       if (holdSnap.exists() || liveBooking.holdUntilDate) {
-        tx.set(holdRef, {
+        const holdPayload = {
           ...buildValidatedReservationHold(
             {
               id: holdId,
@@ -3277,32 +3281,37 @@ export async function checkOutBookingTransaction(options: {
             uid
           ),
           updatedAt: serverTimestamp(),
-        });
+        } as Record<string, unknown>;
+        capturedWrites.holds = [holdPayload];
+        tx.set(holdRef, holdPayload);
       }
+
+      capturedWrites.rooms = [];
+      capturedWrites.housekeeping = [];
+      capturedWrites.assignments = [];
 
       for (const roomNo of liveBooking.roomNumbers) {
         const base = roomReads.get(roomNo);
         if (!base || base.currentBookingId === liveBooking.id || !base.currentBookingId) {
-          tx.set(
-            doc(db, 'pms_rooms', `room-${roomNo}`),
-            stripUndefinedDeep({
-              roomNumber: roomNo,
-              floor: base?.floor || Number(roomNo[0]) || 1,
-              category: base?.category || 'Furnished AC Double Room',
-              status: 'Housekeeping',
-              housekeeping: 'Needs Cleaning',
-              tariff: base?.tariff || liveBooking.nightlyRate || 2200,
-              currentGuestName: '',
-              currentBookingId: '',
-              holdUntilDate: '',
-              holdUntilTime: '',
-              notes: base?.notes || '',
-              updatedBy: uid,
-              updatedAt: serverTimestamp(),
-            })
-          );
+          const roomPayload = stripUndefinedDeep({
+            roomNumber: roomNo,
+            floor: base?.floor || Number(roomNo[0]) || 1,
+            category: base?.category || 'Furnished AC Double Room',
+            status: 'Housekeeping',
+            housekeeping: 'Needs Cleaning',
+            tariff: base?.tariff || liveBooking.nightlyRate || 2200,
+            currentGuestName: '',
+            currentBookingId: '',
+            holdUntilDate: '',
+            holdUntilTime: '',
+            notes: base?.notes || '',
+            updatedBy: uid,
+            updatedAt: serverTimestamp(),
+          }) as Record<string, unknown>;
+          capturedWrites.rooms.push(roomPayload);
+          tx.set(doc(db, 'pms_rooms', `room-${roomNo}`), roomPayload);
 
-          tx.set(doc(db, 'pms_housekeeping', `hk-room-${roomNo}`), {
+          const hkPayload = {
             ...buildValidatedHousekeepingRecord(
               {
                 id: `hk-room-${roomNo}`,
@@ -3315,11 +3324,13 @@ export async function checkOutBookingTransaction(options: {
               uid
             ),
             updatedAt: serverTimestamp(),
-          });
+          } as Record<string, unknown>;
+          capturedWrites.housekeeping.push(hkPayload);
+          tx.set(doc(db, 'pms_housekeeping', `hk-room-${roomNo}`), hkPayload);
         }
 
         const asgId = sanitizeFirestoreId(`asg-${liveBooking.id}-${roomNo}`, 'asg');
-        tx.set(doc(db, 'pms_room_assignments', asgId), {
+        const asgPayload = {
           ...buildValidatedRoomAssignment(
             {
               id: asgId,
@@ -3338,7 +3349,9 @@ export async function checkOutBookingTransaction(options: {
             uid
           ),
           updatedAt: serverTimestamp(),
-        });
+        } as Record<string, unknown>;
+        capturedWrites.assignments.push(asgPayload);
+        tx.set(doc(db, 'pms_room_assignments', asgId), asgPayload);
 
         for (const stayDate of stayDates) {
           const lockId = sanitizeFirestoreId(`lock-${roomNo}-${stayDate}`, 'lock');
@@ -3348,7 +3361,7 @@ export async function checkOutBookingTransaction(options: {
               ? 'Released'
               : 'Reserved'
             : 'Checked Out';
-          tx.set(doc(db, 'pms_room_assignments', lockId), {
+          const lockPayload = {
             ...buildValidatedRoomAssignment(
               {
                 id: lockId,
@@ -3367,7 +3380,9 @@ export async function checkOutBookingTransaction(options: {
               uid
             ),
             updatedAt: serverTimestamp(),
-          });
+          } as Record<string, unknown>;
+          capturedWrites.assignments.push(lockPayload);
+          tx.set(doc(db, 'pms_room_assignments', lockId), lockPayload);
         }
       }
     });
@@ -3379,6 +3394,7 @@ export async function checkOutBookingTransaction(options: {
         booking,
         session,
         rawError: err,
+        capturedWrites,
       });
       throw new PmsTransactionValidationError(diagMessage);
     }
@@ -3459,15 +3475,348 @@ const ALLOWED_BOOKING_RULE_KEYS = new Set([
   'notes', 'createdBy', 'createdAt', 'updatedAt',
 ]);
 
+export interface CapturedPmsRuleWrites {
+  bookingPatch?: Record<string, unknown>;
+  bookingMerged?: Record<string, unknown>;
+  rooms?: Record<string, unknown>[];
+  housekeeping?: Record<string, unknown>[];
+  folios?: Record<string, unknown>[];
+  payments?: Record<string, unknown>[];
+  holds?: Record<string, unknown>[];
+  assignments?: Record<string, unknown>[];
+}
+
+const RULE_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
+
+function isMapObject(val: unknown): val is Record<string, unknown> {
+  return val !== null && typeof val === 'object' && !Array.isArray(val);
+}
+
+function isRuleNumber(val: unknown): val is number {
+  return typeof val === 'number' && Number.isFinite(val);
+}
+
+function checkStr(
+  issues: string[],
+  prefix: string,
+  data: Record<string, unknown>,
+  key: string,
+  required: boolean,
+  minLen: number,
+  maxLen: number
+): void {
+  if (!(key in data)) {
+    if (required) issues.push(`${prefix}.${key}:missing`);
+    return;
+  }
+  const v = data[key];
+  if (typeof v !== 'string') {
+    issues.push(`${prefix}.${key}:type=${describeFieldType(v)}`);
+    return;
+  }
+  if (v.length < minLen) issues.push(`${prefix}.${key}:len=${v.length}<${minLen}`);
+  if (v.length > maxLen) issues.push(`${prefix}.${key}:len=${v.length}>${maxLen}`);
+}
+
+function checkNum(
+  issues: string[],
+  prefix: string,
+  data: Record<string, unknown>,
+  key: string,
+  required: boolean,
+  minVal: number,
+  maxVal: number
+): void {
+  if (!(key in data)) {
+    if (required) issues.push(`${prefix}.${key}:missing`);
+    return;
+  }
+  const v = data[key];
+  if (!isRuleNumber(v)) {
+    issues.push(`${prefix}.${key}:type=${describeFieldType(v)}`);
+    return;
+  }
+  if (v < minVal || v > maxVal) {
+    issues.push(`${prefix}.${key}:val=${v}_out_of_${minVal}..${maxVal}`);
+  }
+}
+
+function checkBool(
+  issues: string[],
+  prefix: string,
+  data: Record<string, unknown>,
+  key: string,
+  required: boolean
+): void {
+  if (!(key in data)) {
+    if (required) issues.push(`${prefix}.${key}:missing`);
+    return;
+  }
+  if (typeof data[key] !== 'boolean') {
+    issues.push(`${prefix}.${key}:type=${describeFieldType(data[key])}`);
+  }
+}
+
+function checkEnum(
+  issues: string[],
+  prefix: string,
+  data: Record<string, unknown>,
+  key: string,
+  required: boolean,
+  allowed: readonly string[]
+): void {
+  if (!(key in data)) {
+    if (required) issues.push(`${prefix}.${key}:missing`);
+    return;
+  }
+  const v = data[key];
+  if (typeof v !== 'string' || !allowed.includes(v)) {
+    issues.push(`${prefix}.${key}:invalid=${String(v)}`);
+  }
+}
+
+function checkList(
+  issues: string[],
+  prefix: string,
+  data: Record<string, unknown>,
+  key: string,
+  required: boolean,
+  maxLen: number,
+  firstElemType: 'string' | 'map'
+): void {
+  if (!(key in data)) {
+    if (required) issues.push(`${prefix}.${key}:missing`);
+    return;
+  }
+  const v = data[key];
+  if (!Array.isArray(v)) {
+    issues.push(`${prefix}.${key}:type=${describeFieldType(v)}`);
+    return;
+  }
+  if (v.length > maxLen) issues.push(`${prefix}.${key}:size=${v.length}>${maxLen}`);
+  if (v.length > 0) {
+    const ok = firstElemType === 'string' ? typeof v[0] === 'string' : isMapObject(v[0]);
+    if (!ok) issues.push(`${prefix}.${key}[0]:type=${describeFieldType(v[0])}`);
+  }
+}
+
+function checkKeys(
+  issues: string[],
+  prefix: string,
+  data: Record<string, unknown>,
+  required: readonly string[],
+  allowed: Set<string>
+): void {
+  for (const k of required) {
+    if (!(k in data)) issues.push(`${prefix}.${k}:missing_req`);
+  }
+  for (const k of Object.keys(data)) {
+    if (!allowed.has(k)) issues.push(`${prefix}.${k}:extra_key`);
+  }
+}
+
+const ALLOWED_ROOM_KEYS = new Set([
+  'roomNumber', 'floor', 'category', 'status', 'housekeeping',
+  'tariff', 'currentGuestName', 'currentBookingId',
+  'holdUntilDate', 'holdUntilTime', 'notes', 'updatedBy', 'updatedAt',
+]);
+const ALLOWED_ASG_KEYS = new Set([
+  'id', 'bookingId', 'bookingReference', 'roomNumber', 'floor', 'guestName',
+  'checkInDate', 'checkOutDate', 'status', 'nightlyRate', 'assignedAt',
+  'releasedAt', 'updatedBy', 'updatedAt',
+]);
+const ALLOWED_FOLIO_KEYS = new Set([
+  'id', 'bookingId', 'bookingReference', 'guestName', 'guestPhone', 'roomNumbers',
+  'nights', 'nightlyRate', 'baseAmount', 'extraChargesAmount', 'discountAmount',
+  'totalAmount', 'paidAmount', 'balanceAmount', 'paymentStatus', 'folioStatus',
+  'extraCharges', 'updatedBy', 'updatedAt', 'createdAt',
+]);
+const ALLOWED_PAY_KEYS = new Set([
+  'id', 'bookingId', 'bookingReference', 'folioId', 'guestName', 'amount',
+  'method', 'note', 'status', 'recordedBy', 'recordedAt', 'createdByUid',
+]);
+const ALLOWED_HOLD_KEYS = new Set([
+  'id', 'bookingId', 'bookingReference', 'guestName', 'guestPhone', 'roomNumbers',
+  'holdUntilDate', 'holdUntilTime', 'status', 'notes', 'updatedBy', 'updatedAt',
+]);
+const ALLOWED_HK_KEYS = new Set([
+  'id', 'roomNumber', 'floor', 'roomStatus', 'housekeepingStatus', 'assignedStaff',
+  'lastCleanedAt', 'notes', 'updatedBy', 'updatedAt',
+]);
+
+/**
+ * Pure mirror of firestore.rules validators for all 7 PMS collections.
+ * Returns empty array if every payload satisfies local firestore.rules constraints.
+ */
+export function validateFirestoreRulePayloads(writes: CapturedPmsRuleWrites): string[] {
+  const issues: string[] = [];
+
+  if (writes.bookingMerged) {
+    const d = writes.bookingMerged;
+    const p = 'booking';
+    checkKeys(issues, p, d, REQUIRED_BOOKING_RULE_KEYS, ALLOWED_BOOKING_RULE_KEYS);
+    checkStr(issues, p, d, 'reference', true, 2, 40);
+    checkEnum(issues, p, d, 'bookingKind', true, ['Room Stay', 'Banquet Event', 'Corporate Group']);
+    checkStr(issues, p, d, 'guestName', true, 2, 120);
+    checkStr(issues, p, d, 'guestPhone', true, 6, 30);
+    checkStr(issues, p, d, 'checkInDate', true, 8, 20);
+    checkEnum(issues, p, d, 'status', true, ['Pending', 'Reserved', 'Confirmed', 'Checked In', 'Checked Out', 'Cancelled']);
+    checkStr(issues, p, d, 'createdBy', true, 0, 128);
+    checkStr(issues, p, d, 'id', false, 0, 128);
+    checkStr(issues, p, d, 'guestEmail', false, 0, 180);
+    checkStr(issues, p, d, 'checkOutDate', false, 0, 20);
+    checkBool(issues, p, d, 'earlyCheckOut', false);
+    checkBool(issues, p, d, 'earlyCheckOutReleasedRemaining', false);
+    checkBool(issues, p, d, 'earlyCheckOutPendingRelease', false);
+    checkStr(issues, p, d, 'actualCheckOutDate', false, 0, 20);
+    checkStr(issues, p, d, 'earlyCheckOutReason', false, 0, 160);
+    checkStr(issues, p, d, 'earlyCheckOutNotes', false, 0, 400);
+    checkStr(issues, p, d, 'earlyCheckOutDecisionBy', false, 0, 180);
+    checkStr(issues, p, d, 'earlyCheckOutDecisionAt', false, 0, 40);
+    checkStr(issues, p, d, 'inventoryReleasedAt', false, 0, 40);
+    checkStr(issues, p, d, 'inventoryReleasedBy', false, 0, 180);
+    checkStr(issues, p, d, 'inventoryReleaseReason', false, 0, 300);
+    checkStr(issues, p, d, 'inventoryRetainedAt', false, 0, 40);
+    checkStr(issues, p, d, 'inventoryRetainedBy', false, 0, 180);
+    checkStr(issues, p, d, 'inventoryRetainedReason', false, 0, 300);
+    checkStr(issues, p, d, 'extendedFromCheckOutDate', false, 0, 20);
+    checkList(issues, p, d, 'extensionHistory', false, 30, 'map');
+    checkList(issues, p, d, 'roomMoveHistory', false, 30, 'map');
+    checkStr(issues, p, d, 'noShowAt', false, 0, 40);
+    checkStr(issues, p, d, 'noShowBy', false, 0, 180);
+    checkStr(issues, p, d, 'noShowReason', false, 0, 300);
+    checkList(issues, p, d, 'roomNumbers', false, 40, 'string');
+    checkList(issues, p, d, 'payments', false, 50, 'map');
+    checkList(issues, p, d, 'extraCharges', false, 50, 'map');
+    checkNum(issues, p, d, 'adults', false, 1, 200);
+    checkNum(issues, p, d, 'children', false, 0, 200);
+    checkNum(issues, p, d, 'nights', false, 1, 365);
+    checkNum(issues, p, d, 'nightlyRate', false, 0, 100000);
+    checkNum(issues, p, d, 'baseAmount', false, 0, 10000000);
+    checkNum(issues, p, d, 'extraChargesAmount', false, 0, 10000000);
+    checkNum(issues, p, d, 'discountAmount', false, 0, 10000000);
+    checkNum(issues, p, d, 'advanceAmount', false, 0, 10000000);
+    checkNum(issues, p, d, 'totalAmount', false, 0, 10000000);
+    checkNum(issues, p, d, 'paidAmount', false, 0, 10000000);
+    checkNum(issues, p, d, 'balanceAmount', false, 0, 10000000);
+    checkEnum(issues, p, d, 'paymentStatus', false, ['Unpaid', 'Partial', 'Paid', 'Refunded']);
+    checkStr(issues, p, d, 'notes', false, 0, 600);
+    checkStr(issues, p, d, 'cancellationReason', false, 0, 300);
+  }
+
+  for (const r of writes.rooms || []) {
+    const p = `room(${String(r.roomNumber || '?')})`;
+    checkKeys(issues, p, r, ['roomNumber', 'floor', 'status', 'housekeeping', 'tariff', 'updatedBy'], ALLOWED_ROOM_KEYS);
+    checkStr(issues, p, r, 'roomNumber', true, 1, 16);
+    checkNum(issues, p, r, 'floor', true, 1, 20);
+    checkEnum(issues, p, r, 'status', true, ['Available', 'Occupied', 'Reserved', 'Housekeeping', 'Maintenance']);
+    checkEnum(issues, p, r, 'housekeeping', true, ['Clean', 'Inspecting', 'Needs Cleaning']);
+    checkNum(issues, p, r, 'tariff', true, 0, 100000);
+    checkStr(issues, p, r, 'updatedBy', true, 0, 128);
+    checkStr(issues, p, r, 'category', false, 0, 80);
+    checkStr(issues, p, r, 'currentGuestName', false, 0, 120);
+    checkStr(issues, p, r, 'currentBookingId', false, 0, 128);
+    checkStr(issues, p, r, 'holdUntilDate', false, 0, 20);
+    checkStr(issues, p, r, 'holdUntilTime', false, 0, 20);
+    checkStr(issues, p, r, 'notes', false, 0, 300);
+  }
+
+  for (const f of writes.folios || []) {
+    const p = `folio`;
+    checkKeys(issues, p, f, ['id', 'bookingId', 'bookingReference', 'guestName', 'totalAmount', 'paidAmount', 'balanceAmount', 'paymentStatus', 'folioStatus', 'updatedBy'], ALLOWED_FOLIO_KEYS);
+    if (typeof f.id !== 'string' || !RULE_ID_REGEX.test(f.id)) issues.push(`${p}.id:invalid`);
+    if (typeof f.bookingId !== 'string' || !RULE_ID_REGEX.test(f.bookingId)) issues.push(`${p}.bookingId:invalid`);
+    checkStr(issues, p, f, 'bookingReference', true, 2, 40);
+    checkStr(issues, p, f, 'guestName', true, 2, 120);
+    checkNum(issues, p, f, 'totalAmount', true, 0, 10000000);
+    checkNum(issues, p, f, 'paidAmount', true, 0, 10000000);
+    checkNum(issues, p, f, 'balanceAmount', true, 0, 10000000);
+    checkEnum(issues, p, f, 'paymentStatus', true, ['Unpaid', 'Partial', 'Paid']);
+    checkEnum(issues, p, f, 'folioStatus', true, ['Open', 'Settled', 'Void']);
+    checkStr(issues, p, f, 'updatedBy', true, 0, 128);
+    checkStr(issues, p, f, 'guestPhone', false, 0, 30);
+    checkList(issues, p, f, 'roomNumbers', false, 40, 'string');
+    checkList(issues, p, f, 'extraCharges', false, 50, 'map');
+  }
+
+  for (const pay of writes.payments || []) {
+    const p = `payment`;
+    checkKeys(issues, p, pay, ['id', 'bookingId', 'bookingReference', 'folioId', 'guestName', 'amount', 'method', 'status', 'recordedBy', 'recordedAt', 'createdByUid'], ALLOWED_PAY_KEYS);
+    if (typeof pay.id !== 'string' || !RULE_ID_REGEX.test(pay.id)) issues.push(`${p}.id:invalid`);
+    if (typeof pay.bookingId !== 'string' || !RULE_ID_REGEX.test(pay.bookingId)) issues.push(`${p}.bookingId:invalid`);
+    if (typeof pay.folioId !== 'string' || !RULE_ID_REGEX.test(pay.folioId)) issues.push(`${p}.folioId:invalid`);
+    checkStr(issues, p, pay, 'bookingReference', true, 2, 40);
+    checkStr(issues, p, pay, 'guestName', true, 2, 120);
+    checkNum(issues, p, pay, 'amount', true, 0, 10000000);
+    checkEnum(issues, p, pay, 'method', true, ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Advance']);
+    checkEnum(issues, p, pay, 'status', true, ['Recorded', 'Refunded', 'Void']);
+    checkStr(issues, p, pay, 'recordedBy', true, 0, 180);
+    checkStr(issues, p, pay, 'recordedAt', true, 0, 40);
+    checkStr(issues, p, pay, 'createdByUid', true, 0, 128);
+    checkStr(issues, p, pay, 'note', false, 0, 300);
+  }
+
+  for (const h of writes.holds || []) {
+    const p = `hold`;
+    checkKeys(issues, p, h, ['id', 'bookingId', 'bookingReference', 'guestName', 'roomNumbers', 'status', 'updatedBy'], ALLOWED_HOLD_KEYS);
+    if (typeof h.id !== 'string' || !RULE_ID_REGEX.test(h.id)) issues.push(`${p}.id:invalid`);
+    if (typeof h.bookingId !== 'string' || !RULE_ID_REGEX.test(h.bookingId)) issues.push(`${p}.bookingId:invalid`);
+    checkStr(issues, p, h, 'bookingReference', true, 2, 40);
+    checkStr(issues, p, h, 'guestName', true, 2, 120);
+    checkList(issues, p, h, 'roomNumbers', true, 40, 'string');
+    checkEnum(issues, p, h, 'status', true, ['Active', 'Extended', 'Converted', 'Released', 'Expired']);
+    checkStr(issues, p, h, 'updatedBy', true, 0, 128);
+    checkStr(issues, p, h, 'guestPhone', false, 0, 30);
+    checkStr(issues, p, h, 'holdUntilDate', false, 0, 20);
+    checkStr(issues, p, h, 'holdUntilTime', false, 0, 20);
+    checkStr(issues, p, h, 'notes', false, 0, 300);
+  }
+
+  for (const hk of writes.housekeeping || []) {
+    const p = `hk(${String(hk.roomNumber || '?')})`;
+    checkKeys(issues, p, hk, ['id', 'roomNumber', 'floor', 'roomStatus', 'housekeepingStatus', 'updatedBy'], ALLOWED_HK_KEYS);
+    if (typeof hk.id !== 'string' || !RULE_ID_REGEX.test(hk.id)) issues.push(`${p}.id:invalid`);
+    checkStr(issues, p, hk, 'roomNumber', true, 1, 16);
+    checkNum(issues, p, hk, 'floor', true, 1, 20);
+    checkEnum(issues, p, hk, 'roomStatus', true, ['Available', 'Occupied', 'Reserved', 'Housekeeping', 'Maintenance']);
+    checkEnum(issues, p, hk, 'housekeepingStatus', true, ['Clean', 'Inspecting', 'Needs Cleaning']);
+    checkStr(issues, p, hk, 'updatedBy', true, 0, 128);
+    checkStr(issues, p, hk, 'assignedStaff', false, 0, 120);
+    checkStr(issues, p, hk, 'lastCleanedAt', false, 0, 40);
+    checkStr(issues, p, hk, 'notes', false, 0, 300);
+  }
+
+  for (const a of writes.assignments || []) {
+    const p = `asg(${String(a.id || '?').slice(0, 18)})`;
+    checkKeys(issues, p, a, ['id', 'bookingId', 'bookingReference', 'roomNumber', 'floor', 'guestName', 'checkInDate', 'checkOutDate', 'status', 'updatedBy'], ALLOWED_ASG_KEYS);
+    if (typeof a.id !== 'string' || !RULE_ID_REGEX.test(a.id)) issues.push(`${p}.id:invalid`);
+    if (typeof a.bookingId !== 'string' || !RULE_ID_REGEX.test(a.bookingId)) issues.push(`${p}.bookingId:invalid`);
+    checkStr(issues, p, a, 'bookingReference', true, 2, 40);
+    checkStr(issues, p, a, 'roomNumber', true, 1, 16);
+    checkNum(issues, p, a, 'floor', true, 1, 20);
+    checkStr(issues, p, a, 'guestName', true, 2, 120);
+    checkStr(issues, p, a, 'checkInDate', true, 8, 20);
+    checkStr(issues, p, a, 'checkOutDate', true, 8, 20);
+    checkEnum(issues, p, a, 'status', true, ['Reserved', 'Checked In', 'Checked Out', 'Released']);
+    checkStr(issues, p, a, 'updatedBy', true, 0, 128);
+    checkNum(issues, p, a, 'nightlyRate', false, 0, 100000);
+    checkStr(issues, p, a, 'assignedAt', false, 0, 40);
+    checkStr(issues, p, a, 'releasedAt', false, 0, 40);
+  }
+
+  return issues;
+}
+
 async function diagnoseEarlyCheckoutPermissionDenied(params: {
   action: 'release' | 'retain' | 'checkout';
   stage: string;
   booking: PmsBookingRecord;
   session: AdminWriteSessionCheck;
   rawError: unknown;
+  capturedWrites?: CapturedPmsRuleWrites;
 }): Promise<string> {
-  const { action, stage, booking, session, rawError } = params;
-  const idValid = /^[a-zA-Z0-9_-]{1,128}$/.test(booking.id);
+  const { action, stage, booking, session, rawError, capturedWrites } = params;
+  const idValid = RULE_ID_REGEX.test(booking.id);
   const details: string[] = [
     `op=${action}`,
     `stage=${stage}`,
@@ -3478,7 +3827,21 @@ async function diagnoseEarlyCheckoutPermissionDenied(params: {
     `rooms=${booking.roomNumbers?.length || 0}`,
   ];
 
-  // Read-only structural checks (no PII values, no writes)
+  // 1) Pure local mirror check against all 7 firestore.rules validators (zero network writes)
+  let ruleViolations: string[] = [];
+  if (capturedWrites) {
+    ruleViolations = validateFirestoreRulePayloads(capturedWrites);
+    details.push(
+      ruleViolations.length > 0
+        ? `ruleViolations=[${ruleViolations.slice(0, 6).join('; ')}]`
+        : 'ruleViolations=none'
+    );
+    if (capturedWrites.bookingPatch) {
+      details.push(`patchKeys=[${Object.keys(capturedWrites.bookingPatch).join(',')}]`);
+    }
+  }
+
+  // 2) Read-only structural & no-op write probes (strictly writes back exact existing values, zero state change)
   if (!session.email || session.email.toLowerCase() !== ADMIN_AUTHORIZED_EMAIL.toLowerCase()) {
     try {
       const adminSnap = await getDoc(doc(db, 'admins', session.uid));
@@ -3493,31 +3856,84 @@ async function diagnoseEarlyCheckoutPermissionDenied(params: {
     }
   }
 
+  let bookingNoOp = 'skipped';
   try {
-    const liveSnap = await getDoc(doc(db, 'pms_bookings', booking.id));
+    const bookingRef = doc(db, 'pms_bookings', booking.id);
+    const liveSnap = await getDoc(bookingRef);
     if (!liveSnap.exists()) {
       details.push('bookingDoc=missing');
     } else {
       const raw = liveSnap.data() as Record<string, unknown>;
-      const rawKeys = Object.keys(raw);
-      const missingReq = REQUIRED_BOOKING_RULE_KEYS.filter((k) => !(k in raw));
-      const extraKeys = rawKeys.filter((k) => !ALLOWED_BOOKING_RULE_KEYS.has(k));
+      if (!capturedWrites?.bookingMerged) {
+        const missingReq = REQUIRED_BOOKING_RULE_KEYS.filter((k) => !(k in raw));
+        const extraKeys = Object.keys(raw).filter((k) => !ALLOWED_BOOKING_RULE_KEYS.has(k));
+        if (missingReq.length > 0) details.push(`missingReqKeys=[${missingReq.join(',')}]`);
+        if (extraKeys.length > 0) details.push(`extraKeys=[${extraKeys.join(',')}]`);
+      }
       details.push(
         `status=${String(raw.status)}`,
         `earlyCheckOut=${describeFieldType(raw.earlyCheckOut)}:${String(raw.earlyCheckOut)}`,
-        `refLen=${typeof raw.reference === 'string' ? raw.reference.length : describeFieldType(raw.reference)}`,
-        `guestNameLen=${typeof raw.guestName === 'string' ? raw.guestName.length : describeFieldType(raw.guestName)}`,
         `createdAt=${describeFieldType(raw.createdAt)}`,
-        `updatedAt=${describeFieldType(raw.updatedAt)}`,
-        `decisionAt=${describeFieldType(raw.earlyCheckOutDecisionAt)}`,
-        `retainedAt=${describeFieldType(raw.inventoryRetainedAt)}`,
-        `releasedAt=${describeFieldType(raw.inventoryReleasedAt)}`
+        `updatedAt=${describeFieldType(raw.updatedAt)}`
       );
-      if (missingReq.length > 0) details.push(`missingReqKeys=[${missingReq.join(',')}]`);
-      if (extraKeys.length > 0) details.push(`extraKeys=[${extraKeys.join(',')}]`);
+      if (raw.updatedAt !== undefined) {
+        try {
+          await updateDoc(bookingRef, { updatedAt: raw.updatedAt });
+          bookingNoOp = 'OK';
+        } catch {
+          bookingNoOp = 'DENIED';
+        }
+        details.push(`bookingNoOp=${bookingNoOp}`);
+      }
     }
   } catch {
     details.push('bookingRead=denied');
+  }
+
+  // Exact-value no-op probes for first room & first assignment doc belonging to this booking
+  const firstRoomNo = booking.roomNumbers?.[0];
+  if (firstRoomNo) {
+    try {
+      const roomRef = doc(db, 'pms_rooms', `room-${firstRoomNo}`);
+      const roomSnap = await getDoc(roomRef);
+      if (roomSnap.exists()) {
+        const roomRaw = roomSnap.data() as Record<string, unknown>;
+        if (roomRaw.updatedBy === session.uid) {
+          try {
+            await updateDoc(roomRef, { updatedBy: roomRaw.updatedBy });
+            details.push('roomNoOp=OK');
+          } catch {
+            details.push('roomNoOp=DENIED');
+          }
+        }
+      }
+    } catch {
+      details.push('roomProbe=readDenied');
+    }
+  }
+
+  const firstLock = capturedWrites?.assignments?.find((a) => String(a.id || '').startsWith('lock-'));
+  if (firstLock && typeof firstLock.id === 'string') {
+    try {
+      const lockRef = doc(db, 'pms_room_assignments', firstLock.id);
+      const lockSnap = await getDoc(lockRef);
+      if (!lockSnap.exists()) {
+        details.push('firstLockExists=false');
+      } else {
+        const lockRaw = lockSnap.data() as Record<string, unknown>;
+        details.push(`firstLockExists=true/status=${String(lockRaw.status)}`);
+        if (lockRaw.bookingId === booking.id && lockRaw.updatedBy === session.uid) {
+          try {
+            await updateDoc(lockRef, { updatedBy: lockRaw.updatedBy });
+            details.push('lockNoOp=OK');
+          } catch {
+            details.push('lockNoOp=DENIED');
+          }
+        }
+      }
+    } catch {
+      details.push('lockProbe=readDenied');
+    }
   }
 
   const rawMsg = rawError instanceof Error ? rawError.message : String(rawError ?? '');
@@ -3526,6 +3942,12 @@ async function diagnoseEarlyCheckoutPermissionDenied(params: {
 
   if (!idValid) {
     return `Firestore denied write permission because booking ID "${booking.id}" does not match allowed ID characters [a-zA-Z0-9_-]. (${summary})`;
+  }
+  if (ruleViolations.length > 0) {
+    return `Firestore rejected this PMS write because field(s) failed security-rule validation: ${ruleViolations.slice(0, 6).join(', ')}. [Diag: ${summary}]`;
+  }
+  if (bookingNoOp === 'OK') {
+    return `Base booking updates are allowed, and all local rule checks passed — live deployed Firestore security rules likely do not include the new early check-out fields or target collection rule. [Diag: ${summary}]`;
   }
   return `Firestore denied write permission. Verify you are signed in with the verified Google Owner/Manager account and that deployed security rules match this action. [Diag: ${summary}]`;
 }
@@ -3607,8 +4029,10 @@ export async function releaseEarlyCheckoutRemainingDatesTransaction(options: {
     : 'Early checkout remaining dates retained';
 
   let txStage = 'init';
+  let capturedReleaseWrites: CapturedPmsRuleWrites = {};
   try {
     await runTransaction(db, async (tx) => {
+      capturedReleaseWrites = {};
       // Phase 1: ALL reads before ANY writes
       txStage = 'booking_read';
       const bookingRef = doc(db, 'pms_bookings', booking.id);
@@ -3697,19 +4121,20 @@ export async function releaseEarlyCheckoutRemainingDatesTransaction(options: {
 
       // Phase 2: ALL writes — preserve original dates, status, totals, and payment history (no auto-refund)
       txStage = 'tx_commit_booking_or_locks';
-      tx.update(
-        bookingRef,
-        stripUndefinedDeep({
-          earlyCheckOutReleasedRemaining: true,
-          earlyCheckOutPendingRelease: false,
-          earlyCheckOutDecisionBy: verifiedActorEmail,
-          earlyCheckOutDecisionAt: nowIso,
-          inventoryReleasedAt: nowIso,
-          inventoryReleasedBy: verifiedActorEmail,
-          inventoryReleaseReason: reason.slice(0, 300),
-          updatedAt: nowIso,
-        })
-      );
+      const releasePatch = stripUndefinedDeep({
+        earlyCheckOutReleasedRemaining: true,
+        earlyCheckOutPendingRelease: false,
+        earlyCheckOutDecisionBy: verifiedActorEmail,
+        earlyCheckOutDecisionAt: nowIso,
+        inventoryReleasedAt: nowIso,
+        inventoryReleasedBy: verifiedActorEmail,
+        inventoryReleaseReason: reason.slice(0, 300),
+        updatedAt: nowIso,
+      }) as Record<string, unknown>;
+      capturedReleaseWrites.bookingPatch = releasePatch;
+      capturedReleaseWrites.bookingMerged = { ...rawLive, ...releasePatch };
+      capturedReleaseWrites.assignments = [];
+      tx.update(bookingRef, releasePatch);
 
       for (const item of lockSnaps) {
         const existingData = item.snap.exists()
@@ -3719,7 +4144,7 @@ export async function releaseEarlyCheckoutRemainingDatesTransaction(options: {
           continue;
         }
         const base = allRooms.find((r) => r.roomNumber === item.roomNo);
-        tx.set(doc(db, 'pms_room_assignments', item.lockId), {
+        const lockPayload = {
           ...buildValidatedRoomAssignment(
             {
               id: item.lockId,
@@ -3738,7 +4163,9 @@ export async function releaseEarlyCheckoutRemainingDatesTransaction(options: {
             uid
           ),
           updatedAt: serverTimestamp(),
-        });
+        } as Record<string, unknown>;
+        capturedReleaseWrites.assignments.push(lockPayload);
+        tx.set(doc(db, 'pms_room_assignments', item.lockId), lockPayload);
       }
     });
   } catch (err) {
@@ -3749,6 +4176,7 @@ export async function releaseEarlyCheckoutRemainingDatesTransaction(options: {
         booking,
         session,
         rawError: err,
+        capturedWrites: capturedReleaseWrites,
       });
       throw new PmsTransactionValidationError(diagMessage);
     }
@@ -3838,8 +4266,10 @@ export async function retainEarlyCheckoutRemainingDatesTransaction(options: {
   let liveBookingRef = booking.reference;
 
   let retainStage = 'init';
+  let capturedRetainWrites: CapturedPmsRuleWrites = {};
   try {
     await runTransaction(db, async (tx) => {
+      capturedRetainWrites = {};
       // Phase 1: ALL reads before ANY writes
       retainStage = 'booking_read';
       const bookingRef = doc(db, 'pms_bookings', booking.id);
@@ -3874,19 +4304,19 @@ export async function retainEarlyCheckoutRemainingDatesTransaction(options: {
 
       // Phase 2: ALL writes — record retention metadata only; never alter financials or dates
       retainStage = 'tx_commit_booking';
-      tx.update(
-        bookingRef,
-        stripUndefinedDeep({
-          earlyCheckOutReleasedRemaining: false,
-          earlyCheckOutPendingRelease: false,
-          earlyCheckOutDecisionBy: verifiedActorEmail,
-          earlyCheckOutDecisionAt: nowIso,
-          inventoryRetainedAt: nowIso,
-          inventoryRetainedBy: verifiedActorEmail,
-          inventoryRetainedReason: trimmedReason.slice(0, 300),
-          updatedAt: nowIso,
-        })
-      );
+      const retainPatch = stripUndefinedDeep({
+        earlyCheckOutReleasedRemaining: false,
+        earlyCheckOutPendingRelease: false,
+        earlyCheckOutDecisionBy: verifiedActorEmail,
+        earlyCheckOutDecisionAt: nowIso,
+        inventoryRetainedAt: nowIso,
+        inventoryRetainedBy: verifiedActorEmail,
+        inventoryRetainedReason: trimmedReason.slice(0, 300),
+        updatedAt: nowIso,
+      }) as Record<string, unknown>;
+      capturedRetainWrites.bookingPatch = retainPatch;
+      capturedRetainWrites.bookingMerged = { ...rawLive, ...retainPatch };
+      tx.update(bookingRef, retainPatch);
     });
   } catch (err) {
     if (isFirestorePermissionDenied(err)) {
@@ -3896,6 +4326,7 @@ export async function retainEarlyCheckoutRemainingDatesTransaction(options: {
         booking,
         session,
         rawError: err,
+        capturedWrites: capturedRetainWrites,
       });
       throw new PmsTransactionValidationError(diagMessage);
     }
