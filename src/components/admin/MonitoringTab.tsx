@@ -170,7 +170,11 @@ export function MonitoringTab({
           snap.forEach((docSnap) => {
             list.push({ id: docSnap.id, ...(docSnap.data() as Omit<PmsRoomRecord, 'id'>) });
           });
-          list.sort((a, b) => a.roomNumber.localeCompare(b.roomNumber, undefined, { numeric: true }));
+          list.sort((a, b) =>
+            String(a.roomNumber || '').localeCompare(String(b.roomNumber || ''), undefined, {
+              numeric: true,
+            })
+          );
           setRooms(list);
         },
         () => {}

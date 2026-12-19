@@ -402,7 +402,7 @@ export function MediaGalleryTab({ serverToken }: { serverToken: string | null })
       setCopiedId(asset.id);
       window.setTimeout(() => setCopiedId(null), 1600);
     } catch {
-      // Clipboard fallback ignored
+      setErrorMsg(`Clipboard permission blocked. Copy manually: ${asset.src}`);
     }
   };
 
@@ -795,6 +795,7 @@ export function MediaGalleryTab({ serverToken }: { serverToken: string | null })
                       onClick={() => void handleMove(idxAll, -1)}
                       disabled={idxAll <= 0}
                       title="Move up"
+                      aria-label={`Move ${asset.title} up`}
                       className="w-8 h-8 border border-[#202D29]/15 inline-flex items-center justify-center disabled:opacity-35 cursor-pointer"
                     >
                       <ArrowUp className="w-3.5 h-3.5" />
@@ -804,6 +805,7 @@ export function MediaGalleryTab({ serverToken }: { serverToken: string | null })
                       onClick={() => void handleMove(idxAll, 1)}
                       disabled={idxAll >= allGalleryAssets.length - 1}
                       title="Move down"
+                      aria-label={`Move ${asset.title} down`}
                       className="w-8 h-8 border border-[#202D29]/15 inline-flex items-center justify-center disabled:opacity-35 cursor-pointer"
                     >
                       <ArrowDown className="w-3.5 h-3.5" />
@@ -812,6 +814,11 @@ export function MediaGalleryTab({ serverToken }: { serverToken: string | null })
                       type="button"
                       onClick={() => void handleToggleVisibility(asset)}
                       title={asset.visible ? 'Hide from public gallery' : 'Show in public gallery'}
+                      aria-label={
+                        asset.visible
+                          ? `Hide ${asset.title} from public gallery`
+                          : `Show ${asset.title} in public gallery`
+                      }
                       className="w-8 h-8 border border-[#202D29]/15 inline-flex items-center justify-center cursor-pointer"
                     >
                       {asset.visible ? (
@@ -824,6 +831,7 @@ export function MediaGalleryTab({ serverToken }: { serverToken: string | null })
                       type="button"
                       onClick={() => void handleCopySrc(asset)}
                       title="Copy asset URL / reference"
+                      aria-label={`Copy URL for ${asset.title}`}
                       className="w-8 h-8 border border-[#202D29]/15 inline-flex items-center justify-center cursor-pointer"
                     >
                       <Copy className="w-3.5 h-3.5" />
@@ -836,6 +844,7 @@ export function MediaGalleryTab({ serverToken }: { serverToken: string | null })
                       }}
                       disabled={uploading}
                       title="Replace image/video file"
+                      aria-label={`Replace media file for ${asset.title}`}
                       className="w-8 h-8 border border-[#202D29]/15 inline-flex items-center justify-center cursor-pointer"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
@@ -844,6 +853,7 @@ export function MediaGalleryTab({ serverToken }: { serverToken: string | null })
                       type="button"
                       onClick={() => setEditingAsset({ ...asset })}
                       title="Edit details"
+                      aria-label={`Edit details for ${asset.title}`}
                       className="w-8 h-8 border border-[#202D29]/15 inline-flex items-center justify-center cursor-pointer"
                     >
                       <Edit3 className="w-3.5 h-3.5" />

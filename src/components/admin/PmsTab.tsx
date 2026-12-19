@@ -66,6 +66,11 @@ import {
 import { isEnquiryConverted } from '../../services/enquiryLifecycle';
 import { sanitizeFirestoreId } from '../../services/dbValidation';
 import { PMS_NAV_ITEMS, type PmsSubViewSlug } from '../../utils/adminRoutes';
+import {
+  compareStringsAsc,
+  compareTimestampsDesc,
+  toIsoTimestampString,
+} from '../../utils/timestamp';
 import type { RolePermissions } from '../../utils/rbac';
 import type {
   AuditLogRecord,
@@ -278,6 +283,56 @@ export function PmsTab({
     }
   }, []);
 
+  // Escape-to-close topmost open PMS modal or drawer
+  useEffect(() => {
+    const hasOpenOverlay = Boolean(
+      printPreviewBooking ||
+        extendStayModalBooking ||
+        checkOutModalBooking ||
+        checkInPromptBooking ||
+        bookingModalOpen ||
+        folioBooking ||
+        selectedRoom
+    );
+    if (!hasOpenOverlay) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (printPreviewBooking) {
+        setPrintPreviewBooking(null);
+      } else if (extendStayModalBooking && !extendStayBusy) {
+        setExtendStayModalBooking(null);
+      } else if (checkOutModalBooking && !coBusy) {
+        setCheckOutModalBooking(null);
+      } else if (checkInPromptBooking && !checkInBusy) {
+        setCheckInPromptBooking(null);
+      } else if (bookingModalOpen && !savingBooking) {
+        setBookingModalOpen(false);
+      } else if (folioBooking && !folioBusy) {
+        setFolioBooking(null);
+        setConfirmCancel(false);
+      } else if (selectedRoom && !savingRoom) {
+        setSelectedRoom(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    bookingModalOpen,
+    checkInBusy,
+    checkInPromptBooking,
+    coBusy,
+    extendStayBusy,
+    extendStayModalBooking,
+    folioBooking,
+    folioBusy,
+    printPreviewBooking,
+    savingBooking,
+    savingRoom,
+    selectedRoom,
+    checkOutModalBooking,
+  ]);
+
   // Firestore real-time subscriptions
   useEffect(() => {
     if (!isCloudAuthed) return;
@@ -295,7 +350,7 @@ export function PmsTab({
         snap.forEach((docSnap) => {
           list.push({ id: docSnap.id, ...(docSnap.data() as Omit<PmsRoomRecord, 'id'>) });
         });
-        list.sort((a, b) => a.roomNumber.localeCompare(b.roomNumber, undefined, { numeric: true }));
+        list.sort((a, b) => compareStringsAsc(a.roomNumber, b.roomNumber, true));
         setRooms(list);
       },
       (err) => setSyncError(err.message)
@@ -308,9 +363,18 @@ export function PmsTab({
         (snap) => {
           const list: PmsBookingRecord[] = [];
           snap.forEach((docSnap) => {
-            list.push({ id: docSnap.id, ...(docSnap.data() as Omit<PmsBookingRecord, 'id'>) });
+            const raw = docSnap.data() as Record<string, unknown>;
+            list.push({
+              id: docSnap.id,
+              ...(raw as Omit<PmsBookingRecord, 'id'>),
+              createdAt: toIsoTimestampString(raw.createdAt),
+              updatedAt: toIsoTimestampString(raw.updatedAt) || undefined,
+              checkedInAt: toIsoTimestampString(raw.checkedInAt) || undefined,
+              checkedOutAt: toIsoTimestampString(raw.checkedOutAt) || undefined,
+              cancelledAt: toIsoTimestampString(raw.cancelledAt) || undefined,
+            });
           });
-          list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          list.sort((a, b) => compareTimestampsDesc(a.createdAt, b.createdAt));
           setBookings(list);
           setFolioBooking((prev) => (prev ? list.find((b) => b.id === prev.id) || null : null));
         },
@@ -340,9 +404,14 @@ export function PmsTab({
       (snap) => {
         const logs: AuditLogRecord[] = [];
         snap.forEach((d) => {
-          logs.push({ id: d.id, ...(d.data() as Omit<AuditLogRecord, 'id'>) });
+          const raw = d.data() as Record<string, unknown>;
+          logs.push({
+            id: d.id,
+            ...(raw as Omit<AuditLogRecord, 'id'>),
+            createdAt: toIsoTimestampString(raw.createdAt),
+          });
         });
-        logs.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+        logs.sort((a, b) => compareTimestampsDesc(a.createdAt, b.createdAt));
         setRoomAuditHistory(logs);
       },
       () => setRoomAuditHistory([])
@@ -1146,7 +1215,7 @@ export function PmsTab({
     () =>
       bookings
         .filter((b) => b.status === 'Pending' || b.status === 'Reserved' || b.status === 'Confirmed')
-        .sort((a, b) => a.checkInDate.localeCompare(b.checkInDate)),
+        .sort((a, b) => compareStringsAsc(a.checkInDate, b.checkInDate)),
     [bookings]
   );
 
@@ -1154,7 +1223,7 @@ export function PmsTab({
     () =>
       bookings
         .filter((b) => b.status === 'Checked In')
-        .sort((a, b) => a.checkOutDate.localeCompare(b.checkOutDate)),
+        .sort((a, b) => compareStringsAsc(a.checkOutDate, b.checkOutDate)),
     [bookings]
   );
 
@@ -1201,7 +1270,7 @@ export function PmsTab({
         }
         existing.totalPaid += b.paidAmount;
         if (!existing.guestEmail && b.guestEmail) existing.guestEmail = b.guestEmail;
-        if ((b.checkInDate || '').localeCompare(existing.latestBooking.checkInDate || '') > 0) {
+        if (compareStringsAsc(b.checkInDate, existing.latestBooking.checkInDate) > 0) {
           existing.latestBooking = b;
         }
       }
@@ -1217,7 +1286,7 @@ export function PmsTab({
           g.guestEmail.toLowerCase().includes(q)
       )
       .sort((a, b) =>
-        (b.latestBooking.checkInDate || '').localeCompare(a.latestBooking.checkInDate || '')
+        compareStringsAsc(b.latestBooking.checkInDate, a.latestBooking.checkInDate)
       );
   }, [bookings, guestSearch]);
 
@@ -3370,7 +3439,10 @@ export function PmsTab({
                     >
                       <p className="font-medium text-[#202D29]">{log.newSummary || log.action}</p>
                       <p className="text-[#6F7D70] tabular-nums">
-                        {log.actorEmail} · {new Date(log.createdAt).toLocaleString()}
+                        {log.actorEmail} ·{' '}
+                        {log.createdAt && !Number.isNaN(Date.parse(log.createdAt))
+                          ? new Date(log.createdAt).toLocaleString()
+                          : 'Pending sync'}
                       </p>
                     </div>
                   ))}
@@ -4075,8 +4147,13 @@ export function PmsTab({
 
       {/* PRINTABLE FOLIO RECEIPT MODAL */}
       {printPreviewBooking && (
-        <div className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white max-w-xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 text-xs border border-[#202D29]/20">
+        <div
+          className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4 sri-print-folio-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Printable folio receipt for ${printPreviewBooking.reference}`}
+        >
+          <div className="bg-white max-w-xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 text-xs border border-[#202D29]/20 sri-print-folio">
             <div className="flex items-start justify-between pb-3 border-b border-[#202D29]/15 print:border-black">
               <div>
                 <p className="font-display text-2xl text-[#202D29]">{settings.name}</p>
@@ -4096,6 +4173,7 @@ export function PmsTab({
                 </button>
                 <button
                   type="button"
+                  aria-label="Close printable folio receipt"
                   onClick={() => setPrintPreviewBooking(null)}
                   className="w-9 h-9 border border-[#202D29]/20 inline-flex items-center justify-center cursor-pointer"
                 >
@@ -4204,12 +4282,14 @@ export function PmsTab({
                   type="button"
                   onClick={() => setPrintPreviewBooking(folioBooking)}
                   title="Print / Download Guest Folio"
+                  aria-label="Print or download guest folio"
                   className="w-8 h-8 border border-[#202D29]/15 inline-flex items-center justify-center cursor-pointer"
                 >
                   <Printer className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
+                  aria-label="Close guest folio drawer"
                   onClick={() => {
                     setFolioBooking(null);
                     setConfirmCancel(false);
@@ -4498,35 +4578,67 @@ export function PmsTab({
                   />
                   <button
                     type="button"
-                    onClick={() =>
-                      void extendOrReleaseHoldTransaction({
-                        booking: folioBooking,
-                        allRooms: rooms,
-                        mode: 'extend',
-                        nextHoldDate: extendHoldDate || addKolkataDaysIso(1, todayKolkata, kolkataTickMs),
-                        nextHoldTime: extendHoldTime,
-                        actorEmail,
-                        actorRole,
-                      }).catch((err: Error) => setSyncError(err.message))
-                    }
-                    className="px-3 h-9 bg-[#202D29] text-[#FCFAF6] cursor-pointer"
+                    disabled={folioBusy}
+                    onClick={async () => {
+                      if (folioBusy) return;
+                      setFolioBusy(true);
+                      setSyncError('');
+                      try {
+                        const targetDate =
+                          extendHoldDate || addKolkataDaysIso(1, todayKolkata, kolkataTickMs);
+                        await extendOrReleaseHoldTransaction({
+                          booking: folioBooking,
+                          allRooms: rooms,
+                          mode: 'extend',
+                          nextHoldDate: targetDate,
+                          nextHoldTime: extendHoldTime,
+                          actorEmail,
+                          actorRole,
+                        });
+                        setActionNotice(
+                          `Hold extended for ${folioBooking.reference} until ${targetDate} ${extendHoldTime}.`
+                        );
+                      } catch (err) {
+                        setSyncError(
+                          err instanceof Error ? err.message : 'Failed to extend hold.'
+                        );
+                      } finally {
+                        setFolioBusy(false);
+                      }
+                    }}
+                    className="px-3 h-9 bg-[#202D29] text-[#FCFAF6] disabled:opacity-50 cursor-pointer"
                   >
-                    Extend Hold
+                    {folioBusy ? 'Saving...' : 'Extend Hold'}
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      void extendOrReleaseHoldTransaction({
-                        booking: folioBooking,
-                        allRooms: rooms,
-                        mode: 'release',
-                        actorEmail,
-                        actorRole,
-                      }).catch((err: Error) => setSyncError(err.message))
-                    }
-                    className="px-3 h-9 border border-red-400 text-red-800 cursor-pointer"
+                    disabled={folioBusy}
+                    onClick={async () => {
+                      if (folioBusy) return;
+                      setFolioBusy(true);
+                      setSyncError('');
+                      try {
+                        await extendOrReleaseHoldTransaction({
+                          booking: folioBooking,
+                          allRooms: rooms,
+                          mode: 'release',
+                          actorEmail,
+                          actorRole,
+                        });
+                        setActionNotice(
+                          `Released held rooms for ${folioBooking.reference}.`
+                        );
+                      } catch (err) {
+                        setSyncError(
+                          err instanceof Error ? err.message : 'Failed to release rooms.'
+                        );
+                      } finally {
+                        setFolioBusy(false);
+                      }
+                    }}
+                    className="px-3 h-9 border border-red-400 text-red-800 disabled:opacity-50 cursor-pointer"
                   >
-                    Release Rooms
+                    {folioBusy ? 'Releasing...' : 'Release Rooms'}
                   </button>
                 </div>
               </div>
@@ -4615,7 +4727,11 @@ export function PmsTab({
                       <div className="flex gap-2">
                         <button
                           type="button"
+                          disabled={folioBusy}
                           onClick={async () => {
+                            if (folioBusy) return;
+                            setFolioBusy(true);
+                            setSyncError('');
                             try {
                               await cancelBookingTransaction({
                                 booking: folioBooking,
@@ -4625,15 +4741,21 @@ export function PmsTab({
                                 actorRole,
                               });
                               setConfirmCancel(false);
+                              setCancelReason('');
+                              setActionNotice(
+                                `Cancelled booking ${folioBooking.reference} and freed assigned rooms.`
+                              );
                             } catch (err) {
                               setSyncError(
                                 err instanceof Error ? err.message : 'Failed to cancel booking.'
                               );
+                            } finally {
+                              setFolioBusy(false);
                             }
                           }}
-                          className="flex-1 h-9 bg-red-700 text-white cursor-pointer"
+                          className="flex-1 h-9 bg-red-700 text-white disabled:opacity-50 cursor-pointer"
                         >
-                          Confirm Cancellation
+                          {folioBusy ? 'Cancelling...' : 'Confirm Cancellation'}
                         </button>
                         <button
                           type="button"

@@ -40,7 +40,15 @@ import {
   runClientEnquiryAutoClose,
 } from '../../services/enquiryLifecycle';
 import type { RolePermissions } from '../../utils/rbac';
+import { buildWhatsAppUrl } from '../../utils/whatsapp';
 import type { EnquiryRecord, EnquiryStatus, StaffRole } from '../../types/admin';
+
+function normalizeGuestWhatsAppDigits(rawPhone: string): string {
+  const digits = (rawPhone || '').replace(/[^\d]/g, '');
+  if (digits.length === 10) return `91${digits}`;
+  if (digits.length === 11 && digits.startsWith('0')) return `91${digits.slice(1)}`;
+  return digits.length >= 8 ? digits : '';
+}
 
 interface EnquiriesInboxTabProps {
   isCloudAuthed: boolean;
@@ -83,7 +91,7 @@ export function EnquiriesInboxTab({
   onConvertEnquiryToPms,
   onOpenPmsBooking,
 }: EnquiriesInboxTabProps) {
-  const { settings, buildQuickWhatsAppUrl } = useSiteContent();
+  const { settings } = useSiteContent();
 
   const [enquiries, setEnquiries] = useState<EnquiryRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1021,18 +1029,37 @@ export function EnquiriesInboxTab({
                 <Phone className="w-3.5 h-3.5" />
                 <span>Call Guest</span>
               </a>
-              <a
-                href={buildQuickWhatsAppUrl(
-                  `Namaste ${selectedEnquiry.fullName}, regarding your enquiry ${selectedEnquiry.reference} at Hotel Shri Ram International, Anpara:`
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex-1 min-h-[40px] px-3 border border-[#202D29]/20 text-xs font-medium text-[#202D29] hover:border-[#A88A5C] inline-flex items-center justify-center gap-1.5"
-              >
-                <MessageSquare className="w-3.5 h-3.5 text-emerald-700" />
-                <span>Open WhatsApp</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
+              {(() => {
+                const guestDigits = normalizeGuestWhatsAppDigits(selectedEnquiry.mobileNumber);
+                if (!guestDigits) {
+                  return (
+                    <button
+                      type="button"
+                      disabled
+                      title="Guest mobile number does not contain enough digits for WhatsApp"
+                      className="flex-1 min-h-[40px] px-3 border border-[#202D29]/15 text-xs font-medium text-[#6F7D70] opacity-60 cursor-not-allowed inline-flex items-center justify-center gap-1.5"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      <span>WhatsApp Unavailable</span>
+                    </button>
+                  );
+                }
+                return (
+                  <a
+                    href={buildWhatsAppUrl(
+                      `Namaste ${selectedEnquiry.fullName}, regarding your enquiry ${selectedEnquiry.reference} at ${settings.name}, Anpara:`,
+                      guestDigits
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 min-h-[40px] px-3 border border-[#202D29]/20 text-xs font-medium text-[#202D29] hover:border-[#A88A5C] inline-flex items-center justify-center gap-1.5"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>WhatsApp Guest</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                );
+              })()}
             </div>
 
             {/* Workflow Controls */}

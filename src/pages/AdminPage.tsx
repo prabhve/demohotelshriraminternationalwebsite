@@ -6,7 +6,6 @@ import {
   Activity,
   BedDouble,
   CalendarClock,
-  ChevronDown,
   ChevronRight,
   ExternalLink,
   FileEdit,
@@ -71,6 +70,30 @@ const ALL_ADMIN_TABS: TabNavItem[] = [
     icon: Activity,
   },
   {
+    key: 'pms',
+    slug: 'pms',
+    label: 'PMS',
+    shortLabel: 'PMS',
+    group: 'Operations & PMS',
+    icon: BedDouble,
+  },
+  {
+    key: 'enquiries',
+    slug: 'enquiries',
+    label: 'Guest Enquiries',
+    shortLabel: 'Enquiries',
+    group: 'Operations & PMS',
+    icon: Inbox,
+  },
+  {
+    key: 'events',
+    slug: 'events',
+    label: 'Events Management',
+    shortLabel: 'Events',
+    group: 'Operations & PMS',
+    icon: CalendarClock,
+  },
+  {
     key: 'cms',
     slug: 'cms',
     label: 'Website CMS',
@@ -85,30 +108,6 @@ const ALL_ADMIN_TABS: TabNavItem[] = [
     shortLabel: 'Media',
     group: 'Website & Content',
     icon: Images,
-  },
-  {
-    key: 'events',
-    slug: 'events',
-    label: 'Events Management',
-    shortLabel: 'Events',
-    group: 'Operations & PMS',
-    icon: CalendarClock,
-  },
-  {
-    key: 'enquiries',
-    slug: 'enquiries',
-    label: 'Guest Enquiries',
-    shortLabel: 'Enquiries',
-    group: 'Operations & PMS',
-    icon: Inbox,
-  },
-  {
-    key: 'pms',
-    slug: 'pms',
-    label: 'PMS',
-    shortLabel: 'PMS',
-    group: 'Operations & PMS',
-    icon: BedDouble,
   },
   {
     key: 'staff',
@@ -188,8 +187,8 @@ export default function AdminPage() {
   const [activeTab, setActiveTab] = useState<AdminTabKey>('overview');
   const [activeCmsSlug, setActiveCmsSlug] = useState<CmsPageSlug>('settings');
   const [activePmsSlug, setActivePmsSlug] = useState<PmsSubViewSlug>('rooms');
-  const [cmsNavExpanded, setCmsNavExpanded] = useState(true);
-  const [pmsNavExpanded, setPmsNavExpanded] = useState(true);
+  const [cmsNavExpanded, setCmsNavExpanded] = useState(false);
+  const [pmsNavExpanded, setPmsNavExpanded] = useState(false);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [prefillEnquiry, setPrefillEnquiry] = useState<EnquiryRecord | null>(null);
@@ -540,16 +539,16 @@ export default function AdminPage() {
   const renderSidebarNav = () => {
     const groups: TabNavItem['group'][] = [
       'Command',
-      'Website & Content',
       'Operations & PMS',
+      'Website & Content',
       'Governance & System',
     ];
     return groups.map((grp) => {
       const items = visibleTabs.filter((t) => t.group === grp);
       if (items.length === 0) return null;
       return (
-        <div key={grp} className="space-y-1 pt-2 first:pt-0">
-          <p className="px-3 text-[10px] font-medium uppercase tracking-wider text-[#D6BE96]/75">
+        <div key={grp} className="space-y-1 pt-3 first:pt-0">
+          <p className="px-3 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#D6BE96]/70">
             {grp}
           </p>
           {items.map((tab) => {
@@ -557,53 +556,67 @@ export default function AdminPage() {
             const active = !routeDenied && activeTab === tab.key;
             const isCmsParent = tab.key === 'cms';
             const isPmsParent = tab.key === 'pms';
+            const hasDropdown = isCmsParent || isPmsParent;
+            const isExpanded = isCmsParent ? cmsNavExpanded : pmsNavExpanded;
 
             return (
               <div key={tab.key} className="space-y-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (isCmsParent && activeTab === 'cms') {
-                      setCmsNavExpanded((prev) => !prev);
-                    } else if (isPmsParent && activeTab === 'pms') {
-                      setPmsNavExpanded((prev) => !prev);
-                    } else {
-                      handleSelectTab(tab.key);
-                    }
-                  }}
-                  className={`w-full min-h-[40px] px-3.5 py-2 text-left text-xs font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                <div
+                  className={`w-full min-h-[40px] flex items-center justify-between transition-colors ${
                     active
-                      ? 'bg-[#A88A5C] text-[#FCFAF6]'
-                      : 'text-[#FCFAF6]/80 hover:bg-[#FCFAF6]/10 hover:text-[#FCFAF6]'
+                      ? 'bg-[#A88A5C] text-[#FCFAF6] shadow-sm'
+                      : 'text-[#FCFAF6]/82 hover:bg-[#FCFAF6]/8 hover:text-[#FCFAF6]'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5 truncate">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTab(tab.key)}
+                    className="flex-1 min-w-0 min-h-[40px] pl-3.5 pr-2 py-2 text-left text-xs font-medium flex items-center gap-2.5 cursor-pointer"
+                  >
                     <Icon className="w-4 h-4 shrink-0" />
                     <span className="truncate">{tab.label}</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 shrink-0">
-                    {isCmsParent && draftSectionKeys.length > 0 && (
-                      <span className="px-1.5 py-0.5 bg-amber-400 text-[#202D29] text-[10px] font-bold">
-                        {draftSectionKeys.length}
-                      </span>
-                    )}
-                    {isCmsParent &&
-                      (cmsNavExpanded ? (
-                        <ChevronDown className="w-3.5 h-3.5 opacity-80" />
-                      ) : (
-                        <ChevronRight className="w-3.5 h-3.5 opacity-80" />
-                      ))}
-                    {isPmsParent &&
-                      (pmsNavExpanded ? (
-                        <ChevronDown className="w-3.5 h-3.5 opacity-80" />
-                      ) : (
-                        <ChevronRight className="w-3.5 h-3.5 opacity-80" />
-                      ))}
-                  </span>
-                </button>
+                  </button>
+
+                  {isCmsParent && draftSectionKeys.length > 0 && (
+                    <span
+                      title={`${draftSectionKeys.length} pending draft(s)`}
+                      className="px-1.5 py-0.5 bg-amber-400 text-[#202D29] text-[10px] font-bold leading-none tabular-nums shrink-0"
+                    >
+                      {draftSectionKeys.length}
+                    </span>
+                  )}
+
+                  {hasDropdown && (
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${tab.label} submenu`}
+                      title={isExpanded ? `Collapse ${tab.label}` : `Expand ${tab.label}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (isCmsParent) {
+                          setCmsNavExpanded((prev) => !prev);
+                        } else if (isPmsParent) {
+                          setPmsNavExpanded((prev) => !prev);
+                        }
+                      }}
+                      className={`w-9 min-h-[40px] inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                        active
+                          ? 'hover:bg-black/10 text-[#FCFAF6]'
+                          : 'hover:bg-[#FCFAF6]/10 text-[#FCFAF6]/70 hover:text-[#FCFAF6]'
+                      }`}
+                    >
+                      <ChevronRight
+                        className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                          isExpanded ? 'rotate-90' : ''
+                        }`}
+                      />
+                    </button>
+                  )}
+                </div>
 
                 {isCmsParent && cmsNavExpanded && (
-                  <div className="pl-5 pr-1 py-1 space-y-0.5 border-l border-[#FCFAF6]/15 ml-4">
+                  <div className="pl-3 pr-1 py-1 space-y-0.5 border-l border-[#A88A5C]/40 ml-5">
                     {CMS_NAV_ITEMS.map((sub) => {
                       const subActive = active && activeCmsSlug === sub.slug;
                       return (
@@ -614,7 +627,7 @@ export default function AdminPage() {
                           className={`w-full py-1.5 px-2.5 text-left text-[11px] flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                             subActive
                               ? 'bg-[#FCFAF6]/15 text-[#FCFAF6] font-medium'
-                              : 'text-[#FCFAF6]/70 hover:text-[#FCFAF6] hover:bg-[#FCFAF6]/5'
+                              : 'text-[#FCFAF6]/70 hover:text-[#FCFAF6] hover:bg-[#FCFAF6]/6'
                           }`}
                         >
                           <span className="truncate">{sub.label}</span>
@@ -625,7 +638,7 @@ export default function AdminPage() {
                 )}
 
                 {isPmsParent && pmsNavExpanded && (
-                  <div className="pl-5 pr-1 py-1 space-y-0.5 border-l border-[#FCFAF6]/15 ml-4">
+                  <div className="pl-3 pr-1 py-1 space-y-0.5 border-l border-[#A88A5C]/40 ml-5">
                     {visiblePmsItems.map((sub) => {
                       const subActive = active && activePmsSlug === sub.slug;
                       return (
@@ -636,7 +649,7 @@ export default function AdminPage() {
                           className={`w-full py-1.5 px-2.5 text-left text-[11px] flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                             subActive
                               ? 'bg-[#FCFAF6]/15 text-[#FCFAF6] font-medium'
-                              : 'text-[#FCFAF6]/70 hover:text-[#FCFAF6] hover:bg-[#FCFAF6]/5'
+                              : 'text-[#FCFAF6]/70 hover:text-[#FCFAF6] hover:bg-[#FCFAF6]/6'
                           }`}
                         >
                           <span className="truncate">{sub.label}</span>
@@ -671,7 +684,7 @@ export default function AdminPage() {
           </div>
         </div>
 
-        <nav aria-label="Admin sections" className="flex-1 p-3 space-y-3 overflow-y-auto">
+        <nav aria-label="Admin sections" className="flex-1 p-3 space-y-2 overflow-y-auto sri-sidebar-scroll">
           {renderSidebarNav()}
         </nav>
 
@@ -713,7 +726,7 @@ export default function AdminPage() {
             className="fixed inset-0 bg-black/50"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative z-10 w-72 max-w-[85vw] bg-[#202D29] text-[#FCFAF6] flex flex-col justify-between p-4 overflow-y-auto">
+          <aside className="relative z-10 w-72 max-w-[85vw] bg-[#202D29] text-[#FCFAF6] flex flex-col justify-between p-4 overflow-y-auto sri-sidebar-scroll">
             <div className="space-y-4">
               <div className="flex items-center justify-between pb-3 border-b border-[#FCFAF6]/10">
                 <div>

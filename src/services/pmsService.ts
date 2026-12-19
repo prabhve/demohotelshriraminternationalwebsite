@@ -27,6 +27,7 @@ import {
   validatePmsBookingInput,
   validatePmsRoomInput,
 } from './dbValidation';
+import { compareStringsAsc, compareTimestampsDesc } from '../utils/timestamp';
 
 export function buildCanonical40Rooms(defaultTariff = 2200): PmsRoomRecord[] {
   const list: PmsRoomRecord[] = [];
@@ -260,7 +261,7 @@ export function getRoomOperationalSnapshot(options: {
   const currentStay =
     roomBookings
       .filter((b) => b.status === 'Checked In')
-      .sort((a, b) => a.checkInDate.localeCompare(b.checkInDate))[0] || null;
+      .sort((a, b) => compareStringsAsc(a.checkInDate, b.checkInDate))[0] || null;
 
   const isOverdueCheckout = Boolean(
     currentStay &&
@@ -274,7 +275,7 @@ export function getRoomOperationalSnapshot(options: {
         (b.status === 'Pending' || b.status === 'Reserved' || b.status === 'Confirmed') &&
         !isBookingHoldExpired(b, nowMs)
     )
-    .sort((a, b) => a.checkInDate.localeCompare(b.checkInDate));
+    .sort((a, b) => compareStringsAsc(a.checkInDate, b.checkInDate));
 
   // A reservation starting on or before today (with checkout > today) is an active today arrival.
   const arrivingToday =
@@ -294,7 +295,12 @@ export function getRoomOperationalSnapshot(options: {
 
   const pastBookings = roomBookings
     .filter((b) => b.status === 'Checked Out' || b.status === 'Cancelled')
-    .sort((a, b) => (b.checkedOutAt || b.checkOutDate || b.createdAt || '').localeCompare(a.checkedOutAt || a.checkOutDate || a.createdAt || ''));
+    .sort((a, b) =>
+      compareTimestampsDesc(
+        a.checkedOutAt || a.checkOutDate || a.createdAt,
+        b.checkedOutAt || b.checkOutDate || b.createdAt
+      )
+    );
 
   let displayStatus: PmsRoomStatus = 'Available';
   if (options.room.status === 'Maintenance') {

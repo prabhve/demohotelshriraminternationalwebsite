@@ -1,6 +1,7 @@
 import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { recordAuditLog } from './auditService';
+import { toIsoTimestampString } from '../utils/timestamp';
 import type {
   EnquiryClosedReason,
   EnquiryConversionStatus,
@@ -21,19 +22,8 @@ export function getKolkataTodayDateIso(nowMs = Date.now()): string {
 }
 
 export function parseTimestampToIso(val: unknown): string | undefined {
-  if (!val) return undefined;
-  if (typeof val === 'string') {
-    const trimmed = val.trim();
-    return trimmed ? trimmed : undefined;
-  }
-  if (typeof val === 'object' && val !== null && 'toDate' in val) {
-    try {
-      return (val as { toDate: () => Date }).toDate().toISOString();
-    } catch {
-      return undefined;
-    }
-  }
-  return undefined;
+  const iso = toIsoTimestampString(val);
+  return iso || undefined;
 }
 
 export function isEnquiryConverted(enq: Partial<EnquiryRecord>): boolean {

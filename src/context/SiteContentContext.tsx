@@ -920,7 +920,7 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
         snap.forEach((docSnap) => {
           list.push(docSnap.data() as EventRecord);
         });
-        list.sort((a, b) => (a.eventDate || '').localeCompare(b.eventDate || ''));
+        list.sort((a, b) => String(a.eventDate || '').localeCompare(String(b.eventDate || '')));
         setPublishedEvents(list);
       },
       () => {
@@ -989,13 +989,16 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
         const list: CmsRevisionRecord[] = [];
         snap.forEach((docSnap) => {
           const raw = docSnap.data() as Record<string, unknown>;
-          const pubTs = raw.publishedAt as { toDate?: () => Date } | string | undefined;
-          const publishedAt =
-            typeof pubTs === 'string'
-              ? pubTs
-              : pubTs?.toDate
-                ? pubTs.toDate().toISOString()
-                : new Date().toISOString();
+          const pubIso = raw.publishedAt
+            ? typeof raw.publishedAt === 'string'
+              ? raw.publishedAt
+              : (raw.publishedAt as { toDate?: () => Date; seconds?: number })?.toDate
+                ? (raw.publishedAt as { toDate: () => Date }).toDate().toISOString()
+                : typeof (raw.publishedAt as { seconds?: number }).seconds === 'number'
+                  ? new Date((raw.publishedAt as { seconds: number }).seconds * 1000).toISOString()
+                  : ''
+            : '';
+          const publishedAt = pubIso || new Date().toISOString();
           list.push({
             id: docSnap.id,
             sectionKey: String(raw.sectionKey || ''),
@@ -1006,7 +1009,7 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
             note: raw.note ? String(raw.note) : undefined,
           });
         });
-        list.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+        list.sort((a, b) => String(b.publishedAt || '').localeCompare(String(a.publishedAt || '')));
         setRevisions(list);
       },
       (err) => {
@@ -1021,7 +1024,7 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
         snap.forEach((docSnap) => {
           list.push(docSnap.data() as EventRecord);
         });
-        list.sort((a, b) => (b.eventDate || '').localeCompare(a.eventDate || ''));
+        list.sort((a, b) => String(b.eventDate || '').localeCompare(String(a.eventDate || '')));
         setStaffEvents(list);
       },
       (err) => {
