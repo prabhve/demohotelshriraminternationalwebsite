@@ -96,7 +96,7 @@ export function normalizeEnquiryRecord(
     reference: String(d.reference || id),
     ...(d.clientSubmissionId ? { clientSubmissionId: String(d.clientSubmissionId) } : {}),
     ...(d.handoffNonce ? { handoffNonce: String(d.handoffNonce) } : {}),
-    enquiryType: String(d.enquiryType || 'Room Reservation'),
+    enquiryType: typeof d.enquiryType === 'string' ? d.enquiryType.trim() : '',
     fullName: String(d.fullName || ''),
     mobileNumber: String(d.mobileNumber || ''),
     email: String(d.email || ''),

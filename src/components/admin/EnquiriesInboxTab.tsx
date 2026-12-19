@@ -39,6 +39,12 @@ import {
   normalizeEnquiryRecord,
   runClientEnquiryAutoClose,
 } from '../../services/enquiryLifecycle';
+import {
+  classifyEnquiryCategory,
+  getEnquiryCategoryMeta,
+  getEnquiryPmsEligibility,
+  type EnquiryCategory,
+} from '../../utils/enquiryClassification';
 import type { RolePermissions } from '../../utils/rbac';
 import { buildWhatsAppUrl } from '../../utils/whatsapp';
 import type { EnquiryRecord, EnquiryStatus, StaffRole } from '../../types/admin';
@@ -99,6 +105,7 @@ export function EnquiriesInboxTab({
   const [statusMessage, setStatusMessage] = useState('');
 
   const [bucket, setBucket] = useState<InboxBucket>('active');
+  const [categoryFilter, setCategoryFilter] = useState<'all' | EnquiryCategory>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [workflowFilter, setWorkflowFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
@@ -188,8 +195,25 @@ export function EnquiriesInboxTab({
     return { active, closed, converted, autoClosed, total: enquiries.length };
   }, [enquiries]);
 
+  const categoryCounts = useMemo(() => {
+    const countsByCat: Record<EnquiryCategory, number> = {
+      room: 0,
+      banquet: 0,
+      dining: 0,
+      general: 0,
+      unknown: 0,
+    };
+    for (const enq of enquiries) {
+      countsByCat[classifyEnquiryCategory(enq)] += 1;
+    }
+    return countsByCat;
+  }, [enquiries]);
+
   const enquiryTypes = useMemo(
-    () => Array.from(new Set(enquiries.map((e) => e.enquiryType))).sort(),
+    () =>
+      Array.from(
+        new Set(enquiries.map((e) => e.enquiryType || 'Unclassified Enquiry'))
+      ).sort(),
     [enquiries]
   );
 
@@ -199,8 +223,12 @@ export function EnquiriesInboxTab({
       const closed = isEnquiryClosed(enq);
       if (bucket === 'active' && closed) return false;
       if (bucket === 'closed' && !closed) return false;
+      if (categoryFilter !== 'all' && classifyEnquiryCategory(enq) !== categoryFilter) {
+        return false;
+      }
       if (workflowFilter !== 'all' && enq.workflowStatus !== workflowFilter) return false;
-      if (typeFilter !== 'all' && enq.enquiryType !== typeFilter) return false;
+      const effectiveType = enq.enquiryType || 'Unclassified Enquiry';
+      if (typeFilter !== 'all' && effectiveType !== typeFilter) return false;
       const createdDay = enq.createdAt.slice(0, 10);
       if (dateFrom && createdDay < dateFrom) return false;
       if (dateTo && createdDay > dateTo) return false;
@@ -223,7 +251,17 @@ export function EnquiriesInboxTab({
       return b.createdAt.localeCompare(a.createdAt);
     });
     return list;
-  }, [bucket, dateFrom, dateTo, enquiries, searchTerm, sortOrder, typeFilter, workflowFilter]);
+  }, [
+    bucket,
+    categoryFilter,
+    dateFrom,
+    dateTo,
+    enquiries,
+    searchTerm,
+    sortOrder,
+    typeFilter,
+    workflowFilter,
+  ]);
 
   const openDrawer = (enq: EnquiryRecord) => {
     setSelectedEnquiry(enq);
@@ -461,6 +499,11 @@ export function EnquiriesInboxTab({
 
   const selectedIsConverted = Boolean(selectedEnquiry && isEnquiryConverted(selectedEnquiry));
   const selectedIsClosed = Boolean(selectedEnquiry && isEnquiryClosed(selectedEnquiry));
+  const selectedEligibility = useMemo(
+    () => getEnquiryPmsEligibility(selectedEnquiry),
+    [selectedEnquiry]
+  );
+  const selectedCategoryMeta = getEnquiryCategoryMeta(selectedEligibility.category);
   const selectedBookingId =
     selectedEnquiry?.convertedBookingId || selectedEnquiry?.linkedBookingId;
   const selectedBookingRef =
@@ -549,6 +592,38 @@ export function EnquiriesInboxTab({
               {counts.autoClosed} Closed — Inactive
             </span>
           </div>
+        </div>
+
+        {/* Category Workflow Tabs */}
+        <div
+          className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#202D29]/8"
+          aria-label="Filter enquiries by workflow category"
+        >
+          {(
+            [
+              { key: 'all', label: `All (${counts.total})` },
+              { key: 'room', label: `Room (${categoryCounts.room})` },
+              { key: 'banquet', label: `Banquet & Events (${categoryCounts.banquet})` },
+              { key: 'dining', label: `Dining (${categoryCounts.dining})` },
+              { key: 'general', label: `General (${categoryCounts.general})` },
+              ...(categoryCounts.unknown > 0
+                ? [{ key: 'unknown', label: `Needs Review (${categoryCounts.unknown})` }]
+                : []),
+            ] as Array<{ key: 'all' | EnquiryCategory; label: string }>
+          ).map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setCategoryFilter(item.key)}
+              className={`min-h-[32px] px-3 text-[11px] font-medium border transition-colors cursor-pointer ${
+                categoryFilter === item.key
+                  ? 'bg-[#A88A5C] text-[#FCFAF6] border-[#A88A5C]'
+                  : 'bg-white text-[#525852] border-[#202D29]/15 hover:border-[#A88A5C]'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
         </div>
 
         {/* Auto-Close Stale Enquiries Banner */}
@@ -752,7 +827,13 @@ export function EnquiriesInboxTab({
                       <p className="text-xs text-[#525852] line-clamp-2">{enq.summary}</p>
 
                       <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#6F7D70] tabular-nums">
-                        <span>{enq.enquiryType}</span>
+                        <span
+                          className={`px-1.5 py-0.5 border text-[10px] font-medium ${
+                            getEnquiryCategoryMeta(classifyEnquiryCategory(enq)).tone
+                          }`}
+                        >
+                          {enq.enquiryType || 'Unclassified Enquiry'}
+                        </span>
                         <span>·</span>
                         <span>
                           {enq.whatsappHandoffStatus === 'initiated'
@@ -811,8 +892,13 @@ export function EnquiriesInboxTab({
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-[11px] font-mono text-[#8C7046] break-all">
-                    {selectedEnquiry.reference} · {selectedEnquiry.enquiryType}
+                    {selectedEnquiry.reference} · {selectedEnquiry.enquiryType || 'Unclassified Enquiry'}
                   </p>
+                  <span
+                    className={`px-2 py-0.5 border text-[10px] font-medium ${selectedCategoryMeta.tone}`}
+                  >
+                    {selectedCategoryMeta.label}
+                  </span>
                   <span
                     className={`px-2 py-0.5 border text-[10px] font-medium ${
                       getEnquiryDisplayBadge(selectedEnquiry).tone
@@ -955,8 +1041,12 @@ export function EnquiriesInboxTab({
                     <div>
                       <span className="text-[#6F7D70]">Guests:</span>{' '}
                       <strong className="text-[#202D29]">
-                        {selectedEnquiry.adults ?? 1} Adults, {selectedEnquiry.children ?? 0}{' '}
-                        Children
+                        {selectedEnquiry.adults !== undefined
+                          ? `${selectedEnquiry.adults} Adults`
+                          : 'Adults not specified'}
+                        {selectedEnquiry.children !== undefined
+                          ? `, ${selectedEnquiry.children} Children`
+                          : ''}
                       </strong>
                     </div>
                   )}
@@ -1181,23 +1271,36 @@ export function EnquiriesInboxTab({
                 )}
 
                 {permissions.canManageBookings && (
-                  <button
-                    type="button"
-                    disabled={selectedIsConverted}
-                    onClick={() => onConvertEnquiryToPms(selectedEnquiry)}
-                    className={`min-h-[40px] px-4 text-xs font-medium inline-flex items-center gap-1.5 ${
-                      selectedIsConverted
-                        ? 'bg-emerald-100 text-emerald-900 border border-emerald-300 cursor-not-allowed'
-                        : 'bg-[#A88A5C] text-[#FCFAF6] hover:bg-[#8C7046] cursor-pointer'
-                    }`}
-                  >
-                    <span>
-                      {selectedIsConverted
-                        ? `Converted (${selectedBookingRef || 'PMS'})`
-                        : 'Convert to PMS Booking'}
-                    </span>
-                    <ArrowRightCircle className="w-4 h-4" />
-                  </button>
+                  <div className="w-full pt-2 border-t border-[#202D29]/10 space-y-2">
+                    <button
+                      type="button"
+                      disabled={selectedIsConverted || !selectedEligibility.eligible}
+                      onClick={() => {
+                        if (!selectedEligibility.eligible) return;
+                        onConvertEnquiryToPms(selectedEnquiry);
+                      }}
+                      title={selectedEligibility.reason}
+                      className={`w-full min-h-[42px] px-4 text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
+                        selectedIsConverted
+                          ? 'bg-emerald-100 text-emerald-900 border border-emerald-300 cursor-not-allowed'
+                          : selectedEligibility.eligible
+                            ? 'bg-[#A88A5C] text-[#FCFAF6] hover:bg-[#8C7046] cursor-pointer'
+                            : 'bg-stone-100 text-stone-500 border border-stone-300 cursor-not-allowed'
+                      }`}
+                    >
+                      <span>
+                        {selectedIsConverted
+                          ? `Converted (${selectedBookingRef || 'PMS'})`
+                          : 'Convert to PMS Booking'}
+                      </span>
+                      <ArrowRightCircle className="w-4 h-4" />
+                    </button>
+                    {!selectedIsConverted && !selectedEligibility.eligible && (
+                      <p className="text-[11px] text-stone-600 bg-stone-50 border border-stone-200 px-3 py-2 leading-relaxed">
+                        {selectedEligibility.reason}
+                      </p>
+                    )}
+                  </div>
                 )}
               </div>
             </div>

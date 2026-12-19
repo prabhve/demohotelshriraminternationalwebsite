@@ -63,8 +63,11 @@ import {
   updateRoomOperationalState,
   type RoomOperationalSnapshot,
 } from '../../services/pmsService';
-import { isEnquiryConverted } from '../../services/enquiryLifecycle';
 import { sanitizeFirestoreId } from '../../services/dbValidation';
+import {
+  getEnquiryPmsEligibility,
+  resolveRoomStayPurpose,
+} from '../../utils/enquiryClassification';
 import { PMS_NAV_ITEMS, type PmsSubViewSlug } from '../../utils/adminRoutes';
 import {
   compareStringsAsc,
@@ -430,62 +433,63 @@ export function PmsTab({
     }
   }, [bookings, initialOpenBookingId, onClearInitialBooking, permissions.canManageBookings]);
 
-  // Handle prefill when converting from Enquiries Inbox
+  // Handle prefill when converting from Enquiries Inbox (fallback path)
   useEffect(() => {
     if (!prefillEnquiry || !permissions.canManageBookings) return;
-    if (isEnquiryConverted(prefillEnquiry)) {
-      const refLabel =
-        prefillEnquiry.convertedBookingReference ||
-        prefillEnquiry.linkedBookingRef ||
-        prefillEnquiry.convertedBookingId ||
-        prefillEnquiry.linkedBookingId;
-      setSyncError(
-        refLabel
-          ? `This enquiry has already been converted (${refLabel}).`
-          : 'This enquiry has already been converted.'
-      );
+    const eligibility = getEnquiryPmsEligibility(prefillEnquiry);
+    if (!eligibility.eligible) {
+      setSyncError(eligibility.reason);
       selectSubTab('bookings');
       onClearPrefill();
       return;
     }
 
     const stableEnqPart = sanitizeFirestoreId(prefillEnquiry.id, 'enq').slice(0, 96);
-    const defaultIn = prefillEnquiry.checkInDate || prefillEnquiry.eventDate || todayKolkata;
-    const defaultOut =
-      prefillEnquiry.checkOutDate && prefillEnquiry.checkOutDate > defaultIn
-        ? prefillEnquiry.checkOutDate
-        : addKolkataDaysIso(1, defaultIn, kolkataTickMs);
+    const stayPurposeLabel = resolveRoomStayPurpose(prefillEnquiry);
 
     setEditingBooking(null);
     setDraftBookingId(`bkg-enq-${stableEnqPart}`);
     setBRef(`PMS-${String(Date.now()).slice(-6)}`);
-    setBKind(
-      prefillEnquiry.enquiryType.includes('Banquet')
-        ? 'Banquet Event'
-        : prefillEnquiry.enquiryType.includes('Corporate') ||
-            prefillEnquiry.enquiryType.includes('Group')
-          ? 'Corporate Group'
-          : 'Room Stay'
-    );
+    setBKind('Room Stay');
     setBSource('Website Enquiry');
     setBGuestName(prefillEnquiry.fullName || '');
     setBGuestPhone(prefillEnquiry.mobileNumber || '');
     setBGuestEmail(prefillEnquiry.email || '');
-    setBCheckIn(defaultIn);
-    setBCheckOut(defaultOut);
+    setBCheckIn(prefillEnquiry.checkInDate || '');
+    setBCheckOut(prefillEnquiry.checkOutDate || '');
     setBRooms([]);
-    setBRequestedRoomsHint(Math.max(1, Number(prefillEnquiry.numberOfRooms) || 1));
-    setBAdults(Math.max(1, Number(prefillEnquiry.adults) || 2));
-    setBChildren(Math.max(0, Number(prefillEnquiry.children) || 0));
+    setBRequestedRoomsHint(
+      typeof prefillEnquiry.numberOfRooms === 'number' && prefillEnquiry.numberOfRooms >= 1
+        ? prefillEnquiry.numberOfRooms
+        : 1
+    );
+    setBAdults(
+      typeof prefillEnquiry.adults === 'number' && prefillEnquiry.adults >= 1
+        ? prefillEnquiry.adults
+        : 1
+    );
+    setBChildren(
+      typeof prefillEnquiry.children === 'number' && prefillEnquiry.children >= 0
+        ? prefillEnquiry.children
+        : 0
+    );
     setBRate(settings.defaultRoomTariff || 2200);
     setBDiscount(0);
     setBExtraInitialAmt(0);
     setBExtraInitialLabel('Additional Charges');
     setBAdvance(0);
-    setBStatus('Reserved');
-    setBHoldDate(defaultIn);
+    setBStatus('Pending');
+    setBHoldDate(prefillEnquiry.checkInDate || '');
     setBHoldTime('18:00');
-    setBNotes(prefillEnquiry.summary || prefillEnquiry.specialRequests || '');
+    setBNotes(
+      [
+        `Stay Purpose: ${stayPurposeLabel}`,
+        prefillEnquiry.specialRequests || prefillEnquiry.summary || '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+        .slice(0, 560)
+    );
     setSourceEnquiryId(prefillEnquiry.id);
     setSourceEnquiryRef(prefillEnquiry.reference);
     setSyncError('');
@@ -493,12 +497,10 @@ export function PmsTab({
     selectSubTab('bookings');
     onClearPrefill();
   }, [
-    kolkataTickMs,
     onClearPrefill,
     permissions.canManageBookings,
     prefillEnquiry,
     settings.defaultRoomTariff,
-    todayKolkata,
   ]);
 
   const handleInitializeRooms = async () => {

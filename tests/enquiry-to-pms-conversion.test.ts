@@ -185,12 +185,13 @@ function makeBaseBooking(overrides: Partial<PmsBookingRecord> = {}): PmsBookingR
   };
 }
 
-test('TEST A: Convert enquiry with no room assigned completes all reads before writes atomically', async () => {
+test('TEST A: Convert room enquiry with no room assigned completes all reads before writes atomically', async () => {
   const allRooms = buildCanonical40Rooms(2200).map((r) => ({ ...r, updatedBy: 'owner-uid' }));
   const store = new FakeFirestoreStore(allRooms);
   store.enquiries.set('enq-unassigned', {
     reference: 'SRI-20261218-UNAS',
-    enquiryType: 'Banquet & Events',
+    enquiryType: 'Group Stay',
+    stayPurpose: 'Group Stay',
     fullName: 'Meera Verma',
     mobileNumber: '9988776655',
     status: 'enquiry_received',
@@ -199,7 +200,7 @@ test('TEST A: Convert enquiry with no room assigned completes all reads before w
   const booking = makeBaseBooking({
     id: 'bkg-enq-enqunassigned',
     reference: 'PMS-900001',
-    bookingKind: 'Banquet Event',
+    bookingKind: 'Room Stay',
     roomNumbers: [],
     sourceEnquiryId: 'enq-unassigned',
     sourceEnquiryRef: 'SRI-20261218-UNAS',
@@ -229,10 +230,12 @@ test('TEST B & TEST C & TEST J: Convert enquiry with 1 room and multiple rooms a
   const store = new FakeFirestoreStore(allRooms);
   store.enquiries.set('enq-single', {
     reference: 'SRI-20261218-S001',
+    enquiryType: 'Room Reservation',
     status: 'enquiry_received',
   });
   store.enquiries.set('enq-multi', {
     reference: 'SRI-20261218-M002',
+    enquiryType: 'Family Stay',
     status: 'enquiry_received',
   });
 
@@ -294,6 +297,7 @@ test('TEST D: Duplicate conversion retry is idempotent for same booking ID and b
   const store = new FakeFirestoreStore(allRooms);
   store.enquiries.set('enq-dup', {
     reference: 'SRI-20261218-DUP1',
+    enquiryType: 'Room Reservation',
     status: 'enquiry_received',
   });
 
@@ -361,6 +365,7 @@ test('TEST E, F, G: Reject missing room, maintenance room, occupied room, and ov
   const store = new FakeFirestoreStore(allRooms);
   store.enquiries.set('enq-fail', {
     reference: 'SRI-20261218-FAIL',
+    enquiryType: 'Business / Corporate Stay',
     status: 'enquiry_received',
   });
 
@@ -495,6 +500,7 @@ test('TEST H & TEST I: Simulated mid-write transaction failure commits ZERO part
   const store = new FakeFirestoreStore(allRooms);
   store.enquiries.set('enq-abort', {
     reference: 'SRI-20261218-ABRT',
+    enquiryType: 'Room Reservation',
     status: 'enquiry_received',
   });
 

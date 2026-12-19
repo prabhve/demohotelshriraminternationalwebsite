@@ -583,6 +583,8 @@ export type EnquiryConversionStatus = 'unconverted' | 'converted_to_pms_booking'
 export type EnquiryClosedReason =
   | 'converted_to_booking'
   | 'manual'
+  | 'manual_close'
+  | 'archived'
   | 'inactivity_timeout'
   | 'rejected';
 

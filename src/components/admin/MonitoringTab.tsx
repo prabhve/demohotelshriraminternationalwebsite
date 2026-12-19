@@ -852,7 +852,7 @@ export function MonitoringTab({
                         <div className="min-w-0">
                           <p className="font-medium text-[#202D29] truncate">{e.fullName}</p>
                           <p className="text-[11px] text-[#6F7D70] truncate">
-                            {e.reference} · {e.enquiryType}
+                            {e.reference} · {e.enquiryType || 'Unclassified Enquiry'}
                           </p>
                         </div>
                         <span className={`px-2 py-0.5 border text-[10px] shrink-0 ${badge.tone}`}>

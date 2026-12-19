@@ -21,7 +21,15 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { auth, db, googleProvider, signInWithPopup, signOut } from '../lib/firebase';
+import {
+  auth,
+  db,
+  firebaseProjectId,
+  googleProvider,
+  signInWithPopup,
+  signOut,
+} from '../lib/firebase';
+import { formatGoogleSignInError } from '../utils/authErrors';
 import { useSiteContent } from '../context/SiteContentContext';
 import {
   ADMIN_AUTHORIZED_EMAIL,
@@ -44,12 +52,14 @@ import {
 import { AdminLoginGate } from '../components/admin/AdminLoginGate';
 import { MonitoringTab } from '../components/admin/MonitoringTab';
 import { EnquiriesInboxTab } from '../components/admin/EnquiriesInboxTab';
+import { EnquiryToPmsModal } from '../components/admin/EnquiryToPmsModal';
 import { PmsTab } from '../components/admin/PmsTab';
 import { EventsTab } from '../components/admin/EventsTab';
 import { CmsEditorTab } from '../components/admin/CmsEditorTab';
 import { MediaGalleryTab } from '../components/admin/MediaGalleryTab';
 import { StaffAuditTab } from '../components/admin/StaffAuditTab';
 import { SystemSettingsTab } from '../components/admin/SystemSettingsTab';
+import { getEnquiryPmsEligibility } from '../utils/enquiryClassification';
 
 interface TabNavItem {
   key: AdminTabKey;
@@ -192,6 +202,7 @@ export default function AdminPage() {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [prefillEnquiry, setPrefillEnquiry] = useState<EnquiryRecord | null>(null);
+  const [conversionModalEnquiry, setConversionModalEnquiry] = useState<EnquiryRecord | null>(null);
   const [jumpToPmsBookingId, setJumpToPmsBookingId] = useState<string | null>(null);
 
   // Verify persistent HttpOnly server session on mount / browser refresh
@@ -427,8 +438,14 @@ export default function AdminPage() {
     setFirebaseNotice(null);
     try {
       await signInWithPopup(auth, googleProvider);
-    } catch {
-      setFirebaseNotice('Google sign-in popup was closed or blocked by the browser.');
+    } catch (err) {
+      const formatted = formatGoogleSignInError(err, {
+        hostname: typeof window !== 'undefined' ? window.location.hostname : '',
+        projectId: firebaseProjectId,
+      });
+      setFirebaseNotice(
+        formatted.code ? `${formatted.message} (${formatted.code})` : formatted.message
+      );
     } finally {
       setGoogleLinking(false);
     }
@@ -509,10 +526,13 @@ export default function AdminPage() {
 
   const handleConvertEnquiryToPms = (enq: EnquiryRecord) => {
     if (!permissions.canManageBookings) return;
-    setPrefillEnquiry(enq);
-    setActiveTab('pms');
-    setActivePmsSlug('bookings');
-    navigate('/admin/pms/bookings');
+    const eligibility = getEnquiryPmsEligibility(enq);
+    if (!eligibility.eligible) {
+      setFirebaseNotice(eligibility.reason);
+      return;
+    }
+    setFirebaseNotice(null);
+    setConversionModalEnquiry(enq);
   };
 
   const handleOpenPmsBooking = (bookingId: string) => {
@@ -1101,6 +1121,18 @@ export default function AdminPage() {
           )}
         </div>
       </div>
+
+      {/* Stable Admin-level conversion modal: opens immediately over the inbox with zero tab switch */}
+      {permissions.canManageBookings && conversionModalEnquiry && (
+        <EnquiryToPmsModal
+          enquiry={conversionModalEnquiry}
+          isCloudAuthed={isCloudAuthed}
+          actorEmail={activeEmail}
+          actorRole={effectiveRole}
+          onClose={() => setConversionModalEnquiry(null)}
+          onOpenPmsBooking={handleOpenPmsBooking}
+        />
+      )}
     </div>
   );
 }

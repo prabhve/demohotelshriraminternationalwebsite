@@ -28,6 +28,7 @@ import {
   validatePmsRoomInput,
 } from './dbValidation';
 import { compareStringsAsc, compareTimestampsDesc } from '../utils/timestamp';
+import { getEnquiryPmsEligibility } from '../utils/enquiryClassification';
 
 export function buildCanonical40Rooms(defaultTariff = 2200): PmsRoomRecord[] {
   const list: PmsRoomRecord[] = [];
@@ -974,7 +975,11 @@ interface BookingTransactionReadState {
   targetBookingData: Partial<PmsBookingRecord> | null;
   enquiryExists: boolean;
   enquiryData: {
+    enquiryType?: string;
+    stayPurpose?: string;
+    sourcePage?: string;
     status?: string;
+    workflowStatus?: string;
     isClosed?: boolean;
     conversionStatus?: string;
     linkedBookingId?: string;
@@ -1193,6 +1198,11 @@ function validateBookingTransactionState(
           ? `This enquiry has already been converted (${enqLinkedRef || enqLinkedId}).`
           : 'This enquiry has already been converted.'
       );
+    }
+
+    const eligibility = getEnquiryPmsEligibility(reads.enquiryData);
+    if (!eligibility.eligible) {
+      throw new PmsTransactionValidationError(eligibility.reason);
     }
   }
 

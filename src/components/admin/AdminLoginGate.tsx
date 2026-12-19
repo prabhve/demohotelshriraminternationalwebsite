@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  Check,
+  Copy,
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
@@ -10,8 +12,14 @@ import {
   Lock,
   ShieldCheck,
 } from 'lucide-react';
-import { auth, googleProvider, signInWithPopup } from '../../lib/firebase';
+import {
+  auth,
+  firebaseProjectId,
+  googleProvider,
+  signInWithPopup,
+} from '../../lib/firebase';
 import { ADMIN_AUTHORIZED_EMAIL } from '../../types/admin';
+import { formatGoogleSignInError } from '../../utils/authErrors';
 
 interface AdminStatusPayload {
   ok?: boolean;
@@ -47,6 +55,9 @@ export function AdminLoginGate({
   const [submitting, setSubmitting] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
+  const [errorCode, setErrorCode] = useState('');
+  const [unauthorizedDomain, setUnauthorizedDomain] = useState('');
+  const [copiedDomain, setCopiedDomain] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -86,6 +97,9 @@ export function AdminLoginGate({
     e.preventDefault();
     if (submitting) return;
     setError('');
+    setErrorCode('');
+    setUnauthorizedDomain('');
+    setCopiedDomain(false);
 
     const normalizedEmail = email.trim().toLowerCase();
     if (normalizedEmail !== ADMIN_AUTHORIZED_EMAIL.toLowerCase()) {
@@ -159,18 +173,41 @@ export function AdminLoginGate({
   const handleGoogleSignIn = async () => {
     if (googleLoading) return;
     setError('');
+    setErrorCode('');
+    setUnauthorizedDomain('');
+    setCopiedDomain(false);
     setGoogleLoading(true);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      if (msg.includes('popup-closed-by-user')) {
-        setError('Google sign-in popup was closed before completion.');
-      } else {
-        setError('Google sign-in failed. Allow browser popups and retry.');
-      }
+      const formatted = formatGoogleSignInError(err, {
+        hostname: typeof window !== 'undefined' ? window.location.hostname : '',
+        projectId: firebaseProjectId,
+      });
+      setError(formatted.message);
+      setErrorCode(formatted.code);
+      setUnauthorizedDomain(formatted.hostname || '');
     } finally {
       setGoogleLoading(false);
+    }
+  };
+
+  const handleCopyDomain = async () => {
+    if (!unauthorizedDomain) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(unauthorizedDomain);
+        setCopiedDomain(true);
+        window.setTimeout(() => setCopiedDomain(false), 2000);
+      } else {
+        throw new Error('Clipboard API unavailable');
+      }
+    } catch {
+      setError((prev) =>
+        prev.includes('Select and copy')
+          ? prev
+          : `${prev} Select and copy the domain manually: ${unauthorizedDomain}`
+      );
     }
   };
 
@@ -215,11 +252,41 @@ export function AdminLoginGate({
 
         {error && (
           <div
-            className="mt-4 p-3 bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2"
+            className="mt-4 p-3 bg-red-50 border border-red-200 text-xs text-red-800 space-y-2"
             role="alert"
           >
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{error}</span>
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="space-y-1 min-w-0">
+                <p className="leading-relaxed break-words">{error}</p>
+                {errorCode && (
+                  <p className="text-[11px] font-mono text-red-700/90">
+                    Error code: {errorCode}
+                  </p>
+                )}
+              </div>
+            </div>
+            {unauthorizedDomain && (
+              <div className="pl-6">
+                <button
+                  type="button"
+                  onClick={handleCopyDomain}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-white border border-red-300 hover:bg-red-100/60 text-[11px] font-medium text-red-900 transition-colors cursor-pointer"
+                >
+                  {copiedDomain ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Copied domain</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy {unauthorizedDomain}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
           </div>
         )}
 
