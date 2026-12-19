@@ -1306,8 +1306,8 @@ export function CmsEditorTab({
 
       {/* Unsaved Changes Confirmation Modal */}
       {pendingSwitchSlug && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-[#202D29]/15 max-w-md w-full p-5 space-y-4 text-xs">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 sm:p-6">
+          <div className="bg-white border border-[#202D29]/15 max-w-md w-full max-h-[85dvh] sm:max-h-[84vh] overflow-y-auto p-5 space-y-4 text-xs shadow-2xl">
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
               <div>
@@ -1360,8 +1360,8 @@ export function CmsEditorTab({
 
       {/* Publish Confirmation Modal */}
       {publishConfirmMode && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-[#202D29]/15 max-w-md w-full p-5 space-y-4 text-xs">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 sm:p-6">
+          <div className="bg-white border border-[#202D29]/15 max-w-md w-full max-h-[85dvh] sm:max-h-[84vh] overflow-y-auto p-5 space-y-4 text-xs shadow-2xl">
             <div className="flex items-center justify-between pb-2.5 border-b border-[#202D29]/10">
               <h3 className="font-display text-lg text-[#202D29]">
                 {publishConfirmMode === 'all'

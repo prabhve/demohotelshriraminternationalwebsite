@@ -1388,7 +1388,7 @@ export async function updateRoomOperationalState(options: {
                 checkOutDate: item.stayDate,
                 status: 'Released',
                 nightlyRate: plan.booking.nightlyRate,
-                assignedAt: plan.booking.createdAt,
+                assignedAt: toIsoTimestampString(plan.booking.createdAt) || nowIso,
                 releasedAt: nowIso,
               },
               uid
@@ -3063,9 +3063,19 @@ export async function checkOutBookingTransaction(options: {
     actorRole,
     nowIso = new Date().toISOString(),
   } = options;
-  if (!auth.currentUser) throw new Error('Cloud sign-in is required.');
+  const session = await verifyGoogleAdminWriteSession({
+    actorRole,
+    requireManagerOrOwner: false,
+    forceRefreshToken: true,
+  });
+  if (!session.ok) {
+    throw new PmsTransactionValidationError(
+      session.message || 'Cloud sign-in is required to complete check-out.'
+    );
+  }
 
-  const uid = auth.currentUser.uid;
+  const uid = session.uid;
+  const verifiedActorEmail = session.email || actorEmail;
   const todayIso = getKolkataTodayIso(Date.parse(nowIso) || Date.now());
   const isEarlyCheckOut = todayIso < booking.checkOutDate;
   const wantsRelease = isEarlyCheckOut ? Boolean(releaseRemainingDates) : true;
@@ -3076,7 +3086,6 @@ export async function checkOutBookingTransaction(options: {
   const pendingRelease = isEarlyCheckOut ? wantsRelease && !releaseImmediately : false;
   const folioId = sanitizeFirestoreId(`folio-${booking.id}`, 'folio');
   const holdId = sanitizeFirestoreId(`hold-${booking.id}`, 'hold');
-  const stayDates = enumerateStayDates(booking.checkInDate, booking.checkOutDate, 45);
 
   let latestCalc = computeBookingFinancials({
     checkInDate: booking.checkInDate,
@@ -3092,196 +3101,178 @@ export async function checkOutBookingTransaction(options: {
     paidAmountOverride: booking.paidAmount,
   });
 
-  await runTransaction(db, async (tx) => {
-    // Phase 1: ALL reads before ANY writes
-    const liveSnap = await tx.get(doc(db, 'pms_bookings', booking.id));
-    const liveBooking = liveSnap.exists()
-      ? ({ id: booking.id, ...(liveSnap.data() as Omit<PmsBookingRecord, 'id'>) } as PmsBookingRecord)
-      : booking;
+  let coStage = 'init';
+  try {
+    await runTransaction(db, async (tx) => {
+      // Phase 1: ALL reads before ANY writes
+      coStage = 'booking_read';
+      const liveSnap = await tx.get(doc(db, 'pms_bookings', booking.id));
+      const rawLive = liveSnap.exists() ? (liveSnap.data() as Record<string, unknown>) : null;
+      const liveBooking = rawLive
+        ? ({
+            ...(rawLive as Omit<PmsBookingRecord, 'id'>),
+            id: booking.id,
+            createdAt: toIsoTimestampString(rawLive.createdAt) || nowIso,
+            updatedAt: toIsoTimestampString(rawLive.updatedAt) || undefined,
+          } as PmsBookingRecord)
+        : {
+            ...booking,
+            createdAt: toIsoTimestampString(booking.createdAt) || nowIso,
+          };
 
-    if (liveBooking.status === 'Checked Out') {
-      throw new PmsTransactionValidationError(
-        `Booking ${liveBooking.reference} has already been checked out.`
+      if (liveBooking.status === 'Checked Out') {
+        throw new PmsTransactionValidationError(
+          `Booking ${liveBooking.reference} has already been checked out.`
+        );
+      }
+
+      const liveIsEarlyCheckOut = todayIso < liveBooking.checkOutDate;
+      const stayDates = enumerateStayDates(liveBooking.checkInDate, liveBooking.checkOutDate, 45);
+
+      coStage = 'room_read';
+      const roomReads = new Map<string, PmsRoomRecord | undefined>();
+      for (const roomNo of liveBooking.roomNumbers) {
+        const snap = await tx.get(doc(db, 'pms_rooms', `room-${roomNo}`));
+        roomReads.set(
+          roomNo,
+          snap.exists()
+            ? (snap.data() as PmsRoomRecord)
+            : allRooms.find((r) => r.roomNumber === roomNo)
+        );
+      }
+      coStage = 'hold_read';
+      const holdRef = doc(db, 'pms_reservation_holds', holdId);
+      const holdSnap = await tx.get(holdRef);
+
+      const existingPayments = liveBooking.payments || [];
+      const nextPayments = stripUndefinedDeep(
+        finalPayment && !existingPayments.some((p) => p.id === finalPayment.id)
+          ? [...existingPayments, { ...finalPayment, kind: 'Payment' as const }]
+          : existingPayments
       );
-    }
 
-    const roomReads = new Map<string, PmsRoomRecord | undefined>();
-    for (const roomNo of liveBooking.roomNumbers) {
-      const snap = await tx.get(doc(db, 'pms_rooms', `room-${roomNo}`));
-      roomReads.set(
-        roomNo,
-        snap.exists()
-          ? (snap.data() as PmsRoomRecord)
-          : allRooms.find((r) => r.roomNumber === roomNo)
-      );
-    }
-    const holdRef = doc(db, 'pms_reservation_holds', holdId);
-    const holdSnap = await tx.get(holdRef);
-
-    const existingPayments = liveBooking.payments || [];
-    const nextPayments = stripUndefinedDeep(
-      finalPayment && !existingPayments.some((p) => p.id === finalPayment.id)
-        ? [...existingPayments, { ...finalPayment, kind: 'Payment' as const }]
-        : existingPayments
-    );
-
-    const calc = computeBookingFinancials({
-      checkInDate: liveBooking.checkInDate,
-      checkOutDate: liveBooking.checkOutDate,
-      roomCount: Math.max(1, liveBooking.roomNumbers.length),
-      nightlyRate: liveBooking.nightlyRate,
-      extraCharges: liveBooking.extraCharges,
-      extraChargesAmountOverride: liveBooking.extraChargesAmount,
-      discountAmount: liveBooking.discountAmount,
-      payments: nextPayments,
-    });
-    latestCalc = calc;
-
-    // Phase 2: ALL writes — preserve original dates, baseAmount, totalAmount & payment history (no auto-refund)
-    tx.update(
-      doc(db, 'pms_bookings', liveBooking.id),
-      stripUndefinedDeep({
-        status: 'Checked Out',
-        checkedOutAt: nowIso,
-        checkedOutBy: actorEmail,
-        actualCheckOutDate: todayIso,
-        earlyCheckOut: isEarlyCheckOut,
-        earlyCheckOutReleasedRemaining: isEarlyCheckOut ? releaseNow : undefined,
-        earlyCheckOutPendingRelease: isEarlyCheckOut ? pendingRelease : undefined,
-        earlyCheckOutReason: isEarlyCheckOut ? earlyCheckOutReason.slice(0, 160) : undefined,
-        earlyCheckOutNotes: isEarlyCheckOut ? earlyCheckOutNotes.slice(0, 400) : undefined,
-        earlyCheckOutDecisionBy: isEarlyCheckOut ? actorEmail : undefined,
-        earlyCheckOutDecisionAt: isEarlyCheckOut ? nowIso : undefined,
-        ...(isEarlyCheckOut && releaseNow
-          ? {
-              inventoryReleasedAt: nowIso,
-              inventoryReleasedBy: actorEmail,
-              inventoryReleaseReason:
-                earlyCheckOutReason.slice(0, 200) || 'Released immediately during early check-out',
-            }
-          : {}),
-        ...(isEarlyCheckOut && !wantsRelease
-          ? {
-              inventoryRetainedAt: nowIso,
-              inventoryRetainedBy: actorEmail,
-              inventoryRetainedReason:
-                (inventoryRetainedReason || earlyCheckOutReason || 'Retained by staff during early check-out').slice(0, 300),
-            }
-          : {}),
+      const calc = computeBookingFinancials({
+        checkInDate: liveBooking.checkInDate,
+        checkOutDate: liveBooking.checkOutDate,
+        roomCount: Math.max(1, liveBooking.roomNumbers.length),
+        nightlyRate: liveBooking.nightlyRate,
+        extraCharges: liveBooking.extraCharges,
+        extraChargesAmountOverride: liveBooking.extraChargesAmount,
+        discountAmount: liveBooking.discountAmount,
         payments: nextPayments,
-        paidAmount: calc.paidAmount,
-        balanceAmount: calc.balanceAmount,
-        paymentStatus: calc.paymentStatus,
-        updatedAt: nowIso,
-      })
-    );
+      });
+      latestCalc = calc;
 
-    tx.set(doc(db, 'pms_folios', folioId), {
-      ...buildValidatedGuestFolio(
-        {
-          id: folioId,
-          bookingId: liveBooking.id,
-          bookingReference: liveBooking.reference,
-          guestName: liveBooking.guestName,
-          guestPhone: liveBooking.guestPhone,
-          roomNumbers: liveBooking.roomNumbers,
-          nights: calc.nights,
-          nightlyRate: calc.nightlyRate,
-          baseAmount: calc.baseAmount,
-          extraChargesAmount: calc.extraChargesAmount,
-          discountAmount: calc.discountAmount,
-          totalAmount: calc.totalAmount,
+      const normalizedCreatedAt = toIsoTimestampString(liveBooking.createdAt) || nowIso;
+
+      // Phase 2: ALL writes — preserve original dates, baseAmount, totalAmount & payment history (no auto-refund)
+      coStage = 'tx_commit_checkout';
+      tx.update(
+        doc(db, 'pms_bookings', liveBooking.id),
+        stripUndefinedDeep({
+          status: 'Checked Out',
+          checkedOutAt: nowIso,
+          checkedOutBy: verifiedActorEmail,
+          actualCheckOutDate: todayIso,
+          earlyCheckOut: liveIsEarlyCheckOut,
+          earlyCheckOutReleasedRemaining: liveIsEarlyCheckOut ? releaseNow : undefined,
+          earlyCheckOutPendingRelease: liveIsEarlyCheckOut ? pendingRelease : undefined,
+          earlyCheckOutReason: liveIsEarlyCheckOut ? earlyCheckOutReason.slice(0, 160) : undefined,
+          earlyCheckOutNotes: liveIsEarlyCheckOut ? earlyCheckOutNotes.slice(0, 400) : undefined,
+          earlyCheckOutDecisionBy: liveIsEarlyCheckOut ? verifiedActorEmail : undefined,
+          earlyCheckOutDecisionAt: liveIsEarlyCheckOut ? nowIso : undefined,
+          ...(liveIsEarlyCheckOut && releaseNow
+            ? {
+                inventoryReleasedAt: nowIso,
+                inventoryReleasedBy: verifiedActorEmail,
+                inventoryReleaseReason:
+                  earlyCheckOutReason.slice(0, 200) || 'Released immediately during early check-out',
+              }
+            : {}),
+          ...(liveIsEarlyCheckOut && !wantsRelease
+            ? {
+                inventoryRetainedAt: nowIso,
+                inventoryRetainedBy: verifiedActorEmail,
+                inventoryRetainedReason:
+                  (inventoryRetainedReason || earlyCheckOutReason || 'Retained by staff during early check-out').slice(0, 300),
+              }
+            : {}),
+          payments: nextPayments,
           paidAmount: calc.paidAmount,
           balanceAmount: calc.balanceAmount,
-          paymentStatus: calc.folioPaymentStatus,
-          folioStatus: calc.balanceAmount === 0 ? 'Settled' : 'Open',
-          extraCharges: liveBooking.extraCharges || [],
-          createdAt: liveBooking.createdAt,
-        },
-        uid
-      ),
-      updatedAt: serverTimestamp(),
-    });
-
-    if (finalPayment && finalPayment.amount > 0) {
-      const payId = sanitizeFirestoreId(`pay-${liveBooking.id}-${finalPayment.id}`, 'pay');
-      tx.set(
-        doc(db, 'pms_payments', payId),
-        buildValidatedPaymentRecord({
-          id: payId,
-          bookingId: liveBooking.id,
-          bookingReference: liveBooking.reference,
-          folioId,
-          guestName: liveBooking.guestName,
-          amount: finalPayment.amount,
-          method: finalPayment.method,
-          note: finalPayment.note || 'Final checkout settlement',
-          status: 'Recorded',
-          recordedBy: finalPayment.recordedBy || actorEmail,
-          recordedAt: finalPayment.recordedAt || nowIso,
-          createdByUid: uid,
+          paymentStatus: calc.paymentStatus,
+          updatedAt: nowIso,
         })
       );
-    }
 
-    if (holdSnap.exists() || liveBooking.holdUntilDate) {
-      tx.set(holdRef, {
-        ...buildValidatedReservationHold(
+      tx.set(doc(db, 'pms_folios', folioId), {
+        ...buildValidatedGuestFolio(
           {
-            id: holdId,
+            id: folioId,
             bookingId: liveBooking.id,
             bookingReference: liveBooking.reference,
             guestName: liveBooking.guestName,
             guestPhone: liveBooking.guestPhone,
             roomNumbers: liveBooking.roomNumbers,
-            holdUntilDate: liveBooking.holdUntilDate || '',
-            holdUntilTime: liveBooking.holdUntilTime || '',
-            status: 'Released',
-            notes: isEarlyCheckOut
-              ? releaseNow
-                ? 'Early check-out with remaining dates released'
-                : pendingRelease
-                  ? 'Early check-out — pending housekeeping completion for inventory release'
-                  : 'Early check-out with remaining dates retained'
-              : 'Checked out',
+            nights: calc.nights,
+            nightlyRate: calc.nightlyRate,
+            baseAmount: calc.baseAmount,
+            extraChargesAmount: calc.extraChargesAmount,
+            discountAmount: calc.discountAmount,
+            totalAmount: calc.totalAmount,
+            paidAmount: calc.paidAmount,
+            balanceAmount: calc.balanceAmount,
+            paymentStatus: calc.folioPaymentStatus,
+            folioStatus: calc.balanceAmount === 0 ? 'Settled' : 'Open',
+            extraCharges: liveBooking.extraCharges || [],
+            createdAt: normalizedCreatedAt,
           },
           uid
         ),
         updatedAt: serverTimestamp(),
       });
-    }
 
-    for (const roomNo of liveBooking.roomNumbers) {
-      const base = roomReads.get(roomNo);
-      if (!base || base.currentBookingId === liveBooking.id || !base.currentBookingId) {
+      if (finalPayment && finalPayment.amount > 0) {
+        const payId = sanitizeFirestoreId(`pay-${liveBooking.id}-${finalPayment.id}`, 'pay');
         tx.set(
-          doc(db, 'pms_rooms', `room-${roomNo}`),
-          stripUndefinedDeep({
-            roomNumber: roomNo,
-            floor: base?.floor || Number(roomNo[0]) || 1,
-            category: base?.category || 'Furnished AC Double Room',
-            status: 'Housekeeping',
-            housekeeping: 'Needs Cleaning',
-            tariff: base?.tariff || liveBooking.nightlyRate || 2200,
-            currentGuestName: '',
-            currentBookingId: '',
-            holdUntilDate: '',
-            holdUntilTime: '',
-            notes: base?.notes || '',
-            updatedBy: uid,
-            updatedAt: serverTimestamp(),
+          doc(db, 'pms_payments', payId),
+          buildValidatedPaymentRecord({
+            id: payId,
+            bookingId: liveBooking.id,
+            bookingReference: liveBooking.reference,
+            folioId,
+            guestName: liveBooking.guestName,
+            amount: finalPayment.amount,
+            method: finalPayment.method,
+            note: finalPayment.note || 'Final checkout settlement',
+            status: 'Recorded',
+            recordedBy: finalPayment.recordedBy || verifiedActorEmail,
+            recordedAt: finalPayment.recordedAt || nowIso,
+            createdByUid: uid,
           })
         );
+      }
 
-        tx.set(doc(db, 'pms_housekeeping', `hk-room-${roomNo}`), {
-          ...buildValidatedHousekeepingRecord(
+      if (holdSnap.exists() || liveBooking.holdUntilDate) {
+        tx.set(holdRef, {
+          ...buildValidatedReservationHold(
             {
-              id: `hk-room-${roomNo}`,
-              roomNumber: roomNo,
-              floor: base?.floor || Number(roomNo[0]) || 1,
-              roomStatus: 'Housekeeping',
-              housekeepingStatus: 'Needs Cleaning',
-              notes: base?.notes || '',
+              id: holdId,
+              bookingId: liveBooking.id,
+              bookingReference: liveBooking.reference,
+              guestName: liveBooking.guestName,
+              guestPhone: liveBooking.guestPhone,
+              roomNumbers: liveBooking.roomNumbers,
+              holdUntilDate: liveBooking.holdUntilDate || '',
+              holdUntilTime: liveBooking.holdUntilTime || '',
+              status: 'Released',
+              notes: liveIsEarlyCheckOut
+                ? releaseNow
+                  ? 'Early check-out with remaining dates released'
+                  : pendingRelease
+                    ? 'Early check-out — pending housekeeping completion for inventory release'
+                    : 'Early check-out with remaining dates retained'
+                : 'Checked out',
             },
             uid
           ),
@@ -3289,59 +3280,110 @@ export async function checkOutBookingTransaction(options: {
         });
       }
 
-      const asgId = sanitizeFirestoreId(`asg-${liveBooking.id}-${roomNo}`, 'asg');
-      tx.set(doc(db, 'pms_room_assignments', asgId), {
-        ...buildValidatedRoomAssignment(
-          {
-            id: asgId,
-            bookingId: liveBooking.id,
-            bookingReference: liveBooking.reference,
-            roomNumber: roomNo,
-            floor: base?.floor || Number(roomNo[0]) || 1,
-            guestName: liveBooking.guestName,
-            checkInDate: liveBooking.checkInDate,
-            checkOutDate: liveBooking.checkOutDate,
-            status: 'Checked Out',
-            nightlyRate: liveBooking.nightlyRate,
-            assignedAt: liveBooking.createdAt,
-            releasedAt: nowIso,
-          },
-          uid
-        ),
-        updatedAt: serverTimestamp(),
-      });
+      for (const roomNo of liveBooking.roomNumbers) {
+        const base = roomReads.get(roomNo);
+        if (!base || base.currentBookingId === liveBooking.id || !base.currentBookingId) {
+          tx.set(
+            doc(db, 'pms_rooms', `room-${roomNo}`),
+            stripUndefinedDeep({
+              roomNumber: roomNo,
+              floor: base?.floor || Number(roomNo[0]) || 1,
+              category: base?.category || 'Furnished AC Double Room',
+              status: 'Housekeeping',
+              housekeeping: 'Needs Cleaning',
+              tariff: base?.tariff || liveBooking.nightlyRate || 2200,
+              currentGuestName: '',
+              currentBookingId: '',
+              holdUntilDate: '',
+              holdUntilTime: '',
+              notes: base?.notes || '',
+              updatedBy: uid,
+              updatedAt: serverTimestamp(),
+            })
+          );
 
-      for (const stayDate of stayDates) {
-        const lockId = sanitizeFirestoreId(`lock-${roomNo}-${stayDate}`, 'lock');
-        const isRemainingNight = isEarlyCheckOut && stayDate >= todayIso;
-        const lockStatus = isRemainingNight
-          ? releaseNow
-            ? 'Released'
-            : 'Reserved'
-          : 'Checked Out';
-        tx.set(doc(db, 'pms_room_assignments', lockId), {
+          tx.set(doc(db, 'pms_housekeeping', `hk-room-${roomNo}`), {
+            ...buildValidatedHousekeepingRecord(
+              {
+                id: `hk-room-${roomNo}`,
+                roomNumber: roomNo,
+                floor: base?.floor || Number(roomNo[0]) || 1,
+                roomStatus: 'Housekeeping',
+                housekeepingStatus: 'Needs Cleaning',
+                notes: base?.notes || '',
+              },
+              uid
+            ),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        const asgId = sanitizeFirestoreId(`asg-${liveBooking.id}-${roomNo}`, 'asg');
+        tx.set(doc(db, 'pms_room_assignments', asgId), {
           ...buildValidatedRoomAssignment(
             {
-              id: lockId,
+              id: asgId,
               bookingId: liveBooking.id,
               bookingReference: liveBooking.reference,
               roomNumber: roomNo,
               floor: base?.floor || Number(roomNo[0]) || 1,
               guestName: liveBooking.guestName,
-              checkInDate: stayDate,
-              checkOutDate: stayDate,
-              status: lockStatus,
+              checkInDate: liveBooking.checkInDate,
+              checkOutDate: liveBooking.checkOutDate,
+              status: 'Checked Out',
               nightlyRate: liveBooking.nightlyRate,
-              assignedAt: liveBooking.createdAt,
-              ...(lockStatus !== 'Reserved' ? { releasedAt: nowIso } : {}),
+              assignedAt: normalizedCreatedAt,
+              releasedAt: nowIso,
             },
             uid
           ),
           updatedAt: serverTimestamp(),
         });
+
+        for (const stayDate of stayDates) {
+          const lockId = sanitizeFirestoreId(`lock-${roomNo}-${stayDate}`, 'lock');
+          const isRemainingNight = liveIsEarlyCheckOut && stayDate >= todayIso;
+          const lockStatus = isRemainingNight
+            ? releaseNow
+              ? 'Released'
+              : 'Reserved'
+            : 'Checked Out';
+          tx.set(doc(db, 'pms_room_assignments', lockId), {
+            ...buildValidatedRoomAssignment(
+              {
+                id: lockId,
+                bookingId: liveBooking.id,
+                bookingReference: liveBooking.reference,
+                roomNumber: roomNo,
+                floor: base?.floor || Number(roomNo[0]) || 1,
+                guestName: liveBooking.guestName,
+                checkInDate: stayDate,
+                checkOutDate: stayDate,
+                status: lockStatus,
+                nightlyRate: liveBooking.nightlyRate,
+                assignedAt: normalizedCreatedAt,
+                ...(lockStatus !== 'Reserved' ? { releasedAt: nowIso } : {}),
+              },
+              uid
+            ),
+            updatedAt: serverTimestamp(),
+          });
+        }
       }
+    });
+  } catch (err) {
+    if (isFirestorePermissionDenied(err)) {
+      const diagMessage = await diagnoseEarlyCheckoutPermissionDenied({
+        action: 'checkout',
+        stage: coStage,
+        booking,
+        session,
+        rawError: err,
+      });
+      throw new PmsTransactionValidationError(diagMessage);
     }
-  });
+    throw err;
+  }
 
   await recordAuditLog({
     action: isEarlyCheckOut ? 'guest_checked_out_early' : 'guest_checked_out',
@@ -3389,8 +3431,36 @@ function describeFieldType(val: unknown): string {
   return typeof val;
 }
 
+const REQUIRED_BOOKING_RULE_KEYS = [
+  'reference',
+  'bookingKind',
+  'guestName',
+  'guestPhone',
+  'checkInDate',
+  'status',
+  'createdBy',
+];
+
+const ALLOWED_BOOKING_RULE_KEYS = new Set([
+  'id', 'reference', 'bookingKind', 'bookingSource', 'guestName', 'guestPhone', 'guestEmail',
+  'roomNumbers', 'checkInDate', 'checkOutDate', 'guestsCount', 'adults', 'children',
+  'nights', 'nightlyRate', 'baseAmount', 'extraChargesAmount', 'discountAmount',
+  'totalAmount', 'advanceAmount', 'paidAmount', 'balanceAmount', 'paymentStatus',
+  'payments', 'extraCharges', 'status', 'holdUntilDate', 'holdUntilTime',
+  'sourceEnquiryId', 'sourceEnquiryRef', 'checkedInAt', 'checkedInBy',
+  'checkedOutAt', 'checkedOutBy', 'earlyCheckOut', 'earlyCheckOutReleasedRemaining',
+  'earlyCheckOutPendingRelease', 'actualCheckOutDate', 'earlyCheckOutReason',
+  'earlyCheckOutNotes', 'earlyCheckOutDecisionBy', 'earlyCheckOutDecisionAt',
+  'inventoryReleasedAt', 'inventoryReleasedBy', 'inventoryReleaseReason',
+  'inventoryRetainedAt', 'inventoryRetainedBy', 'inventoryRetainedReason',
+  'extendedFromCheckOutDate', 'extensionHistory', 'roomMoveHistory',
+  'noShowAt', 'noShowBy', 'noShowReason',
+  'cancelledAt', 'cancelledBy', 'cancellationReason',
+  'notes', 'createdBy', 'createdAt', 'updatedAt',
+]);
+
 async function diagnoseEarlyCheckoutPermissionDenied(params: {
-  action: 'release' | 'retain';
+  action: 'release' | 'retain' | 'checkout';
   stage: string;
   booking: PmsBookingRecord;
   session: AdminWriteSessionCheck;
@@ -3405,6 +3475,7 @@ async function diagnoseEarlyCheckoutPermissionDenied(params: {
     `email=${session.email || 'none'}`,
     `primaryOwner=${session.email.toLowerCase() === ADMIN_AUTHORIZED_EMAIL.toLowerCase()}`,
     `role=${session.role}`,
+    `rooms=${booking.roomNumbers?.length || 0}`,
   ];
 
   // Read-only structural checks (no PII values, no writes)
@@ -3428,16 +3499,22 @@ async function diagnoseEarlyCheckoutPermissionDenied(params: {
       details.push('bookingDoc=missing');
     } else {
       const raw = liveSnap.data() as Record<string, unknown>;
+      const rawKeys = Object.keys(raw);
+      const missingReq = REQUIRED_BOOKING_RULE_KEYS.filter((k) => !(k in raw));
+      const extraKeys = rawKeys.filter((k) => !ALLOWED_BOOKING_RULE_KEYS.has(k));
       details.push(
         `status=${String(raw.status)}`,
         `earlyCheckOut=${describeFieldType(raw.earlyCheckOut)}:${String(raw.earlyCheckOut)}`,
         `refLen=${typeof raw.reference === 'string' ? raw.reference.length : describeFieldType(raw.reference)}`,
         `guestNameLen=${typeof raw.guestName === 'string' ? raw.guestName.length : describeFieldType(raw.guestName)}`,
+        `createdAt=${describeFieldType(raw.createdAt)}`,
         `updatedAt=${describeFieldType(raw.updatedAt)}`,
         `decisionAt=${describeFieldType(raw.earlyCheckOutDecisionAt)}`,
         `retainedAt=${describeFieldType(raw.inventoryRetainedAt)}`,
         `releasedAt=${describeFieldType(raw.inventoryReleasedAt)}`
       );
+      if (missingReq.length > 0) details.push(`missingReqKeys=[${missingReq.join(',')}]`);
+      if (extraKeys.length > 0) details.push(`extraKeys=[${extraKeys.join(',')}]`);
     }
   } catch {
     details.push('bookingRead=denied');
@@ -3445,7 +3522,7 @@ async function diagnoseEarlyCheckoutPermissionDenied(params: {
 
   const rawMsg = rawError instanceof Error ? rawError.message : String(rawError ?? '');
   const summary = details.join(', ');
-  console.error('[PMS Reconciliation Permission Denied]', summary, rawMsg);
+  console.error('[PMS Permission Denied]', summary, rawMsg);
 
   if (!idValid) {
     return `Firestore denied write permission because booking ID "${booking.id}" does not match allowed ID characters [a-zA-Z0-9_-]. (${summary})`;

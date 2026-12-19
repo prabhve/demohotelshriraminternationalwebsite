@@ -579,12 +579,12 @@ export function EnquiryToPmsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="convert-enquiry-modal-title"
     >
-      <div className="bg-white border border-[#202D29]/20 shadow-2xl w-full max-w-3xl max-h-[92vh] overflow-y-auto my-auto">
+      <div className="bg-white border border-[#202D29]/20 shadow-2xl w-full max-w-3xl max-h-[85dvh] sm:max-h-[84vh] overflow-y-auto my-auto">
         {/* Modal Header */}
         <div className="sticky top-0 z-10 bg-white border-b border-[#202D29]/12 px-5 py-4 flex items-start justify-between gap-3">
           <div className="min-w-0">

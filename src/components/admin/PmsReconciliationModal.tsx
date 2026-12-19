@@ -360,8 +360,8 @@ export function PmsReconciliationModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[60] bg-black/55 flex items-center justify-center p-3 sm:p-5">
-      <div className="bg-white border border-[#202D29]/20 max-w-4xl w-full max-h-[92vh] flex flex-col text-xs shadow-2xl">
+    <div className="fixed inset-0 z-[60] bg-black/55 flex items-center justify-center p-4 sm:p-6">
+      <div className="bg-white border border-[#202D29]/20 max-w-4xl w-full max-h-[85dvh] sm:max-h-[84vh] flex flex-col overflow-hidden text-xs shadow-2xl">
         {/* Header */}
         <div className="p-5 pb-4 border-b border-[#202D29]/12 flex items-start justify-between gap-4 shrink-0">
           <div>

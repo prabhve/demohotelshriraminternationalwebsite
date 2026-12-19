@@ -899,8 +899,8 @@ export function MediaGalleryTab({ serverToken }: { serverToken: string | null })
 
       {/* Edit Asset Metadata Modal */}
       {editingAsset && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white border border-[#202D29]/15 max-w-lg w-full p-6 space-y-4 text-xs my-auto">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+          <div className="bg-white border border-[#202D29]/15 max-w-lg w-full max-h-[85dvh] sm:max-h-[84vh] overflow-y-auto p-5 sm:p-6 space-y-4 text-xs my-auto shadow-2xl">
             <div className="flex items-center justify-between pb-3 border-b border-[#202D29]/10">
               <h3 className="font-display text-lg text-[#202D29]">Edit Media Metadata</h3>
               <button

@@ -3777,10 +3777,10 @@ export function PmsTab({
 
       {/* BOOKING CREATE / EDIT / CONVERT MODAL */}
       {bookingModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 sm:p-6">
           <form
             onSubmit={(e) => void handleSaveBooking(e)}
-            className="bg-white border border-[#202D29]/15 max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-4 text-xs"
+            className="bg-white border border-[#202D29]/15 max-w-2xl w-full max-h-[85dvh] sm:max-h-[84vh] overflow-y-auto p-5 sm:p-6 space-y-4 text-xs shadow-2xl"
           >
             <div className="flex items-center justify-between pb-3 border-b border-[#202D29]/10">
               <div>
@@ -4204,8 +4204,8 @@ export function PmsTab({
 
       {/* CHECK-IN HOUSEKEEPING READINESS PROMPT MODAL */}
       {checkInPromptBooking && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-[#202D29]/20 max-w-md w-full p-6 space-y-4 text-xs">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 sm:p-6">
+          <div className="bg-white border border-[#202D29]/20 max-w-md w-full max-h-[85dvh] sm:max-h-[84vh] overflow-y-auto p-5 sm:p-6 space-y-4 text-xs shadow-2xl">
             <h3 className="font-display text-xl text-[#202D29]">Housekeeping Verification</h3>
             <p className="text-[#525852] leading-relaxed">
               Room(s){' '}
@@ -4247,12 +4247,12 @@ export function PmsTab({
 
       {/* CHECK-OUT SETTLEMENT MODAL */}
       {checkOutModalBooking && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-[#202D29]/20 max-w-lg w-full p-6 space-y-4 text-xs">
-            <div className="flex items-start justify-between pb-3 border-b border-[#202D29]/10">
-              <div>
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 sm:p-6">
+          <div className="bg-white border border-[#202D29]/20 max-w-lg w-full max-h-[85dvh] sm:max-h-[84vh] flex flex-col overflow-hidden text-xs shadow-2xl">
+            <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-[#202D29]/10 shrink-0 bg-white">
+              <div className="min-w-0">
                 <p className="font-mono text-[#8C7046]">{checkOutModalBooking.reference}</p>
-                <h3 className="font-display text-xl text-[#202D29]">
+                <h3 className="font-display text-lg sm:text-xl text-[#202D29] leading-snug">
                   Check-Out &amp; Final Settlement — {checkOutModalBooking.guestName}
                 </h3>
                 <p className="text-[#6F7D70] mt-0.5 tabular-nums">
@@ -4263,11 +4263,13 @@ export function PmsTab({
               <button
                 type="button"
                 onClick={() => setCheckOutModalBooking(null)}
-                className="w-8 h-8 border border-[#202D29]/15 inline-flex items-center justify-center cursor-pointer"
+                aria-label="Close check-out modal"
+                className="w-8 h-8 border border-[#202D29]/15 inline-flex items-center justify-center cursor-pointer shrink-0 hover:bg-[#F6F4EF]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <div className="p-5 space-y-4 overflow-y-auto flex-1">
 
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="p-2.5 bg-[#FCFAF6] border border-[#202D29]/10">
@@ -4428,12 +4430,19 @@ export function PmsTab({
               </div>
             )}
 
+            {syncError && (
+              <div className="p-3 bg-red-50 border border-red-200 text-red-900 text-[11px] leading-relaxed break-words">
+                {syncError}
+              </div>
+            )}
+
             <p className="text-[11px] text-[#525852]">
               Confirming check-out will finalize the folio, mark the booking Checked Out, release active
               room occupancy, and queue room(s) into <strong>Needs Cleaning</strong>.
             </p>
+            </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-[#202D29]/10">
+            <div className="flex flex-wrap justify-end gap-2 px-5 py-3.5 border-t border-[#202D29]/10 shrink-0 bg-white">
               <button
                 type="button"
                 onClick={() => setCheckOutModalBooking(null)}
@@ -4456,8 +4465,8 @@ export function PmsTab({
 
       {/* STAY EXTENSION MODAL */}
       {extendStayModalBooking && (
-        <div className="fixed inset-0 z-[55] bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-[#202D29]/20 max-w-md w-full p-6 space-y-4 text-xs">
+        <div className="fixed inset-0 z-[55] bg-black/50 flex items-center justify-center p-4 sm:p-6">
+          <div className="bg-white border border-[#202D29]/20 max-w-md w-full max-h-[85dvh] sm:max-h-[84vh] overflow-y-auto p-5 sm:p-6 space-y-4 text-xs shadow-2xl">
             <div className="flex items-start justify-between pb-3 border-b border-[#202D29]/10">
               <div>
                 <p className="font-mono text-[#8C7046]">{extendStayModalBooking.reference}</p>
@@ -5223,8 +5232,8 @@ export function PmsTab({
 
       {/* ROOM MOVE / REASSIGNMENT MODAL */}
       {moveRoomBooking && (
-        <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-[#202D29]/20 max-w-md w-full p-6 space-y-4 text-xs">
+        <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4 sm:p-6">
+          <div className="bg-white border border-[#202D29]/20 max-w-md w-full max-h-[85dvh] sm:max-h-[84vh] overflow-y-auto p-5 sm:p-6 space-y-4 text-xs shadow-2xl">
             <div className="flex items-start justify-between pb-2 border-b border-[#202D29]/10">
               <div>
                 <p className="font-mono text-[#8C7046]">{moveRoomBooking.reference}</p>
@@ -5327,8 +5336,8 @@ export function PmsTab({
 
       {/* NO-SHOW CONFIRMATION MODAL */}
       {noShowBooking && (
-        <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-[#202D29]/20 max-w-md w-full p-6 space-y-4 text-xs">
+        <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4 sm:p-6">
+          <div className="bg-white border border-[#202D29]/20 max-w-md w-full max-h-[85dvh] sm:max-h-[84vh] overflow-y-auto p-5 sm:p-6 space-y-4 text-xs shadow-2xl">
             <div className="flex items-start justify-between pb-2 border-b border-[#202D29]/10">
               <div>
                 <p className="font-mono text-[#8C7046]">{noShowBooking.reference}</p>
