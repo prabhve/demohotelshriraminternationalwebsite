@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   documentId,
+  getDoc,
   getDocs,
   limit,
   orderBy,
@@ -3362,6 +3363,96 @@ export async function checkOutBookingTransaction(options: {
   });
 }
 
+function isFirestorePermissionDenied(err: unknown): boolean {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  const lower = raw.toLowerCase();
+  const code = typeof err === 'object' && err !== null && 'code' in err
+    ? String((err as { code?: unknown }).code || '').toLowerCase()
+    : '';
+  return (
+    code === 'permission-denied' ||
+    lower.includes('permission-denied') ||
+    lower.includes('missing or insufficient permissions')
+  );
+}
+
+function describeFieldType(val: unknown): string {
+  if (val === undefined) return 'missing';
+  if (val === null) return 'null';
+  if (Array.isArray(val)) return `array(${val.length})`;
+  if (typeof val === 'object') {
+    if ('toDate' in (val as Record<string, unknown>) || 'seconds' in (val as Record<string, unknown>)) {
+      return 'timestamp';
+    }
+    return 'map';
+  }
+  return typeof val;
+}
+
+async function diagnoseEarlyCheckoutPermissionDenied(params: {
+  action: 'release' | 'retain';
+  stage: string;
+  booking: PmsBookingRecord;
+  session: AdminWriteSessionCheck;
+  rawError: unknown;
+}): Promise<string> {
+  const { action, stage, booking, session, rawError } = params;
+  const idValid = /^[a-zA-Z0-9_-]{1,128}$/.test(booking.id);
+  const details: string[] = [
+    `op=${action}`,
+    `stage=${stage}`,
+    `idValid=${idValid}`,
+    `email=${session.email || 'none'}`,
+    `primaryOwner=${session.email.toLowerCase() === ADMIN_AUTHORIZED_EMAIL.toLowerCase()}`,
+    `role=${session.role}`,
+  ];
+
+  // Read-only structural checks (no PII values, no writes)
+  if (!session.email || session.email.toLowerCase() !== ADMIN_AUTHORIZED_EMAIL.toLowerCase()) {
+    try {
+      const adminSnap = await getDoc(doc(db, 'admins', session.uid));
+      if (!adminSnap.exists()) {
+        details.push('adminsDoc=missing');
+      } else {
+        const ad = adminSnap.data() as Record<string, unknown>;
+        details.push(`adminsDoc=role:${String(ad.role)}/active:${String(ad.active)}`);
+      }
+    } catch {
+      details.push('adminsDoc=unreadable');
+    }
+  }
+
+  try {
+    const liveSnap = await getDoc(doc(db, 'pms_bookings', booking.id));
+    if (!liveSnap.exists()) {
+      details.push('bookingDoc=missing');
+    } else {
+      const raw = liveSnap.data() as Record<string, unknown>;
+      details.push(
+        `status=${String(raw.status)}`,
+        `earlyCheckOut=${describeFieldType(raw.earlyCheckOut)}:${String(raw.earlyCheckOut)}`,
+        `refLen=${typeof raw.reference === 'string' ? raw.reference.length : describeFieldType(raw.reference)}`,
+        `guestNameLen=${typeof raw.guestName === 'string' ? raw.guestName.length : describeFieldType(raw.guestName)}`,
+        `updatedAt=${describeFieldType(raw.updatedAt)}`,
+        `decisionAt=${describeFieldType(raw.earlyCheckOutDecisionAt)}`,
+        `retainedAt=${describeFieldType(raw.inventoryRetainedAt)}`,
+        `releasedAt=${describeFieldType(raw.inventoryReleasedAt)}`
+      );
+    }
+  } catch {
+    details.push('bookingRead=denied');
+  }
+
+  const rawMsg = rawError instanceof Error ? rawError.message : String(rawError ?? '');
+  const summary = details.join(', ');
+  console.error('[PMS Reconciliation Permission Denied]', summary, rawMsg);
+
+  if (!idValid) {
+    return `Firestore denied write permission because booking ID "${booking.id}" does not match allowed ID characters [a-zA-Z0-9_-]. (${summary})`;
+  }
+  return `Firestore denied write permission. Verify you are signed in with the verified Google Owner/Manager account and that deployed security rules match this action. [Diag: ${summary}]`;
+}
+
 export async function releaseEarlyCheckoutRemainingDatesTransaction(options: {
   booking: PmsBookingRecord;
   allRooms: PmsRoomRecord[];
@@ -3438,136 +3529,154 @@ export async function releaseEarlyCheckoutRemainingDatesTransaction(options: {
     ? 'Early checkout pending release'
     : 'Early checkout remaining dates retained';
 
-  await runTransaction(db, async (tx) => {
-    // Phase 1: ALL reads before ANY writes
-    const bookingRef = doc(db, 'pms_bookings', booking.id);
-    const liveSnap = await tx.get(bookingRef);
-    if (!liveSnap.exists()) {
-      throw new PmsTransactionValidationError(
-        `Booking ${booking.reference} no longer exists in Firestore. Re-run Dry Run.`
+  let txStage = 'init';
+  try {
+    await runTransaction(db, async (tx) => {
+      // Phase 1: ALL reads before ANY writes
+      txStage = 'booking_read';
+      const bookingRef = doc(db, 'pms_bookings', booking.id);
+      const liveSnap = await tx.get(bookingRef);
+      if (!liveSnap.exists()) {
+        throw new PmsTransactionValidationError(
+          `Booking ${booking.reference} no longer exists in Firestore. Re-run Dry Run.`
+        );
+      }
+      const rawLive = liveSnap.data() as Record<string, unknown>;
+      const liveBooking: PmsBookingRecord = {
+        ...(rawLive as Omit<PmsBookingRecord, 'id'>),
+        id: booking.id,
+        createdAt: toIsoTimestampString(rawLive.createdAt) || nowIso,
+        updatedAt: toIsoTimestampString(rawLive.updatedAt) || undefined,
+      };
+      liveBookingRef = liveBooking.reference || booking.reference;
+
+      if (liveBooking.status !== 'Checked Out' || liveBooking.earlyCheckOut !== true) {
+        throw new PmsTransactionValidationError(
+          `Booking ${liveBookingRef} is no longer an early check-out (current status: ${liveBooking.status}). Re-run Dry Run.`
+        );
+      }
+
+      if (liveBooking.earlyCheckOutReleasedRemaining === true) {
+        alreadyReleased = true;
+        return;
+      }
+
+      if (
+        expectedUpdatedAt &&
+        liveBooking.updatedAt &&
+        expectedUpdatedAt !== liveBooking.updatedAt
+      ) {
+        throw new PmsTransactionValidationError(
+          `Booking ${liveBookingRef} was modified by another staff action after the Dry Run. Please run a fresh Dry Run before applying.`
+        );
+      }
+
+      const effectiveStayDates = enumerateStayDates(
+        liveBooking.checkInDate,
+        liveBooking.checkOutDate,
+        365
+      ).filter((d) => d >= todayIso);
+      releasedDateList = effectiveStayDates;
+      prevSummary = liveBooking.earlyCheckOutPendingRelease
+        ? 'Early checkout pending release'
+        : liveBooking.inventoryRetainedReason
+          ? `Early checkout retained (${liveBooking.inventoryRetainedReason})`
+          : 'Early checkout remaining dates retained (no reason logged)';
+
+      txStage = 'lock_read';
+      const lockIdsToRead: Array<{ lockId: string; roomNo: string; stayDate: string }> = [];
+      for (const roomNo of liveBooking.roomNumbers) {
+        for (const stayDate of effectiveStayDates) {
+          lockIdsToRead.push({
+            lockId: sanitizeFirestoreId(`lock-${roomNo}-${stayDate}`, 'lock'),
+            roomNo,
+            stayDate,
+          });
+        }
+      }
+      const lockSnaps = await Promise.all(
+        lockIdsToRead.map(async (item) => ({
+          ...item,
+          snap: await tx.get(doc(db, 'pms_room_assignments', item.lockId)),
+        }))
       );
-    }
-    const rawLive = liveSnap.data() as Record<string, unknown>;
-    const liveBooking: PmsBookingRecord = {
-      ...(rawLive as Omit<PmsBookingRecord, 'id'>),
-      id: booking.id,
-      createdAt: toIsoTimestampString(rawLive.createdAt) || nowIso,
-      updatedAt: toIsoTimestampString(rawLive.updatedAt) || undefined,
-    };
-    liveBookingRef = liveBooking.reference || booking.reference;
 
-    if (liveBooking.status !== 'Checked Out' || liveBooking.earlyCheckOut !== true) {
-      throw new PmsTransactionValidationError(
-        `Booking ${liveBookingRef} is no longer an early check-out (current status: ${liveBooking.status}). Re-run Dry Run.`
+      // Protect locks owned by any other active booking
+      const conflictingLocks = lockSnaps.filter((item) => {
+        if (!item.snap.exists()) return false;
+        const data = item.snap.data() as { bookingId?: string; status?: string; bookingReference?: string };
+        return (
+          Boolean(data.bookingId) &&
+          data.bookingId !== liveBooking.id &&
+          (data.status === 'Reserved' || data.status === 'Checked In')
+        );
+      });
+      if (conflictingLocks.length > 0) {
+        const first = conflictingLocks[0].snap.data() as { bookingReference?: string; bookingId?: string };
+        throw new PmsTransactionValidationError(
+          `Room ${conflictingLocks[0].roomNo} date ${conflictingLocks[0].stayDate} is currently held by ${first.bookingReference || first.bookingId}. Release blocked to protect an active booking.`
+        );
+      }
+
+      // Phase 2: ALL writes — preserve original dates, status, totals, and payment history (no auto-refund)
+      txStage = 'tx_commit_booking_or_locks';
+      tx.update(
+        bookingRef,
+        stripUndefinedDeep({
+          earlyCheckOutReleasedRemaining: true,
+          earlyCheckOutPendingRelease: false,
+          earlyCheckOutDecisionBy: verifiedActorEmail,
+          earlyCheckOutDecisionAt: nowIso,
+          inventoryReleasedAt: nowIso,
+          inventoryReleasedBy: verifiedActorEmail,
+          inventoryReleaseReason: reason.slice(0, 300),
+          updatedAt: nowIso,
+        })
       );
-    }
 
-    if (liveBooking.earlyCheckOutReleasedRemaining === true) {
-      alreadyReleased = true;
-      return;
-    }
-
-    if (
-      expectedUpdatedAt &&
-      liveBooking.updatedAt &&
-      expectedUpdatedAt !== liveBooking.updatedAt
-    ) {
-      throw new PmsTransactionValidationError(
-        `Booking ${liveBookingRef} was modified by another staff action after the Dry Run. Please run a fresh Dry Run before applying.`
-      );
-    }
-
-    const effectiveStayDates = enumerateStayDates(
-      liveBooking.checkInDate,
-      liveBooking.checkOutDate,
-      365
-    ).filter((d) => d >= todayIso);
-    releasedDateList = effectiveStayDates;
-    prevSummary = liveBooking.earlyCheckOutPendingRelease
-      ? 'Early checkout pending release'
-      : liveBooking.inventoryRetainedReason
-        ? `Early checkout retained (${liveBooking.inventoryRetainedReason})`
-        : 'Early checkout remaining dates retained (no reason logged)';
-
-    const lockIdsToRead: Array<{ lockId: string; roomNo: string; stayDate: string }> = [];
-    for (const roomNo of liveBooking.roomNumbers) {
-      for (const stayDate of effectiveStayDates) {
-        lockIdsToRead.push({
-          lockId: sanitizeFirestoreId(`lock-${roomNo}-${stayDate}`, 'lock'),
-          roomNo,
-          stayDate,
+      for (const item of lockSnaps) {
+        const existingData = item.snap.exists()
+          ? (item.snap.data() as { bookingId?: string })
+          : null;
+        if (existingData && existingData.bookingId && existingData.bookingId !== liveBooking.id) {
+          continue;
+        }
+        const base = allRooms.find((r) => r.roomNumber === item.roomNo);
+        tx.set(doc(db, 'pms_room_assignments', item.lockId), {
+          ...buildValidatedRoomAssignment(
+            {
+              id: item.lockId,
+              bookingId: liveBooking.id,
+              bookingReference: liveBooking.reference,
+              roomNumber: item.roomNo,
+              floor: base?.floor || Number(item.roomNo[0]) || 1,
+              guestName: liveBooking.guestName,
+              checkInDate: item.stayDate,
+              checkOutDate: item.stayDate,
+              status: 'Released',
+              nightlyRate: liveBooking.nightlyRate,
+              assignedAt: liveBooking.createdAt || nowIso,
+              releasedAt: nowIso,
+            },
+            uid
+          ),
+          updatedAt: serverTimestamp(),
         });
       }
-    }
-    const lockSnaps = await Promise.all(
-      lockIdsToRead.map(async (item) => ({
-        ...item,
-        snap: await tx.get(doc(db, 'pms_room_assignments', item.lockId)),
-      }))
-    );
-
-    // Protect locks owned by any other active booking
-    const conflictingLocks = lockSnaps.filter((item) => {
-      if (!item.snap.exists()) return false;
-      const data = item.snap.data() as { bookingId?: string; status?: string; bookingReference?: string };
-      return (
-        Boolean(data.bookingId) &&
-        data.bookingId !== liveBooking.id &&
-        (data.status === 'Reserved' || data.status === 'Checked In')
-      );
     });
-    if (conflictingLocks.length > 0) {
-      const first = conflictingLocks[0].snap.data() as { bookingReference?: string; bookingId?: string };
-      throw new PmsTransactionValidationError(
-        `Room ${conflictingLocks[0].roomNo} date ${conflictingLocks[0].stayDate} is currently held by ${first.bookingReference || first.bookingId}. Release blocked to protect an active booking.`
-      );
-    }
-
-    // Phase 2: ALL writes — preserve original dates, status, totals, and payment history (no auto-refund)
-    tx.update(
-      bookingRef,
-      stripUndefinedDeep({
-        earlyCheckOutReleasedRemaining: true,
-        earlyCheckOutPendingRelease: false,
-        earlyCheckOutDecisionBy: verifiedActorEmail,
-        earlyCheckOutDecisionAt: nowIso,
-        inventoryReleasedAt: nowIso,
-        inventoryReleasedBy: verifiedActorEmail,
-        inventoryReleaseReason: reason.slice(0, 300),
-        updatedAt: nowIso,
-      })
-    );
-
-    for (const item of lockSnaps) {
-      const existingData = item.snap.exists()
-        ? (item.snap.data() as { bookingId?: string })
-        : null;
-      if (existingData && existingData.bookingId && existingData.bookingId !== liveBooking.id) {
-        continue;
-      }
-      const base = allRooms.find((r) => r.roomNumber === item.roomNo);
-      tx.set(doc(db, 'pms_room_assignments', item.lockId), {
-        ...buildValidatedRoomAssignment(
-          {
-            id: item.lockId,
-            bookingId: liveBooking.id,
-            bookingReference: liveBooking.reference,
-            roomNumber: item.roomNo,
-            floor: base?.floor || Number(item.roomNo[0]) || 1,
-            guestName: liveBooking.guestName,
-            checkInDate: item.stayDate,
-            checkOutDate: item.stayDate,
-            status: 'Released',
-            nightlyRate: liveBooking.nightlyRate,
-            assignedAt: liveBooking.createdAt || nowIso,
-            releasedAt: nowIso,
-          },
-          uid
-        ),
-        updatedAt: serverTimestamp(),
+  } catch (err) {
+    if (isFirestorePermissionDenied(err)) {
+      const diagMessage = await diagnoseEarlyCheckoutPermissionDenied({
+        action: 'release',
+        stage: txStage,
+        booking,
+        session,
+        rawError: err,
       });
+      throw new PmsTransactionValidationError(diagMessage);
     }
-  });
+    throw err;
+  }
 
   if (alreadyReleased) {
     return { outcome: 'already_released', releasedDates: [], releasedNights: 0 };
@@ -3651,53 +3760,70 @@ export async function retainEarlyCheckoutRemainingDatesTransaction(options: {
   let prevSummary = 'Early checkout retained without documented reason';
   let liveBookingRef = booking.reference;
 
-  await runTransaction(db, async (tx) => {
-    // Phase 1: ALL reads before ANY writes
-    const bookingRef = doc(db, 'pms_bookings', booking.id);
-    const liveSnap = await tx.get(bookingRef);
-    if (!liveSnap.exists()) {
-      throw new PmsTransactionValidationError(
-        `Booking ${booking.reference} no longer exists in Firestore. Re-run Dry Run.`
-      );
-    }
-    const rawLive = liveSnap.data() as Record<string, unknown>;
-    const liveUpdatedAt = toIsoTimestampString(rawLive.updatedAt) || undefined;
-    liveBookingRef = String(rawLive.reference || booking.reference);
+  let retainStage = 'init';
+  try {
+    await runTransaction(db, async (tx) => {
+      // Phase 1: ALL reads before ANY writes
+      retainStage = 'booking_read';
+      const bookingRef = doc(db, 'pms_bookings', booking.id);
+      const liveSnap = await tx.get(bookingRef);
+      if (!liveSnap.exists()) {
+        throw new PmsTransactionValidationError(
+          `Booking ${booking.reference} no longer exists in Firestore. Re-run Dry Run.`
+        );
+      }
+      const rawLive = liveSnap.data() as Record<string, unknown>;
+      const liveUpdatedAt = toIsoTimestampString(rawLive.updatedAt) || undefined;
+      liveBookingRef = String(rawLive.reference || booking.reference);
 
-    if (rawLive.status !== 'Checked Out' || rawLive.earlyCheckOut !== true) {
-      throw new PmsTransactionValidationError(
-        `Booking ${liveBookingRef} is no longer an early check-out. Re-run Dry Run.`
-      );
-    }
-    if (rawLive.earlyCheckOutReleasedRemaining === true) {
-      throw new PmsTransactionValidationError(
-        `Booking ${liveBookingRef} remaining nights were already released. Re-run Dry Run.`
-      );
-    }
-    if (expectedUpdatedAt && liveUpdatedAt && expectedUpdatedAt !== liveUpdatedAt) {
-      throw new PmsTransactionValidationError(
-        `Booking ${liveBookingRef} was modified by another staff action after the Dry Run. Please run a fresh Dry Run before applying.`
-      );
-    }
-    prevSummary = rawLive.inventoryRetainedReason
-      ? `Retained (${String(rawLive.inventoryRetainedReason)})`
-      : 'Early checkout retained without recorded reason or authorizer';
+      if (rawLive.status !== 'Checked Out' || rawLive.earlyCheckOut !== true) {
+        throw new PmsTransactionValidationError(
+          `Booking ${liveBookingRef} is no longer an early check-out. Re-run Dry Run.`
+        );
+      }
+      if (rawLive.earlyCheckOutReleasedRemaining === true) {
+        throw new PmsTransactionValidationError(
+          `Booking ${liveBookingRef} remaining nights were already released. Re-run Dry Run.`
+        );
+      }
+      if (expectedUpdatedAt && liveUpdatedAt && expectedUpdatedAt !== liveUpdatedAt) {
+        throw new PmsTransactionValidationError(
+          `Booking ${liveBookingRef} was modified by another staff action after the Dry Run. Please run a fresh Dry Run before applying.`
+        );
+      }
+      prevSummary = rawLive.inventoryRetainedReason
+        ? `Retained (${String(rawLive.inventoryRetainedReason)})`
+        : 'Early checkout retained without recorded reason or authorizer';
 
-    // Phase 2: ALL writes — record retention metadata only; never alter financials or dates
-    tx.update(
-      bookingRef,
-      stripUndefinedDeep({
-        earlyCheckOutReleasedRemaining: false,
-        earlyCheckOutPendingRelease: false,
-        earlyCheckOutDecisionBy: verifiedActorEmail,
-        earlyCheckOutDecisionAt: nowIso,
-        inventoryRetainedAt: nowIso,
-        inventoryRetainedBy: verifiedActorEmail,
-        inventoryRetainedReason: trimmedReason.slice(0, 300),
-        updatedAt: nowIso,
-      })
-    );
-  });
+      // Phase 2: ALL writes — record retention metadata only; never alter financials or dates
+      retainStage = 'tx_commit_booking';
+      tx.update(
+        bookingRef,
+        stripUndefinedDeep({
+          earlyCheckOutReleasedRemaining: false,
+          earlyCheckOutPendingRelease: false,
+          earlyCheckOutDecisionBy: verifiedActorEmail,
+          earlyCheckOutDecisionAt: nowIso,
+          inventoryRetainedAt: nowIso,
+          inventoryRetainedBy: verifiedActorEmail,
+          inventoryRetainedReason: trimmedReason.slice(0, 300),
+          updatedAt: nowIso,
+        })
+      );
+    });
+  } catch (err) {
+    if (isFirestorePermissionDenied(err)) {
+      const diagMessage = await diagnoseEarlyCheckoutPermissionDenied({
+        action: 'retain',
+        stage: retainStage,
+        booking,
+        session,
+        rawError: err,
+      });
+      throw new PmsTransactionValidationError(diagMessage);
+    }
+    throw err;
+  }
 
   const metaSuffix = [
     operationId ? `op=${operationId}` : '',

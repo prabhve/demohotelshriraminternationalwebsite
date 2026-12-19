@@ -27,7 +27,9 @@ service cloud.firestore {
     }
 
     function isPrimaryOwner() {
-      return isVerifiedUser() && request.auth.token.email == 'prabhve5@gmail.com';
+      return isVerifiedUser() &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == 'prabhve5@gmail.com';
     }
 
     function adminDocExists() {
@@ -290,28 +292,30 @@ service cloud.firestore {
     }
 
     function isValidInventoryDecisionUpdate(data, prev) {
-      return prev.status == 'Checked Out' &&
+      let affected = data.diff(prev).affectedKeys();
+      return prev.keys().hasAll(['status', 'earlyCheckOut']) &&
+        prev.status == 'Checked Out' &&
         prev.earlyCheckOut == true &&
         data.status == prev.status &&
         data.earlyCheckOut == prev.earlyCheckOut &&
-        data.diff(prev).affectedKeys().hasOnly([
+        affected.hasOnly([
           'earlyCheckOutReleasedRemaining', 'earlyCheckOutPendingRelease',
           'earlyCheckOutDecisionBy', 'earlyCheckOutDecisionAt',
           'inventoryReleasedAt', 'inventoryReleasedBy', 'inventoryReleaseReason',
           'inventoryRetainedAt', 'inventoryRetainedBy', 'inventoryRetainedReason',
           'updatedAt'
         ]) &&
-        (!data.keys().hasAny(['earlyCheckOutReleasedRemaining']) || data.earlyCheckOutReleasedRemaining is bool) &&
-        (!data.keys().hasAny(['earlyCheckOutPendingRelease']) || data.earlyCheckOutPendingRelease is bool) &&
-        (!data.keys().hasAny(['earlyCheckOutDecisionBy']) || (data.earlyCheckOutDecisionBy is string && data.earlyCheckOutDecisionBy.size() <= 180)) &&
-        (!data.keys().hasAny(['earlyCheckOutDecisionAt']) || (data.earlyCheckOutDecisionAt is string && data.earlyCheckOutDecisionAt.size() <= 40)) &&
-        (!data.keys().hasAny(['inventoryReleasedAt']) || (data.inventoryReleasedAt is string && data.inventoryReleasedAt.size() <= 40)) &&
-        (!data.keys().hasAny(['inventoryReleasedBy']) || (data.inventoryReleasedBy is string && data.inventoryReleasedBy.size() <= 180)) &&
-        (!data.keys().hasAny(['inventoryReleaseReason']) || (data.inventoryReleaseReason is string && data.inventoryReleaseReason.size() <= 300)) &&
-        (!data.keys().hasAny(['inventoryRetainedAt']) || (data.inventoryRetainedAt is string && data.inventoryRetainedAt.size() <= 40)) &&
-        (!data.keys().hasAny(['inventoryRetainedBy']) || (data.inventoryRetainedBy is string && data.inventoryRetainedBy.size() <= 180)) &&
-        (!data.keys().hasAny(['inventoryRetainedReason']) || (data.inventoryRetainedReason is string && data.inventoryRetainedReason.size() <= 300)) &&
-        (!data.keys().hasAny(['updatedAt']) || data.updatedAt is timestamp || (data.updatedAt is string && data.updatedAt.size() <= 40));
+        (!affected.hasAny(['earlyCheckOutReleasedRemaining']) || data.earlyCheckOutReleasedRemaining is bool) &&
+        (!affected.hasAny(['earlyCheckOutPendingRelease']) || data.earlyCheckOutPendingRelease is bool) &&
+        (!affected.hasAny(['earlyCheckOutDecisionBy']) || (data.earlyCheckOutDecisionBy is string && data.earlyCheckOutDecisionBy.size() <= 180)) &&
+        (!affected.hasAny(['earlyCheckOutDecisionAt']) || data.earlyCheckOutDecisionAt is timestamp || (data.earlyCheckOutDecisionAt is string && data.earlyCheckOutDecisionAt.size() <= 40)) &&
+        (!affected.hasAny(['inventoryReleasedAt']) || data.inventoryReleasedAt is timestamp || (data.inventoryReleasedAt is string && data.inventoryReleasedAt.size() <= 40)) &&
+        (!affected.hasAny(['inventoryReleasedBy']) || (data.inventoryReleasedBy is string && data.inventoryReleasedBy.size() <= 180)) &&
+        (!affected.hasAny(['inventoryReleaseReason']) || (data.inventoryReleaseReason is string && data.inventoryReleaseReason.size() <= 300)) &&
+        (!affected.hasAny(['inventoryRetainedAt']) || data.inventoryRetainedAt is timestamp || (data.inventoryRetainedAt is string && data.inventoryRetainedAt.size() <= 40)) &&
+        (!affected.hasAny(['inventoryRetainedBy']) || (data.inventoryRetainedBy is string && data.inventoryRetainedBy.size() <= 180)) &&
+        (!affected.hasAny(['inventoryRetainedReason']) || (data.inventoryRetainedReason is string && data.inventoryRetainedReason.size() <= 300)) &&
+        (!affected.hasAny(['updatedAt']) || data.updatedAt is timestamp || (data.updatedAt is string && data.updatedAt.size() <= 40));
     }
 
     function isValidEnquiryCreate(data) {
